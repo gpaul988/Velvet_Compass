@@ -1,0 +1,704 @@
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  ArrowDownLeft, ArrowRight, ArrowUpRight, Bell, BedDouble, BriefcaseBusiness,
+  CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, CreditCard,
+  Ellipsis, ExternalLink, FileBarChart, Filter, Globe2, Headphones, House,
+  LayoutDashboard, Menu, MessageCircle, Plus, Search, Settings2,
+  Share2, ShieldCheck, Sparkles, Users, WalletCards, X,
+} from 'lucide-react'
+import {
+  Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
+  Tooltip, XAxis, YAxis,
+} from 'recharts'
+import type { Session } from '@supabase/supabase-js'
+import { channelData, initialReservations, navigation, revenueData, type Reservation, type ReservationStatus } from './data'
+import { guestServiceWindowOpen } from './lib/bookingRules'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
+
+type IconName = typeof navigation[number]['icon']
+type Modal = 'reservation' | 'help' | null
+type RoomOption = { id: string; label: string; baseRate: number }
+
+const iconMap = {
+  overview: LayoutDashboard,
+  calendar: CalendarDays,
+  bed: BedDouble,
+  sparkles: Sparkles,
+  users: Users,
+  briefcase: BriefcaseBusiness,
+  wallet: WalletCards,
+  share: Share2,
+  chart: FileBarChart,
+} satisfies Record<IconName, typeof LayoutDashboard>
+
+const statusClass: Record<ReservationStatus, string> = {
+  Confirmed: 'confirmed',
+  Pending: 'pending',
+  'Checked in': 'checked-in',
+  'Checked out': 'checked-out',
+  Cancelled: 'cancelled',
+  'No show': 'no-show',
+}
+const reservationStatusLabel: Record<string, ReservationStatus> = {
+  pending: 'Pending',
+  confirmed: 'Confirmed',
+  checked_in: 'Checked in',
+  checked_out: 'Checked out',
+  cancelled: 'Cancelled',
+  no_show: 'No show',
+}
+
+function readDemoReservations(): Reservation[] {
+  const saved = window.localStorage.getItem('velvet-compass-demo-reservations')
+  if (!saved) return initialReservations
+  const parsed: unknown = JSON.parse(saved)
+  return Array.isArray(parsed) ? parsed as Reservation[] : initialReservations
+}
+
+function App() {
+  const [activePage, setActivePage] = useState('Overview')
+  const [publicSite, setPublicSite] = useState(false)
+  const [guestDemo, setGuestDemo] = useState(false)
+  const [guestMode, setGuestMode] = useState(false)
+  const [guestReservations, setGuestReservations] = useState<Reservation[]>([])
+  const [mobileMenu, setMobileMenu] = useState(false)
+  const [query, setQuery] = useState('')
+  const [modal, setModal] = useState<Modal>(null)
+  const [notificationOpen, setNotificationOpen] = useState(false)
+  const [session, setSession] = useState<Session | null>(null)
+  const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
+  const [workspaceLoading, setWorkspaceLoading] = useState(isSupabaseConfigured)
+  const [activeHotelId, setActiveHotelId] = useState<string | null>(null)
+  const [hotelName, setHotelName] = useState('The Velvet House')
+  const [roomOptions, setRoomOptions] = useState<RoomOption[]>([])
+  const [dataError, setDataError] = useState('')
+  const [savingReservation, setSavingReservation] = useState(false)
+  const [reservations, setReservations] = useState<Reservation[]>(() => {
+    try {
+      return readDemoReservations()
+    } catch {
+      return initialReservations
+    }
+  })
+
+  useEffect(() => {
+    function handleNavigation(event: Event) {
+      const page = (event as CustomEvent<string>).detail
+      if (navigation.some((item) => item.label === page) || page === 'Settings') setActivePage(page)
+    }
+    window.addEventListener('navigate', handleNavigation)
+    return () => window.removeEventListener('navigate', handleNavigation)
+  }, [])
+
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return
+      if (error) setDataError(`Could not restore your session: ${error.message}`)
+      setSession(data.session)
+      setAuthReady(true)
+    }).catch((error: unknown) => {
+      if (!active) return
+      setDataError(`Could not restore your session: ${error instanceof Error ? error.message : 'Unexpected error'}`)
+      setAuthReady(true)
+    })
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession)
+      setAuthReady(true)
+      if (!nextSession) {
+        setActiveHotelId(null)
+        setRoomOptions([])
+      }
+    })
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!supabase || !session) return
+    let active = true
+    setWorkspaceLoading(true)
+    setDataError('')
+    async function loadWorkspace() {
+      try {
+        const { data: memberships, error: membershipError } = await supabase!
+          .from('hotel_members')
+          .select('hotel_id, hotels(name)')
+          .eq('user_id', session!.user.id)
+          .eq('active', true)
+          .limit(1)
+        if (membershipError) throw membershipError
+        const membership = memberships?.[0] as { hotel_id: string; hotels: { name: string }[] | null } | undefined
+        if (!membership) {
+          const { data: guestRows, error: guestError } = await supabase!
+            .from('reservations')
+            .select('*')
+            .eq('guest_id', session!.user.id)
+            .order('check_in', { ascending: false })
+          if (guestError) throw guestError
+          if (guestRows?.length) {
+            if (active) {
+              setGuestReservations(guestRows.map((booking) => ({
+                id: booking.confirmation_code,
+                recordId: booking.id,
+                hotelId: booking.hotel_id,
+                hotelTimezone: booking.hotel_timezone,
+                checkoutTime: booking.checkout_time,
+                guest: booking.guest_name,
+                initials: booking.guest_name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() ?? '').join(''),
+                room: 'Your room',
+                arrival: booking.check_in,
+                departure: booking.check_out,
+                dates: `${new Date(`${booking.check_in}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${booking.check_out}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
+                amount: Number(booking.total_amount),
+                source: String(booking.source).replaceAll('_', ' '),
+                status: reservationStatusLabel[booking.status] ?? 'Pending',
+                color: 'green',
+              })))
+              setGuestMode(true)
+              setWorkspaceLoading(false)
+            }
+            return
+          }
+          if (active) {
+            setGuestMode(false)
+            setActiveHotelId(null)
+            setDataError('No hotel workspace or reservation is linked to this account yet. Ask the hotel to invite you or associate your reservation with this email.')
+            setWorkspaceLoading(false)
+          }
+          return
+        }
+        const [{ data: bookingRows, error: bookingError }, { data: roomRows, error: roomError }] = await Promise.all([
+          supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true }),
+          supabase!.from('rooms').select('id, room_number, room_type_id').eq('hotel_id', membership.hotel_id),
+        ])
+        if (bookingError) throw bookingError
+        if (roomError) throw roomError
+        const roomTypes = [...new Set((roomRows ?? []).map((room) => room.room_type_id))]
+        const { data: typeRows, error: typeError } = roomTypes.length
+          ? await           supabase!.from('room_types').select('id, name, base_rate').in('id', roomTypes)
+          : { data: [], error: null }
+        if (typeError) throw typeError
+        const typeMap = new Map((typeRows ?? []).map((roomType) => [roomType.id, { name: roomType.name, baseRate: Number(roomType.base_rate) }]))
+        const roomNames = new Map((roomRows ?? []).map((room) => [room.id, `${typeMap.get(room.room_type_id)?.name ?? 'Room'} ${room.room_number}`]))
+        const liveBookings: Reservation[] = (bookingRows ?? []).map((booking) => ({
+          id: booking.confirmation_code,
+          recordId: booking.id,
+          hotelId: booking.hotel_id,
+          hotelTimezone: booking.hotel_timezone,
+          checkoutTime: booking.checkout_time,
+          guest: booking.guest_name,
+          initials: booking.guest_name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() ?? '').join(''),
+          room: roomNames.get(booking.room_id) ?? 'Room',
+          arrival: booking.check_in,
+          departure: booking.check_out,
+          dates: `${new Date(`${booking.check_in}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${booking.check_out}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
+          amount: Number(booking.total_amount),
+          source: String(booking.source).replaceAll('_', ' '),
+          status: reservationStatusLabel[booking.status] ?? 'Pending',
+          color: ['plum', 'blue', 'green', 'amber', 'rose'][booking.guest_name.length % 5],
+        }))
+        if (active) {
+          setGuestMode(false)
+          setActiveHotelId(membership.hotel_id)
+          setHotelName(membership.hotels?.[0]?.name ?? 'Your hotel')
+          setRoomOptions((roomRows ?? []).map((room) => ({ id: room.id, label: roomNames.get(room.id) ?? room.room_number, baseRate: typeMap.get(room.room_type_id)?.baseRate ?? 0 })))
+          setReservations(liveBookings)
+          setWorkspaceLoading(false)
+        }
+      } catch (error) {
+        if (active) {
+          setDataError(`Could not load hotel workspace: ${error instanceof Error ? error.message : 'Unexpected error'}`)
+          setWorkspaceLoading(false)
+        }
+      }
+    }
+    void loadWorkspace()
+    return () => { active = false }
+  }, [session])
+
+  const filteredReservations = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return needle
+      ? reservations.filter((booking) => `${booking.guest} ${booking.id} ${booking.room} ${booking.source}`.toLowerCase().includes(needle))
+      : reservations
+  }, [query, reservations])
+
+  function updateReservations(next: Reservation[]) {
+    setReservations(next)
+    try {
+      window.localStorage.setItem('velvet-compass-demo-reservations', JSON.stringify(next))
+    } catch {
+      setModal('help')
+    }
+  }
+
+  async function createReservation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    const guest = String(formData.get('guest')).trim()
+    const arrival = String(formData.get('arrival'))
+    const departure = String(formData.get('departure'))
+    const room = String(formData.get('room'))
+    const amount = Number(formData.get('amount') || 0)
+    if (!guest || !arrival || !departure || departure <= arrival) return
+    if (!Number.isFinite(amount) || amount < 0 || (supabase && activeHotelId && amount <= 0)) return
+    if (supabase && activeHotelId && session) {
+      setSavingReservation(true)
+      setDataError('')
+      try {
+        const { data, error } = await supabase.from('reservations').insert({
+          hotel_id: activeHotelId,
+          room_id: room,
+          guest_id: null,
+          guest_name: guest,
+          check_in: arrival,
+          check_out: departure,
+          total_amount: amount,
+          source: 'walk_in',
+          status: 'pending',
+          created_by: session.user.id,
+        }).select('*').single()
+        if (error) throw error
+        const roomName = roomOptions.find((option) => option.id === room)?.label ?? 'Room'
+        const booking: Reservation = {
+          id: data.confirmation_code,
+          recordId: data.id,
+          hotelId: data.hotel_id,
+          hotelTimezone: data.hotel_timezone,
+          checkoutTime: data.checkout_time,
+          guest,
+          initials: guest.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join(''),
+          room: roomName,
+          arrival,
+          departure,
+          dates: `${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
+          amount,
+          source: 'Walk in',
+          status: 'Pending',
+          color: 'blue',
+        }
+        setReservations([booking, ...reservations])
+        setModal(null)
+      } catch (error) {
+        setDataError(`Reservation could not be saved: ${error instanceof Error ? error.message : 'Unexpected error'}`)
+      } finally {
+        setSavingReservation(false)
+      }
+      return
+    }
+    const booking: Reservation = {
+      id: `VC-${Math.floor(2850 + Math.random() * 700)}`,
+      guest,
+      initials: guest.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join(''),
+      room,
+      arrival,
+      departure,
+      dates: `${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
+      amount,
+      source: 'Front desk',
+      status: 'Pending',
+      color: 'blue',
+    }
+    updateReservations([booking, ...reservations])
+    setModal(null)
+  }
+
+  if (publicSite) {
+    return <PublicSite onBack={() => setPublicSite(false)} onGuest={() => {
+      setPublicSite(false)
+      setGuestDemo(!isSupabaseConfigured)
+      if (isSupabaseConfigured) void supabase?.auth.signOut()
+    }} />
+  }
+  if (guestDemo) return <GuestPortal reservations={[initialReservations[2]]} demoMode onBack={() => { setGuestDemo(false); setPublicSite(true) }} />
+  if (isSupabaseConfigured && !authReady) return <LoadingScreen label="Restoring your secure session…" />
+  if (isSupabaseConfigured && !session) return <AuthScreen onSignedIn={setSession} />
+  if (isSupabaseConfigured && session && workspaceLoading) return <LoadingScreen label="Opening your hotel workspace…" />
+  if (isSupabaseConfigured && session && guestMode) return <GuestPortal reservations={guestReservations} demoMode={false} onBack={() => { setGuestMode(false); void supabase?.auth.signOut() }} />
+  if (isSupabaseConfigured && session && !activeHotelId) return <AccessPendingScreen email={session.user.email ?? ''} message={dataError} onSignOut={() => { void supabase?.auth.signOut() }} />
+
+  return (
+    <div className="app-shell">
+      {mobileMenu && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setMobileMenu(false)} />}
+      <aside className={`sidebar ${mobileMenu ? 'sidebar-open' : ''}`}>
+        <div className="brand-lockup">
+          <img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" />
+          <button className="icon-button sidebar-close" aria-label="Close navigation" onClick={() => setMobileMenu(false)}><X size={18} /></button>
+        </div>
+        <button className="property-switcher" onClick={() => setActivePage('Settings')}>
+          <span className="property-monogram">V</span>
+          <span className="property-meta"><strong>{hotelName}</strong><small>{isSupabaseConfigured ? 'Hotel workspace' : 'Lagos, Nigeria'}</small></span>
+          <ChevronDown size={15} />
+        </button>
+        <div className="nav-caption">WORKSPACE</div>
+        <nav className="main-nav" aria-label="Main navigation">
+          {navigation.map((item) => {
+            const Icon = iconMap[item.icon as keyof typeof iconMap]
+            return (
+              <button
+                className={`nav-item ${activePage === item.label ? 'nav-item-active' : ''}`}
+                key={item.label}
+                onClick={() => { setActivePage(item.label); setMobileMenu(false) }}
+              >
+                <Icon size={17} strokeWidth={1.8} />
+                <span>{item.label}</span>
+                {item.label === 'Guest experience' && <span className="nav-count">4</span>}
+              </button>
+            )
+          })}
+        </nav>
+        <div className="nav-caption tools-caption">MANAGE</div>
+        <nav className="main-nav" aria-label="Management navigation">
+          <button className={`nav-item ${activePage === 'Settings' ? 'nav-item-active' : ''}`} onClick={() => setActivePage('Settings')}><Settings2 size={17} /><span>Settings</span></button>
+          <button className="nav-item" onClick={() => setModal('help')}><CircleHelp size={17} /><span>Help & support</span></button>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="plan-card">
+            <div className="plan-icon"><Sparkles size={16} /></div>
+            <strong>A more thoughtful stay</strong>
+            <p>One calm place to run every part of hospitality.</p>
+            <button onClick={() => setActivePage('Settings')}>Explore the platform <ArrowRight size={14} /></button>
+          </div>
+          <button className="profile-switcher" onClick={() => setActivePage('Settings')}>
+            <span className="profile-avatar">GP</span>
+            <span className="profile-meta"><strong>{session?.user.email?.split('@')[0] ?? 'Graham Paul'}</strong><small>{session ? 'Hotel team member' : 'Hotel administrator'}</small></span>
+            <Ellipsis size={18} />
+          </button>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <button className="icon-button mobile-menu-button" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu size={20} /></button>
+          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activePage}</strong></div>
+          <div className="topbar-actions">
+            <div className="workspace-live"><span className="live-dot" /> {session ? 'Live workspace' : 'Demo workspace'}</div>
+            <button className="site-preview-button" onClick={() => setPublicSite(true)}><Globe2 size={15} /><span>View hotel site</span><ExternalLink size={13} /></button>
+            <button className="icon-button notification-trigger" aria-label="Notifications" onClick={() => setNotificationOpen(!notificationOpen)}><Bell size={18} /><span className="notification-dot" /></button>
+            <button className="top-avatar" aria-label="Account settings" onClick={() => setActivePage('Settings')}>GP</button>
+            {notificationOpen && <div className="notification-popover"><strong>You're all caught up</strong><p>New booking and service updates will appear here.</p><button onClick={() => setNotificationOpen(false)}>Dismiss</button></div>}
+          </div>
+        </header>
+        <div className="demo-banner"><ShieldCheck size={15} /><span>{session ? 'Live reservations' : 'Preview mode'}</span><span className="banner-divider">·</span><span>{session ? 'Reservation records are securely loaded from your hotel database; other dashboard insights are illustrative.' : 'Sample hotel data stays in this browser. Add Supabase keys to enable secure sign-in and live reservations.'}</span></div>
+        {dataError && <div className="inline-error" role="alert">{dataError}<button onClick={() => setDataError('')} aria-label="Dismiss error"><X size={14} /></button></div>}
+        <div className="page-content">
+          {activePage === 'Overview' && <Overview reservations={filteredReservations} onCreate={() => setModal('reservation')} onViewAll={() => setActivePage('Reservations')} />}
+          {activePage === 'Reservations' && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} />}
+          {activePage === 'Rooms & rates' && <RoomsPage />}
+          {activePage === 'Guest experience' && <GuestExperiencePage />}
+          {activePage === 'CRM & pipeline' && <CrmPage />}
+          {activePage === 'People & HR' && <PeoplePage />}
+          {activePage === 'Finance' && <FinancePage />}
+          {activePage === 'Channels' && <ChannelsPage />}
+          {activePage === 'Reports' && <ReportsPage />}
+          {activePage === 'Settings' && <SettingsPage onSignOut={session ? () => { void supabase?.auth.signOut() } : undefined} />}
+        </div>
+      </main>
+      {modal === 'reservation' && <ReservationModal onClose={() => setModal(null)} onSubmit={createReservation} rooms={session ? roomOptions : undefined} isSaving={savingReservation} serverError={dataError} />}
+      {modal === 'help' && <InfoModal onClose={() => setModal(null)} />}
+    </div>
+  )
+}
+
+function LoadingScreen({ label }: { label: string }) {
+  return <main className="auth-page"><div className="auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="loading-mark"><span /></div><p>{label}</p></div></main>
+}
+
+type GuestRequest = { id: string; title: string; department: string; status: string; created_at?: string }
+
+function GuestPortal({ reservations, demoMode, onBack }: { reservations: Reservation[]; demoMode: boolean; onBack: () => void }) {
+  const [requests, setRequests] = useState<GuestRequest[]>([])
+  const [requestError, setRequestError] = useState('')
+  const [requestSent, setRequestSent] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const activeStay = reservations.find((stay) => guestServiceWindowOpen(stay.status, stay.departure, stay.checkoutTime ?? '11:00:00', stay.hotelTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone))
+
+  useEffect(() => {
+    if (demoMode || !supabase || !activeStay?.recordId) return
+    let active = true
+    supabase.from('service_requests').select('id, title, department, status, created_at')
+      .eq('reservation_id', activeStay.recordId)
+      .order('created_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (!active) return
+        if (error) setRequestError(`Could not load stay requests: ${error.message}`)
+        else setRequests(data ?? [])
+      })
+    return () => { active = false }
+  }, [activeStay?.recordId, demoMode])
+
+  async function submitRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!activeStay) return
+    const formData = new FormData(event.currentTarget)
+    const department = String(formData.get('department'))
+    const title = String(formData.get('request')).trim()
+    setSubmitting(true)
+    setRequestError('')
+    setRequestSent('')
+    if (demoMode) {
+      setRequests([{ id: `demo-${Date.now()}`, title, department, status: 'new' }, ...requests])
+      setRequestSent('Your request has been added to this local preview.')
+      event.currentTarget.reset()
+      setSubmitting(false)
+      return
+    }
+    if (!supabase || !activeStay.recordId || !activeStay.hotelId) {
+      setRequestError('This reservation is not available for service requests.')
+      setSubmitting(false)
+      return
+    }
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser()
+      if (userError) throw userError
+      if (!userData.user) throw new Error('Please sign in again to continue.')
+      const { data, error } = await supabase.from('service_requests').insert({
+        hotel_id: activeStay.hotelId,
+        reservation_id: activeStay.recordId,
+        guest_id: userData.user.id,
+        department,
+        title,
+      }).select('id, title, department, status, created_at').single()
+      if (error) throw error
+      setRequests([data, ...requests])
+      setRequestSent('Your request is with the hotel team.')
+      event.currentTarget.reset()
+    } catch (error) {
+      setRequestError(`Your request could not be sent: ${error instanceof Error ? error.message : 'Unexpected error'}`)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return <main className="guest-portal">
+    <header className="guest-topbar"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><button className="guest-exit" onClick={onBack}>{demoMode ? 'Back to hotel' : 'Sign out'} <ArrowRight size={14} /></button></header>
+    <div className="guest-body"><div className="guest-welcome"><span className="public-eyebrow"><i /> YOUR OWN LITTLE CORNER</span><h1>Make yourself<br /><em>at home.</em></h1><p>Your stay, the little details, and the people here to make it special.</p></div>
+      {activeStay ? <section className="guest-stay-card"><div className="guest-stay-photo" /><div className="guest-stay-detail"><span className="eyebrow">YOUR CURRENT STAY</span><h2>The Velvet House</h2><p>{activeStay.room} <span>·</span> {activeStay.dates}</p><div className="stay-confirmation"><span className="live-dot" /> Checked in · {activeStay.id}</div><div className="stay-timing"><div><small>CHECK-IN</small><strong>{new Date(`${activeStay.arrival}T12:00:00`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</strong></div><ArrowRight size={16} /><div><small>CHECK-OUT</small><strong>{new Date(`${activeStay.departure}T12:00:00`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</strong></div></div></div></section> : <section className="guest-empty-stay"><CalendarDays size={21} /><strong>No active stay right now.</strong><span>Your confirmed bookings will be waiting here.</span></section>}
+      <div className="guest-services-layout"><section className="guest-service-panel"><div className="guest-panel-title"><div><span className="eyebrow">WE’RE RIGHT HERE</span><h2>What can we do for you?</h2></div><span className="service-open-label"><i /> Service desk</span></div>{activeStay ? <form className="guest-request-form" onSubmit={submitRequest}><label>Send your request to<select name="department"><option value="front_desk">Front desk</option><option value="kitchen">Kitchen / room service</option><option value="bar">Bar</option><option value="housekeeping">Housekeeping</option><option value="maintenance">Maintenance</option></select></label><label>How can we help?<textarea name="request" placeholder="A fresh pot of coffee, an extra towel, help with dinner…" maxLength={500} required /></label><div className="guest-form-foot"><span>Available until your scheduled checkout.</span><button className="button button-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send to the team'} <ArrowRight size={14} /></button></div>{requestError && <p className="guest-request-error" role="alert">{requestError}</p>}{requestSent && <p className="guest-request-success" role="status"><Check size={14} />{requestSent}</p>}</form> : <div className="service-locked"><ShieldCheck size={17} /><span>Stay services unlock after hotel check-in and automatically close at checkout.</span></div>}</section>
+        <aside className="guest-side-note"><Sparkles size={18} /><h3>The thoughtful<br />little things.</h3><p>From a dinner recommendation to an extra pillow, our team is one request away.</p><span>THE VELVET HOUSE · LAGOS</span></aside></div>
+      <section className="guest-request-history"><div><span className="eyebrow">YOUR STAY, TAKEN CARE OF</span><h2>Recent requests</h2></div>{requests.length ? requests.map((request) => <div className="guest-request-row" key={request.id}><span className="request-dot" /><span><strong>{request.title}</strong><small>{request.department.replaceAll('_', ' ')}</small></span><span className="request-state">{request.status.replaceAll('_', ' ')}</span></div>) : <div className="guest-no-requests">No requests yet. We’re here if you need anything.</div>}{demoMode && <p className="guest-preview-disclaimer">Preview only: requests are saved in this browser session and are not sent to hotel staff.</p>}</section>
+    </div><footer className="guest-footer">A thoughtful stay, beautifully run. <button onClick={onBack}>Hotel team <ArrowRight size={13} /></button></footer>
+  </main>
+}
+
+function AuthScreen({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
+  const [signup, setSignup] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      if (signup) {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { data: { display_name: displayName.trim() } },
+        })
+        if (signUpError) throw signUpError
+        if (data.session) onSignedIn(data.session)
+        else setNotice('Check your email to confirm your account, then sign in.')
+      } else {
+        const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password })
+        if (signInError) throw signInError
+        if (data.session) onSignedIn(data.session)
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Sign-in failed. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <main className="auth-page"><div className="auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">A THOUGHTFUL WAY TO RUN HOSPITALITY</div><h1>{signup ? 'Create your account.' : 'Welcome back.'}</h1><p className="auth-intro">{signup ? 'Start with your hotel team account.' : 'Sign in to your hotel workspace.'}</p><form onSubmit={submit}>{signup && <label>Your name<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" required /></label>}<label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label><label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={signup ? 'new-password' : 'current-password'} minLength={8} required /></label>{error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}<button className="button button-primary auth-submit" disabled={busy}>{busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in securely'} <ArrowRight size={15} /></button></form><div className="auth-switch">{signup ? 'Already invited?' : 'New to Velvet Compass?'} <button onClick={() => { setSignup(!signup); setError(''); setNotice('') }}>{signup ? 'Sign in' : 'Create an account'}</button></div><div className="auth-security"><ShieldCheck size={14} /> Your access is protected by hotel-scoped security policies.</div></div></main>
+}
+
+function AccessPendingScreen({ email, message, onSignOut }: { email: string; message: string; onSignOut: () => void }) {
+  return <main className="auth-page"><div className="auth-card access-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="access-icon"><ShieldCheck size={23} /></div><h1>Almost there.</h1><p className="auth-intro">{message || `Signed in as ${email}. Your hotel manager needs to add you to a workspace before you can continue.`}</p><div className="auth-security"><ShieldCheck size={14} /> Hotel data stays private until access is assigned.</div><button className="button button-outline auth-submit" onClick={onSignOut}>Sign out</button></div></main>
+}
+
+function PageHeading({ eyebrow, title, description, action }: { eyebrow?: string; title: string; description: string; action?: ReactNode }) {
+  return <div className="page-heading"><div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1><p>{description}</p></div>{action}</div>
+}
+
+function Overview({ reservations, onCreate, onViewAll }: { reservations: Reservation[]; onCreate: () => void; onViewAll: () => void }) {
+  return (
+    <>
+      <PageHeading eyebrow={new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase()} title="A good day to make it count." description="Here’s the rhythm of your hotel today." action={<button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button>} />
+      <div className="metrics-grid">
+        <MetricCard title="Occupancy" value="78.4%" change="+6.2%" icon={<BedDouble size={17} />} detail="vs. last week" />
+        <MetricCard title="Today’s revenue" value="₦2.84m" change="+12.8%" icon={<WalletCards size={17} />} detail="vs. last week" />
+        <MetricCard title="Arrivals today" value="12" change="4 pending" icon={<ArrowDownLeft size={17} />} detail="8 confirmed" calm />
+        <MetricCard title="Guest happiness" value="4.92" change="+0.18" icon={<Sparkles size={17} />} detail="from 128 reviews" />
+      </div>
+      <div className="dashboard-grid">
+        <section className="panel revenue-panel">
+          <div className="panel-heading"><div><div className="panel-kicker">REVENUE OVERVIEW</div><h2>Room revenue <span className="muted-range">· This week</span></h2></div><button className="select-button">This week <ChevronDown size={14} /></button></div>
+          <div className="chart-summary"><strong>₦18,460,000</strong><span className="positive-change"><ArrowUpRight size={15} /> 8.6%</span><small>compared to last week</small></div>
+          <div className="revenue-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={revenueData} margin={{ top: 8, right: 4, left: -20, bottom: 0 }}><defs><linearGradient id="revenueGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#285c4d" stopOpacity={0.19} /><stop offset="100%" stopColor="#285c4d" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#eeeae2" strokeDasharray="3 5" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#8b8b82', fontSize: 11 }} dy={10} /><YAxis axisLine={false} tickLine={false} tick={{ fill: '#8b8b82', fontSize: 10 }} tickFormatter={(value: number) => `₦${value / 1000}k`} /><Tooltip formatter={(value) => [`₦${(Number(value) * 1000).toLocaleString()}`, '']} contentStyle={{ border: '1px solid #eae6dd', borderRadius: 10, fontSize: 12, boxShadow: '0 8px 24px #17231b12' }} /><Area type="monotone" dataKey="previous" stroke="#cbc6ba" strokeWidth={1.5} fill="transparent" strokeDasharray="4 5" /><Area type="monotone" dataKey="current" stroke="#285c4d" strokeWidth={2.5} fill="url(#revenueGradient)" activeDot={{ r: 4, strokeWidth: 0, fill: '#285c4d' }} /></AreaChart></ResponsiveContainer></div>
+          <div className="chart-legend"><span><i className="legend-current" /> This week</span><span><i className="legend-previous" /> Last week</span><span className="chart-annotation">Values shown in ₦ thousands</span></div>
+        </section>
+        <section className="panel channel-panel">
+          <div className="panel-heading"><div><div className="panel-kicker">BOOKING MIX</div><h2>Where guests find you</h2></div><button className="subtle-icon"><Ellipsis size={19} /></button></div>
+          <div className="channel-chart-wrap"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={channelData} dataKey="value" nameKey="name" innerRadius={66} outerRadius={88} paddingAngle={3} stroke="none">{channelData.map((item) => <Cell key={item.name} fill={item.fill} />)}</Pie><Tooltip formatter={(value) => [`${value}%`, 'Share']} contentStyle={{ border: '1px solid #eae6dd', borderRadius: 10, fontSize: 12 }} /></PieChart></ResponsiveContainer><div className="donut-label"><strong>128</strong><span>bookings</span></div></div>
+          <div className="channel-legend">{channelData.map((channel) => <div key={channel.name}><span><i style={{ background: channel.fill }} />{channel.name}</span><strong>{channel.value}%</strong></div>)}</div>
+          <button className="text-link" onClick={() => document.dispatchEvent(new CustomEvent('navigate', { detail: 'Channels' }))}>Manage booking channels <ArrowRight size={14} /></button>
+        </section>
+      </div>
+      <section className="panel bookings-panel">
+        <div className="panel-heading"><div><div className="panel-kicker">THE FRONT DESK</div><h2>Latest reservations</h2></div><button className="text-link" onClick={onViewAll}>All reservations <ArrowRight size={14} /></button></div>
+        <ReservationTable reservations={reservations.slice(0, 5)} />
+        <div className="table-footnote"><span><span className="live-dot" /> Synced just now</span><button onClick={onViewAll}>View booking calendar <ArrowRight size={14} /></button></div>
+      </section>
+      <div className="lower-grid">
+        <section className="panel activity-panel"><div className="panel-heading"><div><div className="panel-kicker">GUEST EXPERIENCE</div><h2>Needs a little attention</h2></div><span className="soft-count">4 open</span></div><ActivityItem icon={<MessageCircle size={16} />} tone="sand" title="Late checkout request" subtitle="Amara Okafor · Suite 204" time="8 min ago" /><ActivityItem icon={<Sparkles size={16} />} tone="sage" title="Room service · Breakfast" subtitle="Zainab Bello · Terrace 301" time="14 min ago" /><ActivityItem icon={<Headphones size={16} />} tone="rose" title="Airport transfer inquiry" subtitle="Oliver James · Garden 108" time="32 min ago" /><button className="text-link activity-link" onClick={() => document.dispatchEvent(new CustomEvent('navigate', { detail: 'Guest experience' }))}>Open guest requests <ArrowRight size={14} /></button></section>
+        <section className="shift-card"><div className="shift-orb orb-one" /><div className="shift-orb orb-two" /><div className="shift-card-content"><span className="shift-label"><span className="live-dot light-dot" /> ON PROPERTY NOW</span><h2>Good service<br />is a team sport.</h2><p>Seven thoughtful people are making stays special today.</p><div className="avatar-stack"><span>AO</span><span>MK</span><span>KN</span><span>+4</span></div><button onClick={() => document.dispatchEvent(new CustomEvent('navigate', { detail: 'People & HR' }))}>View today’s team <ArrowRight size={15} /></button></div></section>
+      </div>
+    </>
+  )
+}
+
+function MetricCard({ title, value, change, icon, detail, calm = false }: { title: string; value: string; change: string; icon: ReactNode; detail: string; calm?: boolean }) {
+  return <article className="metric-card"><div className="metric-top"><span>{title}</span><span className="metric-icon">{icon}</span></div><div className="metric-value">{value}</div><div className="metric-bottom"><span className={calm ? 'metric-note' : 'metric-change'}>{change}</span><span>{detail}</span></div></article>
+}
+
+function ReservationTable({ reservations }: { reservations: Reservation[] }) {
+  return <div className="table-scroll"><table className="data-table"><thead><tr><th>GUEST</th><th>ROOM</th><th>STAY</th><th>BOOKED VIA</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody>{reservations.length ? reservations.map((booking) => <tr key={booking.id}><td><div className="guest-cell"><span className={`guest-avatar avatar-${booking.color}`}>{booking.initials}</span><span><strong>{booking.guest}</strong><small>{booking.id}</small></span></div></td><td>{booking.room}</td><td>{booking.dates}</td><td><span className="source-label">{booking.source}</span></td><td className="amount-cell">{booking.amount ? `₦${booking.amount.toLocaleString()}` : '—'}</td><td><span className={`status-pill status-${statusClass[booking.status]}`}><i />{booking.status}</span></td></tr>) : <tr><td colSpan={6} className="empty-table">No reservations match your search.</td></tr>}</tbody></table></div>
+}
+
+function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, liveMode }: { reservations: Reservation[]; query: string; setQuery: (value: string) => void; onCreate: () => void; onUpdate: (next: Reservation[]) => void; liveMode: boolean }) {
+  function nextStatus(status: ReservationStatus): ReservationStatus {
+    if (status === 'Pending') return 'Confirmed'
+    if (status === 'Confirmed') return 'Checked in'
+    if (status === 'Checked in') return 'Checked out'
+    return 'Confirmed'
+  }
+  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Every guest, every channel, all in one considered view." action={<button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button>} /><div className="summary-strip"><span><strong>{reservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{reservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{reservations.filter((item) => item.status === 'Pending').length} need attention</span></div><section className="panel bookings-panel full-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div><button className="button button-outline"><Filter size={15} /> Filters</button><button className="button button-outline"><CalendarDays size={15} /> Dec 2026 <ChevronDown size={14} /></button></div><ReservationTable reservations={reservations} />  {!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{reservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</section></>
+}
+
+const rooms = [
+  { name: 'Garden Room', floor: 'Classic · 18 rooms', rate: '₦185,000', available: 5, occupied: 10, status: 'Selling well' },
+  { name: 'Terrace Suite', floor: 'Signature · 8 rooms', rate: '₦320,000', available: 2, occupied: 5, status: '2 arriving today' },
+  { name: 'Velvet Residence', floor: 'Premium · 4 rooms', rate: '₦540,000', available: 1, occupied: 3, status: 'Low availability' },
+  { name: 'Courtyard Studio', floor: 'Essential · 12 rooms', rate: '₦145,000', available: 7, occupied: 4, status: 'Selling well' },
+]
+
+function RoomsPage() {
+  return <><PageHeading eyebrow="ROOMS & REVENUE" title="Make every room count." description="A clear view of inventory, availability and the rates guests see." action={<button className="button button-primary"><Plus size={16} /> Add room type</button>} /><div className="metrics-grid compact-metrics"><MetricCard title="Rooms to sell" value="42" change="86% available" icon={<BedDouble size={17} />} detail="across 4 room types" /><MetricCard title="Average daily rate" value="₦246k" change="+4.1%" icon={<WalletCards size={17} />} detail="vs. last 30 days" /><MetricCard title="RevPAR" value="₦193k" change="+8.7%" icon={<ArrowUpRight size={17} />} detail="vs. last 30 days" /></div><div className="section-title-row"><div><h2>Inventory overview</h2><p>Today · {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div><button className="button button-outline"><CalendarDays size={15} /> Availability calendar</button></div><div className="room-grid">{rooms.map((room, index) => <article className="room-card" key={room.name}><div className={`room-image room-image-${index + 1}`}><span className="room-type-tag">{room.floor.split(' · ')[0]}</span><button className="subtle-icon"><Ellipsis size={18} /></button></div><div className="room-info"><div className="room-title-line"><h3>{room.name}</h3><span className="room-rate">{room.rate}<small> / night</small></span></div><p>{room.floor.split(' · ')[1]} rooms in this category</p><div className="room-inventory"><span><strong>{room.available}</strong> available</span><span><strong>{room.occupied}</strong> occupied</span></div><div className="inventory-track"><i style={{ width: `${room.occupied / (room.available + room.occupied) * 100}%` }} /></div><div className="room-foot"><span className={room.status.includes('Low') ? 'warning-note' : 'room-note'}>{room.status}</span><button aria-label={`Manage ${room.name}`}><ArrowRight size={16} /></button></div></div></article>)}</div></>
+}
+
+const requests = [
+  { initials: 'ZB', guest: 'Zainab Bello', room: 'Terrace 301', request: 'Breakfast for two · 8:00 AM', dept: 'Kitchen', age: '4 min', state: 'New', color: 'green' },
+  { initials: 'AO', guest: 'Amara Okafor', room: 'Suite 204', request: 'Late checkout · 2:00 PM', dept: 'Front desk', age: '8 min', state: 'In progress', color: 'plum' },
+  { initials: 'OJ', guest: 'Oliver James', room: 'Garden 108', request: 'Airport transfer · 6:30 PM', dept: 'Concierge', age: '32 min', state: 'Waiting', color: 'blue' },
+  { initials: 'TC', guest: 'Theodore Clark', room: 'Garden 105', request: 'Extra towels', dept: 'Housekeeping', age: '46 min', state: 'In progress', color: 'amber' },
+]
+
+function GuestExperiencePage() {
+  const [done, setDone] = useState<string[]>([])
+  return <><PageHeading eyebrow="A STAY THAT FEELS THOUGHTFUL" title="Guest experience" description="Every request is a chance to make someone feel looked after." action={<button className="button button-outline"><Settings2 size={15} /> Department settings</button>} /><div className="metrics-grid compact-metrics"><MetricCard title="Open requests" value={`${4 - done.length}`} change="2 urgent" icon={<MessageCircle size={17} />} detail="across 3 departments" /><MetricCard title="Avg. response" value="6 min" change="−2 min" icon={<Sparkles size={17} />} detail="this week" /><MetricCard title="Guest satisfaction" value="98%" change="+3%" icon={<Check size={17} />} detail="service requests" /></div><div className="section-title-row"><div><h2>Today’s service requests</h2><p>Requests are only available during an active, checked-in stay.</p></div><span className="soft-count">{4 - done.length} active</span></div><div className="request-list">{requests.filter((request) => !done.includes(request.guest)).map((request) => <article className="request-card" key={request.guest}><span className={`guest-avatar avatar-${request.color}`}>{request.initials}</span><div className="request-main"><div className="request-title"><strong>{request.request}</strong><span className={`request-state ${request.state === 'New' ? 'request-new' : ''}`}>{request.state}</span></div><div className="request-meta">{request.guest}<span>·</span>{request.room}<span>·</span>{request.dept}</div></div><span className="request-age">{request.age} ago</span><button className="button button-outline request-action" onClick={() => setDone([...done, request.guest])}>{request.state === 'New' ? 'Accept request' : 'Mark complete'} <ArrowRight size={14} /></button></article>)}{done.length === requests.length && <div className="empty-state"><Check size={20} /><strong>You’re all caught up.</strong><span>New stay requests will appear here.</span></div>}</div><div className="access-note"><ShieldCheck size={17} /><p><strong>Stay access expires automatically.</strong> Guest service access is restricted to their reservation and ends when checkout is complete.</p></div></>
+}
+
+const leads = [
+  { name: 'Adewale & Co. Retreat', initials: 'AC', interest: '12-room offsite · Feb 2027', source: 'Website enquiry', value: '₦4.8m', stage: 'New lead', tone: 'lead-new' },
+  { name: 'Mariam Adeyemi', initials: 'MA', interest: 'Anniversary suite · Jan 2027', source: 'Instagram', value: '₦840k', stage: 'Contacted', tone: 'lead-contacted' },
+  { name: 'Northstar Creative', initials: 'NC', interest: 'Brand shoot · 3 nights', source: 'Referral', value: '₦1.2m', stage: 'Proposal sent', tone: 'lead-proposal' },
+]
+
+function CrmPage() {
+  return <><PageHeading eyebrow="RELATIONSHIPS, NOT JUST RESERVATIONS" title="CRM & pipeline" description="Turn a first hello into a stay worth remembering." action={<button className="button button-primary"><Plus size={16} /> Add a lead</button>} /><div className="metrics-grid compact-metrics"><MetricCard title="Open opportunities" value="24" change="+5 this week" icon={<Users size={17} />} detail="across all stages" /><MetricCard title="Pipeline value" value="₦18.6m" change="+14.2%" icon={<WalletCards size={17} />} detail="weighted opportunity" /><MetricCard title="Conversion rate" value="32.8%" change="+4.6%" icon={<ArrowUpRight size={17} />} detail="lead to reservation" /></div><div className="section-title-row"><div><h2>Your sales pipeline</h2><p>Thoughtful follow-up, at just the right time.</p></div><button className="button button-outline"><Filter size={15} /> All owners</button></div><div className="pipeline-grid">{['New lead', 'Contacted', 'Proposal sent', 'Won'].map((stage) => <div className="pipeline-column" key={stage}><div className="pipeline-heading"><span><i className={`pipeline-dot ${stage === 'New lead' ? 'dot-new' : stage === 'Contacted' ? 'dot-contacted' : stage === 'Proposal sent' ? 'dot-proposal' : 'dot-won'}`} />{stage}</span><span>{leads.filter((lead) => lead.stage === stage).length}</span></div>{leads.filter((lead) => lead.stage === stage).map((lead) => <article className="lead-card" key={lead.name}><div className="lead-card-top"><span className={`guest-avatar avatar-${lead.tone === 'lead-new' ? 'blue' : lead.tone === 'lead-contacted' ? 'plum' : 'green'}`}>{lead.initials}</span><button className="subtle-icon"><Ellipsis size={17} /></button></div><strong>{lead.name}</strong><p>{lead.interest}</p><div className="lead-source">{lead.source}</div><div className="lead-card-bottom"><span>{lead.value}</span><span className="lead-owner">GP</span></div></article>)}{stage === 'New lead' && <button className="add-lead-card"><Plus size={15} /> Add opportunity</button>}</div>)}</div><div className="consent-note"><ShieldCheck size={17} /><span>Contact preferences and unsubscribe choices are respected across every communication channel.</span></div></>
+}
+
+const staff = [
+  { initials: 'MK', name: 'Mariam Kale', role: 'Front desk · Supervisor', shift: '07:00 — 15:00', status: 'On shift', color: 'plum' },
+  { initials: 'KN', name: 'Kelechi Nwosu', role: 'Guest experience', shift: '08:00 — 16:00', status: 'On shift', color: 'green' },
+  { initials: 'TO', name: 'Tunde Obafemi', role: 'Kitchen · Head chef', shift: '06:00 — 14:00', status: 'On shift', color: 'amber' },
+  { initials: 'EA', name: 'Efe Aghenta', role: 'Housekeeping', shift: '09:00 — 17:00', status: 'Starts soon', color: 'blue' },
+]
+
+function PeoplePage() {
+  return <><PageHeading eyebrow="THE PEOPLE WHO MAKE THE PLACE" title="People & culture" description="Schedules, attendance and the care that keeps a great team together." action={<button className="button button-primary"><Plus size={16} /> Invite a teammate</button>} /><div className="metrics-grid compact-metrics"><MetricCard title="On shift today" value="7 / 9" change="2 start later" icon={<BriefcaseBusiness size={17} />} detail="team members" /><MetricCard title="Hours this week" value="246.5" change="92% planned" icon={<CalendarDays size={17} />} detail="across all departments" /><MetricCard title="Time off requests" value="2" change="Needs review" icon={<ClipboardList size={17} />} detail="awaiting approval" /></div><div className="section-title-row"><div><h2>Today’s team</h2><p>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} · 3 departments on duty</p></div><button className="button button-outline"><CalendarDays size={15} /> View schedule</button></div><section className="panel team-panel"><div className="team-columns"><span>TEAM MEMBER</span><span>DEPARTMENT & ROLE</span><span>SHIFT</span><span>STATUS</span><span /></div>{staff.map((member) => <div className="team-row" key={member.name}><div className="guest-cell"><span className={`guest-avatar avatar-${member.color}`}>{member.initials}</span><strong>{member.name}</strong></div><span>{member.role}</span><span>{member.shift}</span><span className={`team-status ${member.status === 'On shift' ? 'on-shift' : ''}`}><i />{member.status}</span><button className="subtle-icon" aria-label={`Manage ${member.name}`}><Ellipsis size={18} /></button></div>)}</section><div className="privacy-note"><ShieldCheck size={17} /><p><strong>People data, handled with care.</strong> HR records are restricted to authorized hotel managers. Sensitive compensation data is never exposed in guest or staff self-service views.</p></div></>
+}
+
+function FinancePage() {
+  return <><PageHeading eyebrow="CLARITY FOR EVERY NAIRA" title="Finance" description="A considered view of revenue, settlements and the numbers behind each stay." action={<button className="button button-outline"><ArrowDownLeft size={15} /> Export report</button>} /><div className="metrics-grid compact-metrics"><MetricCard title="Gross revenue" value="₦42.8m" change="+11.3%" icon={<WalletCards size={17} />} detail="this month" /><MetricCard title="Payments settled" value="₦38.2m" change="89.3% settled" icon={<CreditCard size={17} />} detail="of gross revenue" /><MetricCard title="Outstanding" value="₦4.6m" change="8 invoices" icon={<ArrowUpRight size={17} />} detail="awaiting settlement" /></div><div className="section-title-row"><div><h2>Recent transactions</h2><p>Every amount reconciled to its source.</p></div><button className="button button-outline"><Filter size={15} /> All activity</button></div><section className="panel finance-panel"><div className="finance-row finance-heading"><span>TRANSACTION</span><span>RESERVATION</span><span>DATE</span><span>AMOUNT</span><span>STATUS</span></div>{[{ label: 'Room charge · Amara Okafor', sub: 'Direct booking', id: 'VC-2841', date: 'Today, 10:42 AM', amount: '+₦1,240,000', state: 'Settled' }, { label: 'Room charge · Zainab Bello', sub: 'Airbnb', id: 'VC-2839', date: 'Today, 09:18 AM', amount: '+₦2,150,000', state: 'Settled' }, { label: 'Partial refund · Chiamaka Eze', sub: 'Guest cancellation', id: 'VC-2837', date: 'Yesterday, 04:32 PM', amount: '−₦120,000', state: 'Processing' }, { label: 'Room charge · Oliver James', sub: 'Booking.com', id: 'VC-2840', date: 'Yesterday, 02:08 PM', amount: '+₦680,000', state: 'Awaiting' }].map((item) => <div className="finance-row" key={item.id}><div className="finance-description"><span className="finance-icon"><CreditCard size={16} /></span><span><strong>{item.label}</strong><small>{item.sub}</small></span></div><span>{item.id}</span><span>{item.date}</span><strong className={item.amount.startsWith('−') ? 'negative-amount' : 'positive-amount'}>{item.amount}</strong><span className={`finance-state ${item.state.toLowerCase()}`}>{item.state}</span></div>)}</section><div className="finance-disclaimer"><ShieldCheck size={16} /> Demo ledger for illustration. Payment status must be confirmed by your configured payment provider.</div></>
+}
+
+function ChannelsPage() {
+  return <><PageHeading eyebrow="ONE CALENDAR, EVERY CHANNEL" title="Distribution" description="Bring your direct site and booking partners into one operational rhythm." action={<button className="button button-primary"><Plus size={16} /> Add a channel</button>} /><div className="channel-notice"><ShieldCheck size={18} /><div><strong>Partner access required</strong><span>Airbnb and OTA connections need valid partner/API access. No external channel is connected in this preview.</span></div></div><div className="integration-grid">{[{ name: 'Direct website', category: 'First-party bookings', symbol: 'V', tone: 'integration-direct', description: 'Your brand, your relationship. Receive direct booking enquiries and reservations.', state: 'Booking flow preview', button: 'Configure website' }, { name: 'Airbnb', category: 'Vacation rental marketplace', symbol: 'A', tone: 'integration-airbnb', description: 'Plan for reservation, rate and availability synchronization through supported partner APIs.', state: 'Partner access needed', button: 'Review requirements' }, { name: 'Booking.com', category: 'Online travel agency', symbol: 'B', tone: 'integration-booking', description: 'Connect an eligible property account to synchronize inventory and reservation updates.', state: 'Partner access needed', button: 'Review requirements' }, { name: 'Google Hotel Ads', category: 'Metasearch', symbol: 'G', tone: 'integration-google', description: 'Explore a direct-booking connection for hotel discovery and rate distribution.', state: 'Setup required', button: 'Review requirements' }].map((channel) => <article className="integration-card" key={channel.name}><div className="integration-top"><span className={`integration-symbol ${channel.tone}`}>{channel.symbol}</span><button className="subtle-icon"><Ellipsis size={18} /></button></div><div className="integration-category">{channel.category}</div><h3>{channel.name}</h3><p>{channel.description}</p><div className="integration-state"><i />{channel.state}</div><button className="button button-outline integration-button">{channel.button} <ArrowRight size={14} /></button></article>)}</div><div className="channel-footnote">Availability synchronization, commissions and booking imports are only live after each provider has been authorized and configured.</div></>
+}
+
+function ReportsPage() {
+  return <><PageHeading eyebrow="SEE THE WHOLE STORY" title="Reports & insights" description="Hotel performance, made clear enough to act on." action={<button className="button button-outline"><ArrowDownLeft size={15} /> Export insights</button>} /><div className="report-filter-row"><button className="button button-outline"><CalendarDays size={15} /> Last 30 days <ChevronDown size={14} /></button><button className="button button-outline"><House size={15} /> The Velvet House <ChevronDown size={14} /></button></div><div className="metrics-grid compact-metrics"><MetricCard title="Occupancy" value="78.4%" change="+6.2%" icon={<BedDouble size={17} />} detail="compared to previous period" /><MetricCard title="Average daily rate" value="₦246k" change="+4.1%" icon={<WalletCards size={17} />} detail="compared to previous period" /><MetricCard title="Revenue per room" value="₦193k" change="+8.7%" icon={<ArrowUpRight size={17} />} detail="compared to previous period" /><MetricCard title="Average stay" value="3.2 nights" change="+0.4 nights" icon={<CalendarDays size={17} />} detail="compared to previous period" /></div><div className="dashboard-grid report-grid"><section className="panel revenue-panel"><div className="panel-heading"><div><div className="panel-kicker">ROOM REVENUE</div><h2>Revenue over time</h2></div><span className="soft-count">7 day view</span></div><div className="chart-summary"><strong>₦18,460,000</strong><span className="positive-change"><ArrowUpRight size={15} /> 8.6%</span></div><div className="revenue-chart report-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={revenueData} margin={{ top: 8, right: 4, left: -20, bottom: 0 }}><defs><linearGradient id="reportGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#285c4d" stopOpacity={0.19} /><stop offset="100%" stopColor="#285c4d" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#eeeae2" strokeDasharray="3 5" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#8b8b82', fontSize: 11 }} dy={10} /><YAxis axisLine={false} tickLine={false} tick={{ fill: '#8b8b82', fontSize: 10 }} tickFormatter={(value: number) => `₦${value / 1000}k`} /><Tooltip /><Area type="monotone" dataKey="current" stroke="#285c4d" strokeWidth={2.5} fill="url(#reportGradient)" /></AreaChart></ResponsiveContainer></div></section><section className="panel report-insight"><div className="panel-kicker">A MOMENT OF CLARITY</div><Sparkles size={22} /><h2>Direct bookings are growing.</h2><p>Your direct channel contributed 42% of bookings this week, up 7 points from the previous period.</p><button className="text-link">Explore channel mix <ArrowRight size={14} /></button></section></div></>
+}
+
+function SettingsPage({ onSignOut }: { onSignOut?: () => void }) {
+  return <><PageHeading eyebrow="YOUR HOTEL, YOUR WAY" title="Settings & integrations" description="Keep the right details, people and connections in good order." action={onSignOut && <button className="button button-outline" onClick={onSignOut}><X size={14} /> Sign out</button>} /><div className="settings-grid">{[{ icon: <House size={18} />, name: 'Hotel profile', desc: 'Brand, address, hotel details and guest-facing policies' }, { icon: <Users size={18} />, name: 'Team & permissions', desc: 'Roles and hotel-scoped access controls' }, { icon: <CreditCard size={18} />, name: 'Payments & billing', desc: 'Provider setup, deposits, taxes and payment terms' }, { icon: <Globe2 size={18} />, name: 'Website & booking engine', desc: 'Direct site, domain, rates and booking preferences' }, { icon: <Share2 size={18} />, name: 'Channel connections', desc: 'OTA credentials, sync health and conflict handling' }, { icon: <ShieldCheck size={18} />, name: 'Privacy & security', desc: 'Authentication, guest access, retention and audit logs' }].map((setting) => <button className="setting-card" key={setting.name}><span className="setting-icon">{setting.icon}</span><span><strong>{setting.name}</strong><small>{setting.desc}</small></span><ArrowRight size={16} /></button>)}</div><div className="connection-card"><div><div className="panel-kicker">BACKEND CONNECTION</div><h2>{isSupabaseConfigured ? 'Supabase environment detected' : 'Your operations are ready to connect.'}</h2><p>{isSupabaseConfigured ? 'Environment keys are present. Deploy the migration before using production data. Reservation listing and front-desk creation are connected; dashboard analytics remain illustrative.' : 'Add Supabase project keys to your local environment to enable secure sign-in and live reservation management.'}</p></div><div className={`connection-indicator ${isSupabaseConfigured ? 'connection-ready' : ''}`}><span />{isSupabaseConfigured ? 'Configured' : 'Not connected'}</div></div><div className="settings-tip"><ShieldCheck size={17} /><p><strong>Stay access and team roles are server-enforced.</strong> Configure and deploy the database policies before using real guest or employee information.</p></div></>
+}
+
+function ActivityItem({ icon, tone, title, subtitle, time }: { icon: ReactNode; tone: string; title: string; subtitle: string; time: string }) {
+  return <div className="activity-item"><span className={`activity-icon ${tone}`}>{icon}</span><div><strong>{title}</strong><small>{subtitle}</small></div><span className="activity-time">{time}</span></div>
+}
+
+function ReservationModal({ onClose, onSubmit, rooms, isSaving, serverError }: { onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>; rooms?: RoomOption[]; isSaving: boolean; serverError: string }) {
+  const [error, setError] = useState('')
+  async function validateAndSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const arrival = String(data.get('arrival'))
+    const departure = String(data.get('departure'))
+    if (!arrival || !departure || departure <= arrival) {
+      setError('Check-out must be later than check-in.')
+      return
+    }
+    if (arrival < new Date().toISOString().slice(0, 10)) {
+      setError('Check-in cannot be in the past.')
+      return
+    }
+    if (rooms !== undefined && (!Number.isFinite(Number(data.get('amount'))) || Number(data.get('amount')) <= 0)) {
+      setError('Enter the agreed room total in NGN before saving.')
+      return
+    }
+    setError('')
+    await onSubmit(event)
+  }
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-header"><div><span className="eyebrow">THE FRONT DESK</span><h2 id="modal-title">Create a reservation</h2><p>Start a new booking request for a guest.</p></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div><form onSubmit={validateAndSubmit}><label>Guest name<input name="guest" placeholder="e.g. Ada Okafor" required autoFocus /></label><label>Room<select name="room" defaultValue={rooms?.[0]?.id ?? 'Garden Room'} required>{rooms?.length ? rooms.map((room) => <option key={room.id} value={room.id}>{room.label}{room.baseRate ? ` · ₦${room.baseRate.toLocaleString()} base rate` : ''}</option>) : <><option>Garden Room</option><option>Terrace Suite</option><option>Velvet Residence</option><option>Courtyard Studio</option></>}</select></label><div className="form-two"><label>Check-in<input name="arrival" type="date" min={new Date().toISOString().slice(0, 10)} required /></label><label>Check-out<input name="departure" type="date" min={new Date().toISOString().slice(0, 10)} required /></label></div><label>Total room amount (NGN)<input name="amount" type="number" min={rooms ? '0.01' : '0'} step="0.01" placeholder={rooms ? 'Enter the agreed total' : '0'} required={Boolean(rooms)} /></label>{rooms && <div className="field-note">Enter the agreed total for the full stay. The date-specific rate, taxes and payment calculation are not connected in this preview.</div>}{serverError && <div className="form-error" role="alert">{serverError}</div>}{rooms && rooms.length === 0 && <div className="form-error" role="alert">Add room inventory to this hotel before creating reservations.</div>}{error && <div className="form-error" role="alert">{error}</div>}<div className="modal-note"><ShieldCheck size={15} /> {rooms ? 'This booking is saved directly to your hotel database.' : 'This demo creates a pending front-desk reservation in this browser.'}</div><div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancel</button><button type="submit" className="button button-primary" disabled={isSaving || Boolean(rooms && rooms.length === 0)}>{isSaving ? 'Saving…' : <><Plus size={15} /> Create reservation</>}</button></div></form></section></div>
+}
+
+function InfoModal({ onClose }: { onClose: () => void }) {
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="modal-card info-modal" role="dialog" aria-modal="true" aria-labelledby="info-title"><div className="modal-header"><div><span className="eyebrow">VELVET COMPASS</span><h2 id="info-title">A note about this preview</h2><p>This experience uses sample hotel information only.</p></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div><p className="info-copy">Connect a Supabase project and deploy the included migration before using real guest, staff, financial or reservation data. Channel sync, payment processing, messages and HR workflows also require their respective provider integrations and credentials.</p><button className="button button-primary info-button" onClick={onClose}>Understood</button></section></div>
+}
+
+function PublicSite({ onBack, onGuest }: { onBack: () => void; onGuest: () => void }) {
+  const [searchDone, setSearchDone] = useState(false)
+  const [bookingSent, setBookingSent] = useState(false)
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSearchDone(true)
+    document.getElementById('rooms')?.scrollIntoView({ behavior: 'smooth' })
+  }
+  return <div className="public-site">
+    <header className="public-header"><a className="public-brand" href="#top"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav><a href="#rooms">The rooms</a><a href="#experience">Our way</a><a href="#location">Find us</a></nav><div className="public-header-actions"><button className="public-stay" onClick={onGuest}>My stay</button><button className="public-manage" onClick={onBack}>Hotel team <ArrowRight size={14} /></button></div><button className="mobile-public-menu" onClick={onGuest}>My stay <Menu size={16} /></button></header>
+    <section className="public-hero" id="top"><div className="hero-grain" /><div className="public-hero-copy"><span className="public-eyebrow"><i /> A QUIETER KIND OF LUXURY · LAGOS, NIGERIA</span><h1>Find your way<br />back to <em>yourself.</em></h1><p>A considered stay in the heart of Lagos. A little more room to breathe, and a lot more thought in every detail.</p><a className="hero-discover" href="#rooms">Discover The Velvet House <ArrowDownLeft size={16} /></a></div><div className="hero-caption"><span>06° 25' 05.0" N&nbsp; 03° 25' 45.0" E</span><span>THE VELVET HOUSE · EST. 2021</span></div><div className="hero-number">01<span> / 04</span></div></section>
+    <section className="booking-search"><form onSubmit={search}><label><span>ARRIVAL</span><input type="date" defaultValue="2026-12-19" aria-label="Arrival date" /></label><label><span>DEPARTURE</span><input type="date" defaultValue="2026-12-22" aria-label="Departure date" /></label><label><span>GUESTS</span><select aria-label="Number of guests"><option>2 guests</option><option>1 guest</option><option>3 guests</option><option>4 guests</option></select></label><button className="button button-primary" type="submit">Find your stay <ArrowRight size={16} /></button></form></section>
+    <section className="public-intro" id="experience"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><div className="intro-copy"><h2>Good hospitality<br />is a feeling.</h2><p>It is the welcome that makes a long journey feel shorter. The quiet confidence that everything has been thought of. And the sense that, for a little while, you belong exactly where you are.</p><span className="signature">Welcome to The Velvet House</span></div></section>
+    <section className="public-rooms" id="rooms"><div className="public-section-heading"><div><span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span><h2>Stay a little<br /><em>more present.</em></h2></div><p>Each of our rooms has its own rhythm. All of them make space for yours.</p></div>{searchDone && <div className="availability-note"><Check size={16} /> Your dates are ready to explore. Send a request and our team will confirm live availability.</div>}<div className="public-room-grid">{[{ name: 'The Garden Room', detail: 'A softer landing · 2 guests · 34 m²', price: 'From ₦185,000 / night', image: 'public-room-one' }, { name: 'The Terrace Suite', detail: 'Room to linger · 2 guests · 58 m²', price: 'From ₦320,000 / night', image: 'public-room-two' }, { name: 'The Velvet Residence', detail: 'A world of your own · 4 guests · 92 m²', price: 'From ₦540,000 / night', image: 'public-room-three' }].map((room) => <article className="public-room-card" key={room.name}><div className={`public-room-image ${room.image}`}><span>THE VELVET HOUSE</span></div><div className="public-room-text"><h3>{room.name}</h3><p>{room.detail}</p><div><span>{room.price}</span><button aria-label={`Enquire about ${room.name}`} onClick={() => setBookingSent(true)}><ArrowUpRight size={17} /></button></div></div></article>)}</div>{bookingSent && <div className="booking-confirmation" role="status"><Check size={17} /> Enquiry noted. Connect the hotel booking system to receive and confirm real reservations.</div>}</section>
+    <section className="public-quote" id="location"><span className="quote-mark">“</span><blockquote>Luxury is not a thing. It is the way you feel when every little thing feels right.</blockquote><span>THE VELVET HOUSE · LAGOS</span></section>
+    <footer className="public-footer"><img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" /><p>Thoughtful stays. Beautifully run.</p><span>© {new Date().getFullYear()} The Velvet House, Lagos · A Velvet Compass experience</span><button onClick={onBack}>Staff sign in <ArrowRight size={14} /></button></footer>
+  </div>
+}
+
+export default App

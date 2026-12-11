@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- Creator: CorelDRAW -->
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="108.5mm" height="108.5mm" version="1.1" style="shape-rendering:geometricPrecision; text-rendering:geometricPrecision; image-rendering:optimizeQuality; fill-rule:evenodd; clip-rule:evenodd"
+viewBox="0 0 10850 10850"
+ xmlns:xlink="http://www.w3.org/1999/xlink"
+ xmlns:xodm="http://www.corel.com/coreldraw/odm/2003">
+ <defs>
+  <font id="FontID0" horiz-adv-x="798" font-variant="normal" style="fill-rule:nonzero" font-weight="600">
+	<font-face
+		font-family="Bodoni Moda 9pt SemiBold">
+		<font-face-src>
+			<font-face-name name="Bodoni Moda 9pt SemiBold"/>
+		</font-face-src>
+	</font-face>
+   <missing-glyph><path d="M0 0z"/></missing-glyph>
+   <glyph unicode="V" horiz-adv-x="801" d="M773 749.999l0 -25.9992 -87.0012 0 -263 -738.5 -60 0 -256 738.5 -78.9996 0 0 25.9992 332 0 0 -25.9992 -101.5 0 189.999 -588 207.501 588 -117.5 0 0 25.9992 234.5 0z"/>
+  </font>
+  <style type="text/css">
+   <![CDATA[
+    @font-face { font-family:"Bodoni Moda 9pt SemiBold";font-variant:normal;font-weight:600;src:url("#FontID0") format(svg)}
+    .str2 {stroke:#D1A557;stroke-width:41.28;stroke-miterlimit:22.9256}
+    .str0 {stroke:#D1A557;stroke-width:150;stroke-miterlimit:22.9256}
+    .str4 {stroke:#D1A557;stroke-width:55.56;stroke-miterlimit:22.9256}
+    .str3 {stroke:#D1A557;stroke-width:25;stroke-miterlimit:22.9256}
+    .str1 {stroke:#D1A557;stroke-width:7.62;stroke-miterlimit:22.9256}
+    .fil3 {fill:none}
+    .fil2 {fill:none;fill-rule:nonzero}
+    .fil4 {fill:#F3EDE2}
+    .fil0 {fill:#0E3B34;fill-rule:nonzero}
+    .fil1 {fill:#D1A557;fill-rule:nonzero}
+    .fnt0 {font-weight:600;font-size:6107.5px;font-family:'Bodoni Moda 9pt SemiBold'}
+   ]]>
+  </style>
+ </defs>
+ <g id="Layer_x0020_1">
+  <metadata id="CorelCorpID_0Corel-Layer"/>
+  <path class="fil0" d="M2474.59 194.8l5890.02 0c1264.83,0 2290.59,1025.76 2290.59,2290.59l0 5890.02c0,1264.77 -1025.76,2290.53 -2290.59,2290.53l-5890.02 0.06c-1264.77,-0.06 -2290.53,-1025.82 -2290.53,-2290.65l-0.06 -5889.96c0.06,-1264.83 1025.82,-2290.59 2290.65,-2290.59z"/>
+  <circle class="fil0 str0" cx="5419.6" cy="5430.4" r="3926.68"/>
+  <polygon class="fil1 str1" points="5422.89,1085.36 5714.4,1501.83 5422.89,1918.3 5131.34,1501.83 "/>
+  <polygon class="fil1 str1" points="1500.14,5143.49 1753.94,5427.13 1500.14,5710.78 1246.34,5427.13 "/>
+  <polygon class="fil1 str1" points="9339.91,5143.48 9593.71,5427.12 9339.91,5710.77 9086.11,5427.12 "/>
+  <polygon class="fil1 str1" points="5422.87,9071.71 5676.67,9355.35 5422.87,9639 5169.07,9355.35 "/>
+  <g id="bearings">
+   <line class="fil2 str2" x1="5422.87" y1="398.73" x2="5422.87" y2= "953.32" />
+   <line class="fil2 str2" x1="5422.87" y1="9900.95" x2="5422.87" y2= "10455.54" />
+   <polyline class="fil2 str2" points="394.46,5427.13 609.06,5427.13 949.08,5427.13 "/>
+   <line class="fil2 str2" x1="9896.68" y1="5427.13" x2="10451.27" y2= "5427.13" />
+  </g>
+  <circle class="fil3 str3" cx="5422.87" cy="5427.13" r="3250"/>
+  <text x="2976.82" y="7673.16"  class="fil4 fnt0">V</text>
+  <g id="needle">
+   <line class="fil2 str4" x1="5380.36" y1="2488.57" x2="5380.36" y2= "3433.07" />
+   <polygon class="fil1" points="5380.36,2140.59 5156.67,2538.28 5604.07,2538.28 "/>
+   <polygon id="star" class="fil1" points="5382.12,3244 5429.41,3444.75 5564.02,3492.04 5429.41,3539.34 5382.12,3740.09 5334.83,3539.34 5200.23,3492.04 5334.83,3444.75 "/>
+  </g>
+ </g>
+</svg>
