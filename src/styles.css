@@ -343,7 +343,7 @@ a { color: inherit; }
 .info-button { margin-top: 8px; }
 
 .public-site { min-height: 100vh; background: #f5f2ea; color: #28382f; }
-.public-header { height: 74px; display: flex; align-items: center; justify-content: space-between; padding: 0 7.5%; border-bottom: 1px solid #dcd9d0; background: #f7f5ef; }
+.public-header { height: 74px; position: relative; display: flex; align-items: center; justify-content: space-between; padding: 0 7.5%; border-bottom: 1px solid #dcd9d0; background: #f7f5ef; }
 .public-brand { display: flex; align-items: center; }
 .public-brand img { width: 175px; height: auto; }
 .public-header nav { display: flex; align-items: center; gap: 32px; }
@@ -598,6 +598,9 @@ a { color: inherit; }
   .public-header nav, .public-manage { display: none; }
   .public-header-actions { display: none; }
   .mobile-public-menu { display: flex; align-items: center; gap: 7px; }
+  .public-header .mobile-public-nav { position: absolute; z-index: 20; top: 100%; right: 12px; left: 12px; display: grid; align-items: stretch; gap: 2px; padding: 10px; border: 1px solid #e4dfd4; background: #fffefa; box-shadow: 0 12px 28px #17231b1a; }
+  .public-header .mobile-public-nav a, .public-header .mobile-public-nav button { display: block; padding: 11px 9px; border: 0; background: transparent; color: #355847; font-size: 12px; text-align: left; text-decoration: none; }
+  .public-header .mobile-public-nav a:hover, .public-header .mobile-public-nav button:hover { background: #f3f1e9; }
   .public-hero { min-height: 530px; height: 78vh; max-height: 680px; padding: 0 8%; background-position: 58% center; }
   .public-hero:before { background: linear-gradient(90deg, #12251fe8 0%, #12251fc0 48%, #12251f49 100%); }
   .public-hero h1 { font-size: 56px; }
