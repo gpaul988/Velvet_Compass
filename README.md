@@ -34,21 +34,21 @@ npm ci
 npm run dev
 ```
 
-Without Supabase environment variables, the app opens in **Preview mode**. The sample reservations and create/update interactions are stored in that browser only. They are not real hotel records.
+The app opens on the **public hotel website**. Use **Hotel team** to open the protected operations sign-in, or **My stay** to sign in or create a guest account. Secure staff and guest authentication requires Supabase; without it, the sign-in screens explain that account access is unavailable and the operations workspace stays locked. Public room availability and enquiries remain previews until connected to live inventory and booking workflows.
 
 ## Connect Supabase
 
 1. Create a Supabase project.
 2. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Never put a service-role key in a `VITE_*` variable or browser code.
-3. Apply `supabase/migrations/202612110001_hospitality_core.sql` using the Supabase CLI (`supabase db push`) or the SQL Editor.
+3. Apply both migrations in `supabase/migrations/` using the Supabase CLI (`supabase db push`) or run them in filename order in the SQL Editor.
 4. Create an owner account, then provision the hotel's `hotels` record and initial `hotel_members` owner membership through a trusted administrator/SQL Editor workflow. The application intentionally does not allow users to grant themselves hotel roles.
-5. Start the app again. Sign in, then create room types and rooms through the database/admin provisioning workflow. The front-desk reservation form will use rooms in the signed-in user's hotel.
+5. Start the app again. Use **Hotel team** to sign in; staff accounts need an active hotel membership provisioned by an owner. Guests use **My stay** to sign in or create an account and must verify their email. Reservations store the guest email, and a secure database function links unclaimed bookings to the matching authenticated guest after verification. Create room types and rooms through the database/admin provisioning workflow; the front-desk reservation form will use rooms in the signed-in user's hotel.
 
 The migration creates the core hotel, inventory, reservation, guest request, CRM, HR, finance, channel, and audit structures. It also installs RLS policies and the booking overlap constraint. Review and test the migration against a non-production project before any production rollout.
 
 ## Current implementation boundary
 
-This is an actively developed foundation, not a claim that every hotel workflow or third-party integration is production-ready. **Authentication, hotel membership discovery, reservation listing/creation, and active-stay guest service request listing/creation are currently wired to Supabase.** Other workspace charts and operational modules use clearly disclosed preview data. The public booking form is a visual/enquiry preview and does not create a real reservation. A guest reservation must be linked to that guest's authenticated profile before the guest portal can show it.
+This is an actively developed foundation, not a claim that every hotel workflow or third-party integration is production-ready. **The public hotel website is the default entry point. Staff and guest account routes require Supabase authentication; staff also require an active hotel membership. Guest reservation listing and active-stay guest service request listing/creation are wired to Supabase, and verified guest accounts can securely claim matching unlinked reservations by email.** Other workspace charts and operational modules use clearly disclosed preview data. The public booking search remains a visual availability preview and does not create a real reservation.
 
 Airbnb and OTA synchronization, payment processing, outbound messaging, payroll, hotel-staff request queue actions, reporting aggregates, and the full CRUD workflows for HR, CRM, housekeeping, room/rate management, and finance require additional implementation and any relevant provider access. Do not enter real guest, employee, or financial information into preview mode.
 

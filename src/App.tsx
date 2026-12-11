@@ -17,6 +17,7 @@ import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 type IconName = typeof navigation[number]['icon']
 type Modal = 'reservation' | 'help' | null
+type AuthPortal = 'staff' | 'guest'
 type RoomOption = { id: string; label: string; baseRate: number }
 type ActionRequest = { title: string; detail: string; nextStep: string }
 
@@ -81,8 +82,8 @@ function readDemoReservations(): Reservation[] {
 
 function App() {
   const [activePage, setActivePage] = useState('Overview')
-  const [publicSite, setPublicSite] = useState(false)
-  const [guestDemo, setGuestDemo] = useState(false)
+  const [publicSite, setPublicSite] = useState(true)
+  const [authPortal, setAuthPortal] = useState<AuthPortal | null>(null)
   const [guestMode, setGuestMode] = useState(false)
   const [guestReservations, setGuestReservations] = useState<Reservation[]>([])
   const [mobileMenu, setMobileMenu] = useState(false)
@@ -155,12 +156,44 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!supabase || !session) return
+    if (!supabase || !session || publicSite || !authPortal) return
     let active = true
     setWorkspaceLoading(true)
     setDataError('')
     async function loadWorkspace() {
       try {
+        if (authPortal === 'guest') {
+          const { error: claimError } = await supabase!.rpc('claim_guest_reservations')
+          if (claimError) throw claimError
+          const { data: guestRows, error: guestError } = await supabase!
+            .from('reservations')
+            .select('*')
+            .eq('guest_id', session!.user.id)
+            .order('check_in', { ascending: false })
+          if (guestError) throw guestError
+          if (active) {
+            setGuestReservations((guestRows ?? []).map((booking) => ({
+              id: booking.confirmation_code,
+              recordId: booking.id,
+              hotelId: booking.hotel_id,
+              hotelTimezone: booking.hotel_timezone,
+              checkoutTime: booking.checkout_time,
+              guest: booking.guest_name,
+              initials: booking.guest_name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() ?? '').join(''),
+              room: 'Your room',
+              arrival: booking.check_in,
+              departure: booking.check_out,
+              dates: `${new Date(`${booking.check_in}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${booking.check_out}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
+              amount: Number(booking.total_amount),
+              source: String(booking.source).replaceAll('_', ' '),
+              status: reservationStatusLabel[booking.status] ?? 'Pending',
+              color: 'green',
+            })))
+            setGuestMode(true)
+            setWorkspaceLoading(false)
+          }
+          return
+        }
         const { data: memberships, error: membershipError } = await supabase!
           .from('hotel_members')
           .select('hotel_id, hotels(name)')
@@ -170,36 +203,6 @@ function App() {
         if (membershipError) throw membershipError
         const membership = memberships?.[0] as { hotel_id: string; hotels: { name: string }[] | null } | undefined
         if (!membership) {
-          const { data: guestRows, error: guestError } = await supabase!
-            .from('reservations')
-            .select('*')
-            .eq('guest_id', session!.user.id)
-            .order('check_in', { ascending: false })
-          if (guestError) throw guestError
-          if (guestRows?.length) {
-            if (active) {
-              setGuestReservations(guestRows.map((booking) => ({
-                id: booking.confirmation_code,
-                recordId: booking.id,
-                hotelId: booking.hotel_id,
-                hotelTimezone: booking.hotel_timezone,
-                checkoutTime: booking.checkout_time,
-                guest: booking.guest_name,
-                initials: booking.guest_name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() ?? '').join(''),
-                room: 'Your room',
-                arrival: booking.check_in,
-                departure: booking.check_out,
-                dates: `${new Date(`${booking.check_in}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${booking.check_out}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
-                amount: Number(booking.total_amount),
-                source: String(booking.source).replaceAll('_', ' '),
-                status: reservationStatusLabel[booking.status] ?? 'Pending',
-                color: 'green',
-              })))
-              setGuestMode(true)
-              setWorkspaceLoading(false)
-            }
-            return
-          }
           if (active) {
             setGuestMode(false)
             setActiveHotelId(null)
@@ -255,7 +258,7 @@ function App() {
     }
     void loadWorkspace()
     return () => { active = false }
-  }, [session])
+  }, [session, authPortal, publicSite])
 
   const filteredReservations = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -277,6 +280,7 @@ function App() {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
     const guest = String(formData.get('guest')).trim()
+    const guestEmail = String(formData.get('guest_email')).trim().toLowerCase()
     const arrival = String(formData.get('arrival'))
     const departure = String(formData.get('departure'))
     const room = String(formData.get('room'))
@@ -292,6 +296,7 @@ function App() {
           room_id: room,
           guest_id: null,
           guest_name: guest,
+          guest_email: guestEmail,
           check_in: arrival,
           check_out: departure,
           total_amount: amount,
@@ -345,17 +350,16 @@ function App() {
   }
 
   if (publicSite) {
-    return <PublicSite onBack={() => setPublicSite(false)} onGuest={() => {
-      setPublicSite(false)
-      setGuestDemo(!isSupabaseConfigured)
-      if (isSupabaseConfigured) void supabase?.auth.signOut()
-    }} />
+    return <PublicSite
+      onStaffLogin={() => { setAuthPortal('staff'); setPublicSite(false) }}
+      onGuestLogin={() => { setAuthPortal('guest'); setPublicSite(false) }}
+    />
   }
-  if (guestDemo) return <GuestPortal reservations={[initialReservations[2]]} demoMode onBack={() => { setGuestDemo(false); setPublicSite(true) }} />
   if (isSupabaseConfigured && !authReady) return <LoadingScreen label="Restoring your secure session…" />
-  if (isSupabaseConfigured && !session) return <AuthScreen onSignedIn={setSession} />
+  if (!session) return <AuthScreen portal={authPortal ?? 'staff'} onSignedIn={setSession} onBack={() => { setAuthPortal(null); setPublicSite(true) }} />
   if (isSupabaseConfigured && session && workspaceLoading) return <LoadingScreen label="Opening your hotel workspace…" />
-  if (isSupabaseConfigured && session && guestMode) return <GuestPortal reservations={guestReservations} demoMode={false} onBack={() => { setGuestMode(false); void supabase?.auth.signOut() }} />
+  if (isSupabaseConfigured && session && authPortal === 'guest' && guestMode) return <GuestPortal reservations={guestReservations} demoMode={false} onBack={() => { setGuestMode(false); setAuthPortal(null); setPublicSite(true); void supabase?.auth.signOut() }} />
+  if (isSupabaseConfigured && session && authPortal === 'guest' && !guestMode) return <AccessPendingScreen email={session.user.email ?? ''} message="Your guest account is signed in, but no reservation is linked to it yet. Contact the hotel and ask them to associate your booking with this email." onSignOut={() => { setAuthPortal(null); void supabase?.auth.signOut(); setPublicSite(true) }} />
   if (isSupabaseConfigured && session && !activeHotelId) return <AccessPendingScreen email={session.user.email ?? ''} message={dataError} onSignOut={() => { void supabase?.auth.signOut() }} />
 
   return (
@@ -519,11 +523,17 @@ function GuestPortal({ reservations, demoMode, onBack }: { reservations: Reserva
       <div className="guest-services-layout"><section className="guest-service-panel"><div className="guest-panel-title"><div><span className="eyebrow">WE’RE RIGHT HERE</span><h2>What can we do for you?</h2></div><span className="service-open-label"><i /> Service desk</span></div>{activeStay ? <form className="guest-request-form" onSubmit={submitRequest}><label>Send your request to<select name="department"><option value="front_desk">Front desk</option><option value="kitchen">Kitchen / room service</option><option value="bar">Bar</option><option value="housekeeping">Housekeeping</option><option value="maintenance">Maintenance</option></select></label><label>How can we help?<textarea name="request" placeholder="A fresh pot of coffee, an extra towel, help with dinner…" maxLength={500} required /></label><div className="guest-form-foot"><span>Available until your scheduled checkout.</span><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send to the team'} <ArrowRight size={14} /></button></div>{requestError && <p className="guest-request-error" role="alert">{requestError}</p>}{requestSent && <p className="guest-request-success" role="status"><Check size={14} />{requestSent}</p>}</form> : <div className="service-locked"><ShieldCheck size={17} /><span>Stay services unlock after hotel check-in and automatically close at checkout.</span></div>}</section>
         <aside className="guest-side-note"><Sparkles size={18} /><h3>The thoughtful<br />little things.</h3><p>From a dinner recommendation to an extra pillow, our team is one request away.</p><span>THE VELVET HOUSE · LAGOS</span></aside></div>
       <section className="guest-request-history"><div><span className="eyebrow">YOUR STAY, TAKEN CARE OF</span><h2>Recent requests</h2></div>{requests.length ? requests.map((request) => <div className="guest-request-row" key={request.id}><span className="request-dot" /><span><strong>{request.title}</strong><small>{request.department.replaceAll('_', ' ')}</small></span><span className="request-state">{request.status.replaceAll('_', ' ')}</span></div>) : <div className="guest-no-requests">No requests yet. We’re here if you need anything.</div>}{demoMode && <p className="guest-preview-disclaimer">Preview only: requests are saved in this browser session and are not sent to hotel staff.</p>}</section>
+      <GuestReservationList reservations={reservations} />
     </div><footer className="guest-footer">A thoughtful stay, beautifully run. <button onClick={onBack}>Hotel team <ArrowRight size={13} /></button></footer>
   </main>
 }
 
-function AuthScreen({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
+function GuestReservationList({ reservations }: { reservations: Reservation[] }) {
+  if (!reservations.length) return null
+  return <section className="guest-bookings"><div className="guest-bookings-heading"><span className="eyebrow">YOUR BOOKINGS</span><h2>Every stay, all in one place.</h2></div>{reservations.map((stay) => <article className="guest-booking-row" key={stay.id}><span className="guest-booking-icon"><BedDouble size={17} /></span><span className="guest-booking-details"><strong>{stay.room}</strong><small>{stay.dates} · {stay.id}</small></span><span className={`guest-booking-status status-${statusClass[stay.status]}`}>{stay.status}</span></article>)}</section>
+}
+
+function AuthScreen({ portal, onSignedIn, onBack }: { portal: AuthPortal; onSignedIn: (session: Session) => void; onBack: () => void }) {
   const [signup, setSignup] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -531,10 +541,14 @@ function AuthScreen({ onSignedIn }: { onSignedIn: (session: Session) => void }) 
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const isGuest = portal === 'guest'
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!supabase) return
+    if (!supabase) {
+      setError('Secure sign-in is unavailable because this hotel has not connected its authentication service yet.')
+      return
+    }
     setBusy(true)
     setError('')
     setNotice('')
@@ -543,7 +557,7 @@ function AuthScreen({ onSignedIn }: { onSignedIn: (session: Session) => void }) 
         const { data, error: signUpError } = await supabase.auth.signUp({
           email,
           password,
-          options: { data: { display_name: displayName.trim() } },
+          options: { data: { display_name: displayName.trim(), account_type: portal } },
         })
         if (signUpError) throw signUpError
         if (data.session) onSignedIn(data.session)
@@ -560,7 +574,7 @@ function AuthScreen({ onSignedIn }: { onSignedIn: (session: Session) => void }) 
     }
   }
 
-  return <main className="auth-page"><div className="auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">A THOUGHTFUL WAY TO RUN HOSPITALITY</div><h1>{signup ? 'Create your account.' : 'Welcome back.'}</h1><p className="auth-intro">{signup ? 'Start with your hotel team account.' : 'Sign in to your hotel workspace.'}</p><form onSubmit={submit}>{signup && <label>Your name<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" required /></label>}<label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label><label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={signup ? 'new-password' : 'current-password'} minLength={8} required /></label>{error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}<button type="submit" className="button button-primary auth-submit" disabled={busy}>{busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in securely'} <ArrowRight size={15} /></button></form><div className="auth-switch">{signup ? 'Already invited?' : 'New to Velvet Compass?'} <button onClick={() => { setSignup(!signup); setError(''); setNotice('') }}>{signup ? 'Sign in' : 'Create an account'}</button></div><div className="auth-security"><ShieldCheck size={14} /> Your access is protected by hotel-scoped security policies.</div></div></main>
+  return <main className="auth-page"><div className="auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">{isGuest ? 'YOUR STAY, THOUGHTFULLY CONNECTED' : 'A THOUGHTFUL WAY TO RUN HOSPITALITY'}</div><h1>{signup ? 'Create your account.' : 'Welcome back.'}</h1><p className="auth-intro">{signup ? isGuest ? 'Create a guest account to access reservations linked to your email.' : 'Create your account, then ask a hotel owner to grant workspace access.' : isGuest ? 'Sign in to view bookings linked to your guest account.' : 'Sign in to your hotel team workspace.'}</p>{!supabase && <div className="auth-notice" role="status">Login is not connected yet. Configure Supabase to enable secure accounts; these fields will not authenticate in preview mode.</div>}<form onSubmit={submit}>{signup && <label>Your name<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" required /></label>}<label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label><label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={signup ? 'new-password' : 'current-password'} minLength={8} required /></label>{error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}<button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase}>{busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in securely'} <ArrowRight size={15} /></button></form><div className="auth-switch">{signup ? 'Already have an account?' : 'New to Velvet Compass?'} <button onClick={() => { setSignup(!signup); setError(''); setNotice('') }}>{signup ? 'Sign in' : 'Create an account'}</button></div><div className="auth-security"><ShieldCheck size={14} /> {isGuest ? 'Your account only shows reservations linked to your verified login.' : 'Hotel data is protected by hotel-scoped security policies.'}</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button></div></main>
 }
 
 function AccessPendingScreen({ email, message, onSignOut }: { email: string; message: string; onSignOut: () => void }) {
@@ -727,7 +741,7 @@ function ReservationModal({ onClose, onSubmit, rooms, isSaving, serverError }: {
     setError('')
     await onSubmit(event)
   }
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-header"><div><span className="eyebrow">THE FRONT DESK</span><h2 id="modal-title">Create a reservation</h2><p>Start a new booking request for a guest.</p></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div><form onSubmit={validateAndSubmit}><label>Guest name<input name="guest" placeholder="e.g. Ada Okafor" required autoFocus /></label><label>Room<select name="room" defaultValue={rooms?.[0]?.id ?? 'Garden Room'} required>{rooms?.length ? rooms.map((room) => <option key={room.id} value={room.id}>{room.label}{room.baseRate ? ` · ₦${room.baseRate.toLocaleString()} base rate` : ''}</option>) : <><option>Garden Room</option><option>Terrace Suite</option><option>Velvet Residence</option><option>Courtyard Studio</option></>}</select></label><div className="form-two"><label>Check-in<input name="arrival" type="date" min={new Date().toISOString().slice(0, 10)} required /></label><label>Check-out<input name="departure" type="date" min={new Date().toISOString().slice(0, 10)} required /></label></div><label>Total room amount (NGN)<input name="amount" type="number" min={rooms ? '0.01' : '0'} step="0.01" placeholder={rooms ? 'Enter the agreed total' : '0'} required={Boolean(rooms)} /></label>{rooms && <div className="field-note">Enter the agreed total for the full stay. The date-specific rate, taxes and payment calculation are not connected in this preview.</div>}{serverError && <div className="form-error" role="alert">{serverError}</div>}{rooms && rooms.length === 0 && <div className="form-error" role="alert">Add room inventory to this hotel before creating reservations.</div>}{error && <div className="form-error" role="alert">{error}</div>}<div className="modal-note"><ShieldCheck size={15} /> {rooms ? 'This booking is saved directly to your hotel database.' : 'This demo creates a pending front-desk reservation in this browser.'}</div><div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancel</button><button type="submit" className="button button-primary" disabled={isSaving || Boolean(rooms && rooms.length === 0)}>{isSaving ? 'Saving…' : <><Plus size={15} /> Create reservation</>}</button></div></form></section></div>
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-header"><div><span className="eyebrow">THE FRONT DESK</span><h2 id="modal-title">Create a reservation</h2><p>Start a new booking request for a guest.</p></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div><form onSubmit={validateAndSubmit}><label>Guest name<input name="guest" placeholder="e.g. Ada Okafor" required autoFocus /></label><label>Guest email<input name="guest_email" type="email" placeholder="guest@example.com" autoComplete="email" required /></label><div className="field-note">The guest can create an account with this email to access reservations and in-stay services.</div><label>Room<select name="room" defaultValue={rooms?.[0]?.id ?? 'Garden Room'} required>{rooms?.length ? rooms.map((room) => <option key={room.id} value={room.id}>{room.label}{room.baseRate ? ` · ₦${room.baseRate.toLocaleString()} base rate` : ''}</option>) : <><option>Garden Room</option><option>Terrace Suite</option><option>Velvet Residence</option><option>Courtyard Studio</option></>}</select></label><div className="form-two"><label>Check-in<input name="arrival" type="date" min={new Date().toISOString().slice(0, 10)} required /></label><label>Check-out<input name="departure" type="date" min={new Date().toISOString().slice(0, 10)} required /></label></div><label>Total room amount (NGN)<input name="amount" type="number" min={rooms ? '0.01' : '0'} step="0.01" placeholder={rooms ? 'Enter the agreed total' : '0'} required={Boolean(rooms)} /></label>{rooms && <div className="field-note">Enter the agreed total for the full stay. The date-specific rate, taxes and payment calculation are not connected in this preview.</div>}{serverError && <div className="form-error" role="alert">{serverError}</div>}{rooms && rooms.length === 0 && <div className="form-error" role="alert">Add room inventory to this hotel before creating reservations.</div>}{error && <div className="form-error" role="alert">{error}</div>}<div className="modal-note"><ShieldCheck size={15} /> {rooms ? 'This booking is saved directly to your hotel database.' : 'This demo creates a pending front-desk reservation in this browser.'}</div><div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancel</button><button type="submit" className="button button-primary" disabled={isSaving || Boolean(rooms && rooms.length === 0)}>{isSaving ? 'Saving…' : <><Plus size={15} /> Create reservation</>}</button></div></form></section></div>
 }
 
 function InfoModal({ onClose }: { onClose: () => void }) {
@@ -738,7 +752,7 @@ function ActionModal({ action, onClose }: { action: ActionRequest; onClose: () =
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="modal-card info-modal" role="dialog" aria-modal="true" aria-labelledby="action-title"><div className="modal-header"><div><span className="eyebrow">ACTION STATUS</span><h2 id="action-title">{action.title}</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div><p className="info-copy">{action.detail}</p><div className="modal-note"><ShieldCheck size={15} /> {action.nextStep}</div><button className="button button-primary info-button" onClick={onClose}>Done</button></section></div>
 }
 
-function PublicSite({ onBack, onGuest }: { onBack: () => void; onGuest: () => void }) {
+function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; onGuestLogin: () => void }) {
   const [searchDone, setSearchDone] = useState(false)
   const [searchSummary, setSearchSummary] = useState('')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -758,13 +772,13 @@ function PublicSite({ onBack, onGuest }: { onBack: () => void; onGuest: () => vo
     document.getElementById('rooms')?.scrollIntoView({ behavior: 'smooth' })
   }
   return <div className="public-site">
-    <header className="public-header"><a className="public-brand" href="#top"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav><a href="#rooms">The rooms</a><a href="#experience">Our way</a><a href="#location">Find us</a></nav><div className="public-header-actions"><button className="public-stay" onClick={onGuest}>My stay</button><button className="public-manage" onClick={onBack}>Hotel team <ArrowRight size={14} /></button></div><button className="mobile-public-menu" aria-expanded={mobileMenuOpen} aria-controls="mobile-public-nav" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? 'Close' : 'Menu'} <Menu size={16} /></button>{mobileMenuOpen && <nav className="mobile-public-nav" id="mobile-public-nav" aria-label="Mobile navigation"><a href="#rooms" onClick={() => setMobileMenuOpen(false)}>The rooms</a><a href="#experience" onClick={() => setMobileMenuOpen(false)}>Our way</a><a href="#location" onClick={() => setMobileMenuOpen(false)}>Find us</a><button onClick={onGuest}>My stay</button><button onClick={onBack}>Hotel team</button></nav>}</header>
+    <header className="public-header"><a className="public-brand" href="#top"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav aria-label="Main navigation"><a href="#rooms">Stay</a><a href="#experience">Experience</a><a href="#location">Location</a></nav><div className="public-header-actions"><a className="public-book-link" href="#booking">Book your stay <ArrowRight size={15} /></a><button className="public-stay" onClick={onGuestLogin}>My stay</button><button className="public-manage" onClick={onStaffLogin}>Hotel team <ArrowRight size={14} /></button></div><button className="mobile-public-menu" aria-expanded={mobileMenuOpen} aria-controls="mobile-public-nav" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? 'Close' : 'Menu'} <Menu size={16} /></button>{mobileMenuOpen && <nav className="mobile-public-nav" id="mobile-public-nav" aria-label="Mobile navigation"><a href="#rooms" onClick={() => setMobileMenuOpen(false)}>Stay</a><a href="#experience" onClick={() => setMobileMenuOpen(false)}>Experience</a><a href="#location" onClick={() => setMobileMenuOpen(false)}>Location</a><a href="#booking" onClick={() => setMobileMenuOpen(false)}>Book your stay</a><button onClick={onGuestLogin}>Guest sign in</button><button onClick={onStaffLogin}>Hotel team sign in</button></nav>}</header>
     <section className="public-hero" id="top"><div className="hero-grain" /><div className="public-hero-copy"><span className="public-eyebrow"><i /> A QUIETER KIND OF LUXURY · LAGOS, NIGERIA</span><h1>Find your way<br />back to <em>yourself.</em></h1><p>A considered stay in the heart of Lagos. A little more room to breathe, and a lot more thought in every detail.</p><a className="hero-discover" href="#rooms">Discover The Velvet House <ArrowDownLeft size={16} /></a></div><div className="hero-caption"><span>06° 25' 05.0" N&nbsp; 03° 25' 45.0" E</span><span>THE VELVET HOUSE · EST. 2021</span></div><div className="hero-number">01<span> / 04</span></div></section>
-    <section className="booking-search"><form onSubmit={search}><label><span>ARRIVAL</span><input type="date" name="arrival" defaultValue={dateInputValue(1)} min={dateInputValue()} aria-label="Arrival date" required /></label><label><span>DEPARTURE</span><input type="date" name="departure" defaultValue={dateInputValue(4)} min={dateInputValue(1)} aria-label="Departure date" required /></label><label><span>GUESTS</span><select name="guests" aria-label="Number of guests"><option>2 guests</option><option>1 guest</option><option>3 guests</option><option>4 guests</option></select></label><button className="button button-primary" type="submit">Find your stay <ArrowRight size={16} /></button></form></section>
+    <section className="booking-search" id="booking"><form onSubmit={search}><label><span>ARRIVAL</span><input type="date" name="arrival" defaultValue={dateInputValue(1)} min={dateInputValue()} aria-label="Arrival date" required /></label><label><span>DEPARTURE</span><input type="date" name="departure" defaultValue={dateInputValue(4)} min={dateInputValue(1)} aria-label="Departure date" required /></label><label><span>GUESTS</span><select name="guests" aria-label="Number of guests"><option>2 guests</option><option>1 guest</option><option>3 guests</option><option>4 guests</option></select></label><button className="button button-primary" type="submit">Find your stay <ArrowRight size={16} /></button></form></section>
     <section className="public-intro" id="experience"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><div className="intro-copy"><h2>Good hospitality<br />is a feeling.</h2><p>It is the welcome that makes a long journey feel shorter. The quiet confidence that everything has been thought of. And the sense that, for a little while, you belong exactly where you are.</p><span className="signature">Welcome to The Velvet House</span></div></section>
     <section className="public-rooms" id="rooms"><div className="public-section-heading"><div><span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span><h2>Stay a little<br /><em>more present.</em></h2></div><p>Each of our rooms has its own rhythm. All of them make space for yours.</p></div>{searchDone && <div className="availability-note"><Check size={16} /> Showing sample room options for {searchSummary}. Live availability is not connected.</div>}<div className="public-room-grid">{[{ name: 'The Garden Room', detail: 'A softer landing · 2 guests · 34 m²', price: 'From ₦185,000 / night', image: 'public-room-one' }, { name: 'The Terrace Suite', detail: 'Room to linger · 2 guests · 58 m²', price: 'From ₦320,000 / night', image: 'public-room-two' }, { name: 'The Velvet Residence', detail: 'A world of your own · 4 guests · 92 m²', price: 'From ₦540,000 / night', image: 'public-room-three' }].map((room) => <article className="public-room-card" key={room.name}><div className={`public-room-image ${room.image}`}><span>THE VELVET HOUSE</span></div><div className="public-room-text"><h3>{room.name}</h3><p>{room.detail}</p><div><span>{room.price}</span><button aria-label={`Enquire about ${room.name}`} onClick={() => setActionRequest({ title: `Enquire about ${room.name}`, detail: 'The public booking enquiry is not connected to a hotel inbox or reservation service, so no booking has been submitted.', nextStep: 'Contact the hotel directly using its configured contact details to confirm availability and complete a reservation.' })}><ArrowUpRight size={17} /></button></div></div></article>)}</div></section>
     <section className="public-quote" id="location"><span className="quote-mark">“</span><blockquote>Luxury is not a thing. It is the way you feel when every little thing feels right.</blockquote><span>THE VELVET HOUSE · LAGOS</span></section>
-    <footer className="public-footer"><img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" /><p>Thoughtful stays. Beautifully run.</p><span>© {new Date().getFullYear()} The Velvet House, Lagos · A Velvet Compass experience</span><button onClick={onBack}>Staff sign in <ArrowRight size={14} /></button></footer>
+    <footer className="public-footer"><img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" /><p>Thoughtful stays. Beautifully run.</p><span>© {new Date().getFullYear()} The Velvet House, Lagos · A Velvet Compass experience</span><button onClick={onStaffLogin}>Hotel team sign in <ArrowRight size={14} /></button></footer>
     {actionRequest && <ActionModal action={actionRequest} onClose={() => setActionRequest(null)} />}
   </div>
 }
