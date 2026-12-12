@@ -283,6 +283,98 @@ a { color: inherit; }
 .department-success { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid #d8e4d7; background: #f0f5ed; color: #4e7558; font-size: 10px; }
 .empty-state strong { color: #48564b; font-size: 13.8px; }
 .empty-state span { color: #999a91; font-size: 11.5px; }
+.department-dashboard { display: grid; gap: 17px; }
+.department-dashboard-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; padding: 3px 0 7px; }
+.department-dashboard-hero h1, .spa-dashboard-hero h1 { margin: 8px 0 5px; color: #252e28; font-family: var(--serif); font-size: clamp(32px, 3.3vw, 45px); font-weight: 400; letter-spacing: -.8px; line-height: 1.05; }
+.department-dashboard-hero p, .spa-dashboard-hero p { max-width: 640px; margin: 0; color: #7d8279; font-size: 13px; line-height: 1.65; }
+.department-dashboard-date { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; padding: 9px 11px; border: 1px solid #e8e5dd; border-radius: 20px; background: #fffefa; color: #70766e; font-size: 10px; }
+.department-focus-panel { min-height: 125px; display: flex; align-items: center; gap: 15px; padding: 20px 22px; border: 1px solid #e6e9df; border-radius: 10px; background: linear-gradient(112deg, #f3f5ef 0%, #fffefa 80%); }
+.department-focus-icon { width: 42px; height: 42px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 12px; background: #e4ecdf; color: #4a7359; }
+.department-focus-panel h2, .department-signal-panel h2 { margin: 6px 0 5px; color: #344038; font-family: var(--serif); font-size: 23px; font-weight: 500; letter-spacing: -.2px; }
+.department-focus-panel p { margin: 0; color: #7b8277; font-size: 11.5px; line-height: 1.6; }
+.department-focus-shield { flex: 0 0 auto; margin-left: auto; color: #90a28d; }
+.department-workspace-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(270px, .75fr); gap: 14px; align-items: stretch; }
+.department-workstream-panel, .department-signal-panel, .spa-schedule-panel, .spa-treatment-panel { min-width: 0; padding: 18px; border: 1px solid #e9e6de; border-radius: 9px; background: #fffefa; box-shadow: 0 1px 2px #20281f05; }
+.department-workstream-panel > .panel-heading > svg, .spa-treatment-panel > .panel-heading > svg { color: #63806b; }
+.department-workstream-list { display: grid; margin-top: 12px; }
+.department-workstream-list article { min-height: 62px; display: flex; align-items: center; gap: 12px; border-top: 1px solid #efede7; }
+.department-workstream-list article > span { width: 28px; height: 28px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 7px; background: #f0f2eb; color: #82907b; font-size: 9px; font-weight: 700; }
+.department-workstream-list article > div { min-width: 0; display: grid; gap: 4px; }
+.department-workstream-list strong { color: #424a42; font-size: 11.5px; font-weight: 600; }
+.department-workstream-list small { color: #999b91; font-size: 9px; }
+.department-workstream-list article > svg { flex: 0 0 auto; margin-left: auto; color: #9caa98; }
+.department-live-note { margin: 7px 0 0; color: #96988e; font-size: 9px; line-height: 1.6; }
+.department-signal-panel { position: relative; overflow: hidden; background: #f7f6f1; }
+.department-signal-panel > .panel-kicker { color: #a18359; }
+.department-signal-row { display: flex; align-items: flex-start; gap: 9px; padding: 11px 0; border-top: 1px solid #e9e7df; }
+.department-signal-row > span { width: 6px; height: 6px; flex: 0 0 auto; margin-top: 5px; border-radius: 50%; background: #b48d58; }
+.department-signal-row p { margin: 0; color: #656d63; font-size: 10px; line-height: 1.55; }
+.department-scope-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #e9e7df; color: #73816f; font-size: 9px; line-height: 1.55; }
+.department-scope-note svg { flex: 0 0 auto; }
+.department-dashboard-unavailable { padding: 40px; border: 1px solid #eee7dc; background: #fffefa; color: #69756a; }
+.department-dashboard-unavailable h1 { color: #333c35; font-family: var(--serif); font-size: 27px; font-weight: 500; }
+.department-dashboard-unavailable p { max-width: 500px; color: #7f857c; font-size: 12px; line-height: 1.6; }
+.department-dashboard-housekeeping .department-focus-icon { color: #477153; background: #e3eee6; }
+.department-dashboard-guest-services .department-focus-icon { color: #58738a; background: #e6eef2; }
+.department-dashboard-event-planning .department-focus-icon { color: #81684c; background: #f2ebdf; }
+.department-dashboard-sales-marketing .department-focus-icon { color: #846252; background: #f4e9e2; }
+.department-dashboard-food-preparation .department-focus-icon { color: #9a7046; background: #f5eddf; }
+.department-dashboard-food-beverage .department-focus-icon { color: #6a7350; background: #eef0e3; }
+.department-dashboard-purchasing .department-focus-icon { color: #657185; background: #e9edf3; }
+.department-dashboard-accounts .department-focus-icon { color: #4f746a; background: #e5efeb; }
+.department-dashboard-security .department-focus-icon { color: #6f657d; background: #ede9f1; }
+.department-dashboard-information-technology .department-focus-icon { color: #557589; background: #e5eef3; }
+.department-dashboard-maintenance .department-focus-icon { color: #8b6943; background: #f3ecdf; }
+.department-dashboard-human-resources .department-focus-icon { color: #8b6572; background: #f3e9ee; }
+.spa-dashboard { display: grid; gap: 17px; }
+.spa-dashboard-hero { min-height: 150px; display: flex; align-items: center; gap: 17px; padding: 23px 26px; border: 1px solid #e4e6d9; border-radius: 10px; background: radial-gradient(circle at 92% 20%, #d7ddc344 0, transparent 26%), linear-gradient(115deg, #f0f3e9, #fbfaf6 76%); }
+.spa-dashboard-mark { width: 52px; height: 52px; display: grid; flex: 0 0 auto; place-items: center; border: 1px solid #dfe4d4; border-radius: 50%; background: #fbfcf7; color: #71845f; }
+.spa-dashboard-hero > div { min-width: 0; }
+.spa-dashboard-hero h1 { font-size: clamp(30px, 3.2vw, 42px); }
+.spa-dashboard-status { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; align-self: flex-start; margin-left: auto; padding: 7px 9px; border: 1px solid #dfe5d6; border-radius: 14px; color: #6b7b63; font-size: 8px; font-weight: 700; letter-spacing: .8px; }
+.spa-dashboard-status > span { width: 6px; height: 6px; border-radius: 50%; background: #70966e; box-shadow: 0 0 0 3px #70966e1f; }
+.spa-dashboard-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
+.spa-dashboard-metrics article { min-height: 105px; display: grid; align-content: space-between; gap: 5px; padding: 15px 17px; border: 1px solid #eae8df; border-radius: 8px; background: #fffefa; }
+.spa-dashboard-metrics article > span { color: #7a8075; font-size: 10px; }
+.spa-dashboard-metrics article > strong { color: #344737; font-family: var(--serif); font-size: 29px; font-weight: 500; line-height: 1; }
+.spa-dashboard-metrics article > small { color: #a0a094; font-size: 9px; }
+.spa-dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, .85fr); gap: 14px; align-items: start; }
+.spa-schedule-panel > .panel-heading, .spa-treatment-panel > .panel-heading { margin-bottom: 12px; }
+.spa-appointment-list, .spa-treatment-list { display: grid; }
+.spa-appointment-list article { min-height: 66px; display: grid; grid-template-columns: 58px 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; border-top: 1px solid #efede7; }
+.spa-appointment-list time { color: #71826c; font-size: 10px; font-weight: 600; }
+.spa-appointment-icon { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 9px; background: #eff2e8; color: #788868; }
+.spa-appointment-list article > div, .spa-treatment-list article > div { min-width: 0; display: grid; gap: 4px; }
+.spa-appointment-list strong, .spa-treatment-list strong { overflow: hidden; color: #424c43; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.spa-appointment-list small, .spa-treatment-list small { overflow: hidden; color: #989b91; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.spa-appointment-status { padding: 5px 7px; border-radius: 12px; background: #f1f0eb; color: #778073; font-size: 8px; text-transform: capitalize; }
+.spa-status-confirmed { background: #eaf2e9; color: #55785b; }
+.spa-status-in_progress { background: #f6f0e2; color: #917846; }
+.spa-treatment-list article { min-height: 59px; display: flex; align-items: center; justify-content: space-between; gap: 9px; border-top: 1px solid #efede7; }
+.spa-treatment-list article > span { flex: 0 0 auto; color: #57745e; font-size: 10px; font-weight: 600; }
+.spa-empty-state { min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 18px; color: #829078; text-align: center; }
+.spa-empty-state strong { color: #566450; font-size: 11px; }
+.spa-empty-state span { max-width: 300px; color: #999b90; font-size: 9px; line-height: 1.55; }
+.spa-access-state { color: #987b50; }
+.spa-privacy-note { display: flex; align-items: center; gap: 9px; padding: 11px 13px; border: 1px solid #e5e9dd; border-radius: 7px; background: #f3f5ee; color: #75816d; font-size: 9px; line-height: 1.55; }
+.spa-privacy-note svg { flex: 0 0 auto; }
+.spa-private-banner { background: #f1f3eb; border-bottom-color: #e2e7d8; color: #62735e; }
+.spa-private-banner > svg { color: #78896a; }
+.spa-workspace-label { color: #697961; font-size: 10px; text-transform: capitalize; }
+.department-sign-out { color: #667567; }
+.profile-switcher-department { cursor: default !important; }
+.profile-switcher:disabled { opacity: 1; }
+.property-switcher:disabled { cursor: default; }
+.department-dashboard-guest-services .department-workspace-grid { grid-template-columns: minmax(0, 1.7fr) minmax(240px, .7fr); }
+.department-dashboard-event-planning .department-signal-panel { background: #f7f1e8; }
+.department-dashboard-security .department-signal-panel { background: #f2f0f5; }
+.department-dashboard-accounts .department-signal-panel { background: #edf3ef; }
+.department-dashboard-sales-marketing .department-workstream-list article > span { border-radius: 50%; }
+.department-dashboard-housekeeping .department-workstream-list article:nth-child(2) > span { background: #e5eee4; }
+.department-dashboard-food-preparation .department-workstream-list article:nth-child(1) > span { background: #f6eddf; }
+.department-dashboard-information-technology .department-workstream-list article > span { border-radius: 3px; }
+.department-dashboard-maintenance .department-workstream-list article > span { border-radius: 3px 10px 3px 10px; }
+.department-dashboard-human-resources .department-signal-panel { background: #f8f0f3; }
 .pipeline-grid { display: grid; grid-template-columns: repeat(4, minmax(160px, 1fr)); gap: 10px; align-items: start; overflow-x: auto; }
 .pipeline-column { min-height: 230px; padding: 10px; border: 1px solid #e8e6de; border-radius: 7px; background: #f2f1eb; }
 .pipeline-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; color: #62685f; font-size: 10.35px; font-weight: 600; }
@@ -775,6 +867,7 @@ a { color: inherit; }
   .demo-banner { padding: 0 18px; }
   .inline-error { margin-right: 12px; margin-left: 12px; }
   .dashboard-grid { grid-template-columns: minmax(0, 1.4fr) minmax(230px, .9fr); }
+  .department-workspace-grid, .spa-dashboard-grid { grid-template-columns: minmax(0, 1fr) minmax(240px, .8fr); }
   .metric-value { font-size: 25.3px; }
   .team-columns, .team-row { grid-template-columns: 1.4fr 1.2fr 1fr 1fr 25px; gap: 7px; padding: 0 10px; }
   .public-header { padding: 0 5%; }
@@ -823,6 +916,25 @@ a { color: inherit; }
   .metric-value { margin: 7px 0 5px; font-size: 25.3px; }
   .metric-bottom { font-size: 9.2px; }
   .dashboard-grid, .lower-grid, .report-grid { grid-template-columns: 1fr; gap: 10px; }
+  .department-workspace-grid, .spa-dashboard-grid { grid-template-columns: 1fr; gap: 10px; }
+  .department-dashboard-hero { align-items: flex-start; flex-direction: column; }
+  .department-dashboard-date { align-self: flex-start; }
+  .department-focus-panel { align-items: flex-start; padding: 15px; }
+  .department-focus-panel h2 { font-size: 19px; }
+  .department-focus-shield { display: none; }
+  .spa-dashboard-hero { align-items: flex-start; flex-wrap: wrap; padding: 17px; }
+  .spa-dashboard-mark { width: 42px; height: 42px; }
+  .spa-dashboard-hero h1 { max-width: 245px; font-size: 29px; }
+  .spa-dashboard-status { align-self: center; }
+  .spa-dashboard-metrics { gap: 7px; }
+  .spa-dashboard-metrics article { min-height: 91px; padding: 11px 9px; }
+  .spa-dashboard-metrics article > span { font-size: 8px; }
+  .spa-dashboard-metrics article > strong { font-size: 23px; }
+  .spa-dashboard-metrics article > small { font-size: 7px; }
+  .spa-appointment-list article { grid-template-columns: 42px 28px minmax(0, 1fr); gap: 7px; }
+  .spa-appointment-icon { width: 27px; height: 27px; }
+  .spa-appointment-status { grid-column: 3; justify-self: start; margin-top: -6px; }
+  .department-workstream-panel, .department-signal-panel, .spa-schedule-panel, .spa-treatment-panel { padding: 13px 12px; }
   .panel { padding: 13px 12px; }
   .panel-heading h2 { font-size: 14.95px; }
   .revenue-chart { height: 170px; }

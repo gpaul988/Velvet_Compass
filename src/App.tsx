@@ -3,7 +3,7 @@ import {
   ArrowDownLeft, ArrowRight, ArrowUpRight, Bell, BedDouble, BriefcaseBusiness,
   CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, CreditCard,
   Building2, Ellipsis, ExternalLink, FileBarChart, Filter, Globe2, Headphones, House,
-  LayoutDashboard, Menu, MessageCircle, Plus, Search, Settings2,
+  LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Search, Settings2,
   Share2, ShieldCheck, Sparkles, Users, WalletCards, X,
 } from 'lucide-react'
 import {
@@ -14,6 +14,9 @@ import type { Session } from '@supabase/supabase-js'
 import { channelData, initialReservations, navigation, revenueData, type Reservation, type ReservationStatus } from './data'
 import { guestServiceWindowOpen } from './lib/bookingRules'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
+import { DepartmentDashboard } from './components/DepartmentDashboard'
+import { SpaWellnessDashboard, type SpaAppointment, type SpaTreatment } from './components/SpaWellnessDashboard'
+import { departmentDashboardProfiles } from './data/departmentDashboards'
 
 type IconName = typeof navigation[number]['icon']
 type Modal = 'reservation' | 'help' | null
@@ -127,6 +130,10 @@ function App() {
   const [roomCategories, setRoomCategories] = useState<RoomCategory[]>([])
   const [departmentAccess, setDepartmentAccess] = useState<DepartmentAccess | null>(null)
   const [serviceRequests, setServiceRequests] = useState<HotelServiceRequest[]>([])
+  const [spaTreatments, setSpaTreatments] = useState<SpaTreatment[]>([])
+  const [spaAppointments, setSpaAppointments] = useState<SpaAppointment[]>([])
+  const [spaDashboardLoading, setSpaDashboardLoading] = useState(false)
+  const [spaDashboardError, setSpaDashboardError] = useState('')
   const [savingRoomInventory, setSavingRoomInventory] = useState(false)
   const [roomInventoryError, setRoomInventoryError] = useState('')
   const [dataError, setDataError] = useState('')
@@ -182,6 +189,9 @@ function App() {
         setRoomCategories([])
         setDepartmentAccess(null)
         setServiceRequests([])
+        setSpaTreatments([])
+        setSpaAppointments([])
+        setSpaDashboardError('')
       }
     })
     return () => {
@@ -193,6 +203,7 @@ function App() {
   useEffect(() => {
     if (!supabase || !session || publicSite || !authPortal) return
     let active = true
+    let loadingSpaDashboard = false
     setWorkspaceLoading(true)
     setDataError('')
     async function loadWorkspace() {
@@ -247,50 +258,161 @@ function App() {
           }
           return
         }
-        const [{ data: bookingRows, error: bookingError }, { data: roomRows, error: roomError }, { data: typeRows, error: typeError }, { data: requestRows, error: requestError }] = await Promise.all([
-          supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true }),
-          supabase!.from('rooms').select('id, room_number, room_type_id, status').eq('hotel_id', membership.hotel_id),
-          supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities').eq('hotel_id', membership.hotel_id).order('base_rate'),
-          supabase!.from('service_requests').select('id, title, details, status, department, created_at').eq('hotel_id', membership.hotel_id).order('created_at', { ascending: false }),
-        ])
-        if (bookingError) throw bookingError
-        if (roomError) throw roomError
-        if (typeError) throw typeError
-        if (requestError) throw requestError
-        const typeMap = new Map((typeRows ?? []).map((roomType) => [roomType.id, { name: roomType.name, baseRate: Number(roomType.base_rate) }]))
-        const roomNames = new Map((roomRows ?? []).map((room) => [room.id, `${typeMap.get(room.room_type_id)?.name ?? 'Room'} ${room.room_number}`]))
-        const liveRoomCategories: RoomCategory[] = (typeRows ?? []).map((roomType) => {
-          const assignedRooms = (roomRows ?? []).filter((room) => room.room_type_id === roomType.id)
-          return {
-            id: roomType.id,
-            name: roomType.name,
-            description: roomType.description || '',
-            maxGuests: roomType.max_guests,
-            baseRate: Number(roomType.base_rate),
-            currency: roomType.currency || 'NGN',
-            amenities: roomType.amenities ?? [],
-            units: assignedRooms.length,
-            available: assignedRooms.filter((room) => room.status === 'available').length,
-            occupied: assignedRooms.filter((room) => room.status === 'occupied').length,
+        const isGeneralManager = membership.access_level === 'general_manager'
+        const isSpaDepartment = membership.department === 'spa_wellness'
+        let liveBookings: Reservation[] = []
+        let liveRoomOptions: RoomOption[] = []
+        let liveRoomCategories: RoomCategory[] = []
+        let liveServiceRequests: HotelServiceRequest[] = []
+        let liveSpaTreatments: SpaTreatment[] = []
+        let liveSpaAppointments: SpaAppointment[] = []
+        let roomNames = new Map<string, string>()
+
+        if (isGeneralManager) {
+          const [{ data: bookingRows, error: bookingError }, { data: roomRows, error: roomError }, { data: typeRows, error: typeError }, { data: requestRows, error: requestError }] = await Promise.all([
+            supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true }),
+            supabase!.from('rooms').select('id, room_number, room_type_id, status').eq('hotel_id', membership.hotel_id),
+            supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities').eq('hotel_id', membership.hotel_id).order('base_rate'),
+            supabase!.from('service_requests').select('id, title, details, status, department, created_at').eq('hotel_id', membership.hotel_id).order('created_at', { ascending: false }),
+          ])
+          if (bookingError) throw bookingError
+          if (roomError) throw roomError
+          if (typeError) throw typeError
+          if (requestError) throw requestError
+          const typeMap = new Map((typeRows ?? []).map((roomType) => [roomType.id, { name: roomType.name, baseRate: Number(roomType.base_rate) }]))
+          roomNames = new Map((roomRows ?? []).map((room) => [room.id, `${typeMap.get(room.room_type_id)?.name ?? 'Room'} ${room.room_number}`]))
+          liveRoomCategories = (typeRows ?? []).map((roomType) => {
+            const assignedRooms = (roomRows ?? []).filter((room) => room.room_type_id === roomType.id)
+            return {
+              id: roomType.id,
+              name: roomType.name,
+              description: roomType.description || '',
+              maxGuests: roomType.max_guests,
+              baseRate: Number(roomType.base_rate),
+              currency: roomType.currency || 'NGN',
+              amenities: roomType.amenities ?? [],
+              units: assignedRooms.length,
+              available: assignedRooms.filter((room) => room.status === 'available').length,
+              occupied: assignedRooms.filter((room) => room.status === 'occupied').length,
+            }
+          })
+          liveBookings = (bookingRows ?? []).map((booking) => ({
+            id: booking.confirmation_code,
+            recordId: booking.id,
+            hotelId: booking.hotel_id,
+            hotelTimezone: booking.hotel_timezone,
+            checkoutTime: booking.checkout_time,
+            guest: booking.guest_name,
+            initials: booking.guest_name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() ?? '').join(''),
+            room: roomNames.get(booking.room_id) ?? 'Room',
+            arrival: booking.check_in,
+            departure: booking.check_out,
+            dates: `${new Date(`${booking.check_in}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${booking.check_out}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
+            amount: Number(booking.total_amount),
+            source: String(booking.source).replaceAll('_', ' '),
+            status: reservationStatusLabel[booking.status] ?? 'Pending',
+            color: ['plum', 'blue', 'green', 'amber', 'rose'][booking.guest_name.length % 5],
+          }))
+          liveRoomOptions = (roomRows ?? []).map((room) => ({ id: room.id, label: roomNames.get(room.id) ?? room.room_number, baseRate: typeMap.get(room.room_type_id)?.baseRate ?? 0 }))
+          liveServiceRequests = (requestRows ?? []).map((request) => ({
+            id: request.id,
+            title: request.title,
+            details: request.details,
+            status: request.status,
+            department: request.department,
+            createdAt: request.created_at,
+          }))
+        } else if (isSpaDepartment) {
+          if (membership.access_level === 'department_manager' || (membership.permissions ?? []).includes('spa.dashboard.view')) {
+            loadingSpaDashboard = true
+            setSpaDashboardLoading(true)
+            setSpaDashboardError('')
+            const [{ data: treatments, error: treatmentsError }, { data: appointments, error: appointmentsError }] = await Promise.all([
+              supabase!.from('spa_treatments').select('id, name, category, duration_minutes, base_price, currency').eq('hotel_id', membership.hotel_id).eq('active', true).order('category').order('name'),
+              supabase!.from('spa_appointments').select('id, guest_name, treatment_name, scheduled_start, duration_minutes, status').eq('hotel_id', membership.hotel_id).gte('scheduled_start', new Date().toISOString().slice(0, 10)).order('scheduled_start'),
+            ])
+            if (treatmentsError) throw treatmentsError
+            if (appointmentsError) throw appointmentsError
+            liveSpaTreatments = treatments ?? []
+            liveSpaAppointments = appointments ?? []
           }
-        })
-        const liveBookings: Reservation[] = (bookingRows ?? []).map((booking) => ({
-          id: booking.confirmation_code,
-          recordId: booking.id,
-          hotelId: booking.hotel_id,
-          hotelTimezone: booking.hotel_timezone,
-          checkoutTime: booking.checkout_time,
-          guest: booking.guest_name,
-          initials: booking.guest_name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() ?? '').join(''),
-          room: roomNames.get(booking.room_id) ?? 'Room',
-          arrival: booking.check_in,
-          departure: booking.check_out,
-          dates: `${new Date(`${booking.check_in}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${booking.check_out}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
-          amount: Number(booking.total_amount),
-          source: String(booking.source).replaceAll('_', ' '),
-          status: reservationStatusLabel[booking.status] ?? 'Pending',
-          color: ['plum', 'blue', 'green', 'amber', 'rose'][booking.guest_name.length % 5],
-        }))
+        } else if (membership.department) {
+          const permissions = membership.permissions ?? []
+          const departmentManager = membership.access_level === 'department_manager'
+          const canViewReservations = membership.department === 'guest_services'
+            && (departmentManager || permissions.includes('reservations.view') || permissions.includes('reservations.manage'))
+          const canViewRooms = ['guest_services', 'housekeeping', 'maintenance'].includes(membership.department)
+            && (departmentManager || permissions.includes('rooms.view'))
+          const canViewRequests = departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage')
+
+          if (canViewRooms) {
+            const [{ data: roomRows, error: roomError }, { data: typeRows, error: typeError }] = await Promise.all([
+              supabase!.from('rooms').select('id, room_number, room_type_id, status').eq('hotel_id', membership.hotel_id),
+              supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities').eq('hotel_id', membership.hotel_id).order('base_rate'),
+            ])
+            if (roomError) throw roomError
+            if (typeError) throw typeError
+            const typeMap = new Map((typeRows ?? []).map((roomType) => [roomType.id, { name: roomType.name, baseRate: Number(roomType.base_rate) }]))
+            roomNames = new Map((roomRows ?? []).map((room) => [room.id, `${typeMap.get(room.room_type_id)?.name ?? 'Room'} ${room.room_number}`]))
+            liveRoomOptions = (roomRows ?? []).map((room) => ({ id: room.id, label: roomNames.get(room.id) ?? room.room_number, baseRate: typeMap.get(room.room_type_id)?.baseRate ?? 0 }))
+            liveRoomCategories = (typeRows ?? []).map((roomType) => {
+              const assignedRooms = (roomRows ?? []).filter((room) => room.room_type_id === roomType.id)
+              return {
+                id: roomType.id,
+                name: roomType.name,
+                description: roomType.description || '',
+                maxGuests: roomType.max_guests,
+                baseRate: Number(roomType.base_rate),
+                currency: roomType.currency || 'NGN',
+                amenities: roomType.amenities ?? [],
+                units: assignedRooms.length,
+                available: assignedRooms.filter((room) => room.status === 'available').length,
+                occupied: assignedRooms.filter((room) => room.status === 'occupied').length,
+              }
+            })
+          }
+
+          if (canViewReservations) {
+            const { data: bookingRows, error: bookingError } = await supabase!
+              .from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true })
+            if (bookingError) throw bookingError
+            liveBookings = (bookingRows ?? []).map((booking) => ({
+              id: booking.confirmation_code,
+              recordId: booking.id,
+              hotelId: booking.hotel_id,
+              hotelTimezone: booking.hotel_timezone,
+              checkoutTime: booking.checkout_time,
+              guest: booking.guest_name,
+              initials: booking.guest_name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() ?? '').join(''),
+              room: roomNames.get(booking.room_id) ?? 'Room',
+              arrival: booking.check_in,
+              departure: booking.check_out,
+              dates: `${new Date(`${booking.check_in}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${booking.check_out}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
+              amount: Number(booking.total_amount),
+              source: String(booking.source).replaceAll('_', ' '),
+              status: reservationStatusLabel[booking.status] ?? 'Pending',
+              color: ['plum', 'blue', 'green', 'amber', 'rose'][booking.guest_name.length % 5],
+            }))
+          }
+
+          if (canViewRequests) {
+            const { data: requests, error: requestsError } = await supabase!
+              .from('service_requests')
+              .select('id, title, details, status, department, created_at')
+              .eq('hotel_id', membership.hotel_id)
+              .eq('department', membership.department)
+              .order('created_at', { ascending: false })
+            if (requestsError) throw requestsError
+            liveServiceRequests = (requests ?? []).map((request) => ({
+              id: request.id,
+              title: request.title,
+              details: request.details,
+              status: request.status,
+              department: request.department,
+              createdAt: request.created_at,
+            }))
+          }
+        }
         if (active) {
           setGuestMode(false)
           setActiveHotelId(membership.hotel_id)
@@ -302,27 +424,23 @@ function App() {
             permissions: membership.permissions ?? [],
           })
           setActivePage(
-            membership.access_level === 'general_manager'
-              || (membership.department === 'guest_services' && (membership.access_level === 'department_manager' || (membership.permissions ?? []).includes('overview.view')))
-              ? 'Overview'
-              : 'Departments',
+            isGeneralManager ? 'Overview' : 'Department dashboard',
           )
-          setRoomOptions((roomRows ?? []).map((room) => ({ id: room.id, label: roomNames.get(room.id) ?? room.room_number, baseRate: typeMap.get(room.room_type_id)?.baseRate ?? 0 })))
+          setRoomOptions(liveRoomOptions)
           setRoomCategories(liveRoomCategories)
-          setServiceRequests((requestRows ?? []).map((request) => ({
-            id: request.id,
-            title: request.title,
-            details: request.details,
-            status: request.status,
-            department: request.department,
-            createdAt: request.created_at,
-          })))
+          setServiceRequests(liveServiceRequests)
+          setSpaTreatments(liveSpaTreatments)
+          setSpaAppointments(liveSpaAppointments)
+          setSpaDashboardLoading(false)
           setReservations(liveBookings)
           setWorkspaceLoading(false)
         }
       } catch (error) {
         if (active) {
-          setDataError(`Could not load hotel workspace: ${error instanceof Error ? error.message : 'Unexpected error'}`)
+          const message = error instanceof Error ? error.message : 'Unexpected error'
+          setDataError(`Could not load hotel workspace: ${message}`)
+          if (loadingSpaDashboard) setSpaDashboardError(message)
+          setSpaDashboardLoading(false)
           setWorkspaceLoading(false)
         }
       }
@@ -339,25 +457,39 @@ function App() {
   }, [query, reservations])
 
   const isGeneralManager = departmentAccess?.access_level === 'general_manager'
+  const isSpaWellnessMember = departmentAccess?.department === 'spa_wellness'
+  const isWorkspaceAdmin = !isSupabaseConfigured || isGeneralManager
+  const activeDepartmentName = isSpaWellnessMember
+    ? 'Spa & Wellness'
+    : departmentDashboardProfiles[departmentAccess?.department ?? '']?.department ?? 'Department'
+  const staffInitials = (session?.user.email?.split('@')[0] ?? 'VC').slice(0, 2).toUpperCase()
   function canAccessPage(label: string) {
-    if (!isSupabaseConfigured || isGeneralManager || label === 'Departments') return true
+    if (!isSupabaseConfigured) return label !== 'Department dashboard'
+    if (isGeneralManager) return label !== 'Department dashboard'
     const department = departmentAccess?.department
     const accessLevel = departmentAccess?.access_level
     const permissions = departmentAccess?.permissions ?? []
     const departmentManager = accessLevel === 'department_manager'
-    if (label === 'Settings') return false
-    if (label === 'Overview') return department === 'guest_services' && (departmentManager || permissions.includes('overview.view'))
+    if (label === 'Department dashboard') return Boolean(department)
+    if (label === 'Settings' || label === 'Departments' || label === 'Overview') return false
+    if (department === 'spa_wellness') return false
     if (label === 'Reservations') return department === 'guest_services' && (departmentManager || permissions.includes('reservations.view') || permissions.includes('reservations.manage'))
     if (label === 'Rooms & rates') return ['guest_services', 'housekeeping', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('rooms.view'))
-    if (label === 'Guest experience') return departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage')
+    if (label === 'Guest experience') return ['guest_services', 'housekeeping', 'food_preparation', 'food_beverage', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage'))
     if (label === 'CRM & pipeline') return department === 'sales_marketing' && (departmentManager || permissions.includes('leads.view') || permissions.includes('leads.manage'))
     if (label === 'People & HR') return department === 'human_resources' && (departmentManager || permissions.includes('hr.records.view') || permissions.includes('hr.records.manage'))
     if (label === 'Finance') return department === 'accounts' && (departmentManager || permissions.includes('accounts.transactions.view') || permissions.includes('accounts.transactions.manage'))
     if (label === 'Channels') return department === 'sales_marketing' && (departmentManager || permissions.includes('channels.view') || permissions.includes('channels.manage'))
-    if (label === 'Reports') return permissions.includes('reports.hotel.view')
+    if (label === 'Reports') return permissions.includes('reports.hotel.view') && department !== 'spa_wellness'
     return false
   }
   const visibleNavigation = navigation.filter((item) => canAccessPage(item.label))
+
+  useEffect(() => {
+    if (departmentAccess && !isGeneralManager && activePage !== 'Department dashboard' && !canAccessPage(activePage)) {
+      setActivePage('Department dashboard')
+    }
+  }, [activePage, departmentAccess, isGeneralManager])
 
   function updateReservations(next: Reservation[]) {
     setReservations(next)
@@ -526,10 +658,10 @@ function App() {
           <img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" />
           <button className="icon-button sidebar-close" aria-label="Close navigation" onClick={() => setMobileMenu(false)}><X size={18} /></button>
         </div>
-        <button className="property-switcher" onClick={() => setActivePage('Settings')}>
-          <span className="property-monogram">V</span>
-          <span className="property-meta"><strong>{hotelName}</strong><small>{isSupabaseConfigured ? 'Hotel workspace' : 'Lagos, Nigeria'}</small></span>
-          <ChevronDown size={15} />
+        <button className="property-switcher" onClick={() => isWorkspaceAdmin && setActivePage('Settings')} disabled={!isWorkspaceAdmin}>
+          <span className="property-monogram">{isSpaWellnessMember ? 'S' : 'V'}</span>
+          <span className="property-meta"><strong>{isWorkspaceAdmin ? hotelName : activeDepartmentName}</strong><small>{isWorkspaceAdmin ? 'Hotel workspace' : 'Department workspace'}</small></span>
+          {isWorkspaceAdmin && <ChevronDown size={15} />}
         </button>
         <div className="nav-caption">WORKSPACE</div>
         <nav className="main-nav" aria-label="Main navigation">
@@ -548,22 +680,24 @@ function App() {
             )
           })}
         </nav>
-        <div className="nav-caption tools-caption">MANAGE</div>
-        <nav className="main-nav" aria-label="Management navigation">
-          <button className={`nav-item ${activePage === 'Settings' ? 'nav-item-active' : ''}`} onClick={() => setActivePage('Settings')}><Settings2 size={17} /><span>Settings</span></button>
-          <button className="nav-item" onClick={() => setModal('help')}><CircleHelp size={17} /><span>Help & support</span></button>
-        </nav>
+        {(!isSpaWellnessMember || isWorkspaceAdmin) && <>
+          <div className="nav-caption tools-caption">{isWorkspaceAdmin ? 'MANAGE' : 'SUPPORT'}</div>
+          <nav className="main-nav" aria-label="Management navigation">
+            {isWorkspaceAdmin && <button className={`nav-item ${activePage === 'Settings' ? 'nav-item-active' : ''}`} onClick={() => setActivePage('Settings')}><Settings2 size={17} /><span>Settings</span></button>}
+            <button className="nav-item" onClick={() => setModal('help')}><CircleHelp size={17} /><span>Help & support</span></button>
+          </nav>
+        </>}
         <div className="sidebar-bottom">
-          <div className="plan-card">
+          {isWorkspaceAdmin && <div className="plan-card">
             <div className="plan-icon"><Sparkles size={16} /></div>
             <strong>A more thoughtful stay</strong>
             <p>One calm place to run every part of hospitality.</p>
             <button onClick={() => setActivePage('Settings')}>Explore the platform <ArrowRight size={14} /></button>
-          </div>
-          <button className="profile-switcher" onClick={() => setActivePage('Settings')}>
-            <span className="profile-avatar">GP</span>
-            <span className="profile-meta"><strong>{session?.user.email?.split('@')[0] ?? 'Graham Paul'}</strong><small>{session ? 'Hotel team member' : 'Hotel administrator'}</small></span>
-            <Ellipsis size={18} />
+          </div>}
+          <button className={`profile-switcher ${isWorkspaceAdmin ? 'profile-switcher-button' : 'profile-switcher-department'}`} onClick={() => isWorkspaceAdmin && setActivePage('Settings')} disabled={!isWorkspaceAdmin}>
+            <span className="profile-avatar">{isWorkspaceAdmin ? 'GP' : staffInitials}</span>
+            <span className="profile-meta"><strong>{session?.user.email?.split('@')[0] ?? 'Graham Paul'}</strong><small>{isGeneralManager ? 'General Manager' : departmentAccess?.subsection?.replaceAll('_', ' ') ?? 'Department staff'}</small></span>
+            {isWorkspaceAdmin && <Ellipsis size={18} />}
           </button>
         </div>
       </aside>
@@ -573,18 +707,28 @@ function App() {
           <button className="icon-button mobile-menu-button" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu size={20} /></button>
           <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activePage}</strong></div>
           <div className="topbar-actions">
-            <div className="workspace-live"><span className="live-dot" /> {session ? 'Live workspace' : 'Demo workspace'}</div>
-            <button className="site-preview-button" onClick={() => setPublicSite(true)}><Globe2 size={15} /><span>View hotel site</span><ExternalLink size={13} /></button>
-            <button className="icon-button notification-trigger" aria-label="Notifications" onClick={() => setNotificationOpen(!notificationOpen)}><Bell size={18} /><span className="notification-dot" /></button>
-            <button className="top-avatar" aria-label="Account settings" onClick={() => setActivePage('Settings')}>GP</button>
-            {notificationOpen && <div className="notification-popover"><strong>You're all caught up</strong><p>New booking and service updates will appear here.</p><button onClick={() => setNotificationOpen(false)}>Dismiss</button></div>}
+            {isWorkspaceAdmin ? <>
+              <div className="workspace-live"><span className="live-dot" /> {session ? 'Live workspace' : 'Demo workspace'}</div>
+              <button className="site-preview-button" onClick={() => setPublicSite(true)}><Globe2 size={15} /><span>View hotel site</span><ExternalLink size={13} /></button>
+              <button className="icon-button notification-trigger" aria-label="Notifications" onClick={() => setNotificationOpen(!notificationOpen)}><Bell size={18} /><span className="notification-dot" /></button>
+              <button className="top-avatar" aria-label="Account settings" onClick={() => setActivePage('Settings')}>GP</button>
+              {notificationOpen && <div className="notification-popover"><strong>You're all caught up</strong><p>New booking and service updates will appear here.</p><button onClick={() => setNotificationOpen(false)}>Dismiss</button></div>}
+            </> : <>
+              <div className={`workspace-live ${isSpaWellnessMember ? 'spa-workspace-label' : ''}`}><span className="live-dot" />{activeDepartmentName} workspace</div>
+              <button className="icon-button department-sign-out" aria-label="Sign out" title="Sign out" onClick={() => { void supabase?.auth.signOut() }}><LogOut size={17} /></button>
+            </>}
           </div>
         </header>
-        <div className="demo-banner"><ShieldCheck size={15} /><span>{session ? 'Live reservations' : 'Preview mode'}</span><span className="banner-divider">·</span><span>{session ? 'Reservation records are securely loaded from your hotel database; other dashboard insights are illustrative.' : 'Sample hotel data stays in this browser. Add Supabase keys to enable secure sign-in and live reservations.'}</span></div>
-        {dataError && <div className="inline-error" role="alert">{dataError}<button onClick={() => setDataError('')} aria-label="Dismiss error"><X size={14} /></button></div>}
+        {isWorkspaceAdmin
+          ? <div className="demo-banner"><ShieldCheck size={15} /><span>{session ? 'Live reservations' : 'Preview mode'}</span><span className="banner-divider">·</span><span>{session ? 'Reservation records are securely loaded from your hotel database; other dashboard insights are illustrative.' : 'Sample hotel data stays in this browser. Add Supabase keys to enable secure sign-in and live reservations.'}</span></div>
+          : <div className={`demo-banner ${isSpaWellnessMember ? 'spa-private-banner' : ''}`}><ShieldCheck size={15} /><span>{isSpaWellnessMember ? 'Spa & Wellness private workspace' : 'Department-only workspace'}</span><span className="banner-divider">·</span><span>{isSpaWellnessMember ? 'Only Spa & Wellness treatments and appointments are loaded for this account.' : 'Operational access and displayed records are limited to your assigned department.'}</span></div>}
+        {dataError && !isSpaWellnessMember && <div className="inline-error" role="alert">{dataError}<button onClick={() => setDataError('')} aria-label="Dismiss error"><X size={14} /></button></div>}
         <div className="page-content">
           {activePage === 'Overview' && canAccessPage('Overview') && <Overview reservations={filteredReservations} onCreate={() => setModal('reservation')} onViewAll={() => setActivePage('Reservations')} />}
-          {activePage === 'Departments' && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
+          {activePage === 'Department dashboard' && departmentAccess?.department && !isGeneralManager && (isSpaWellnessMember
+            ? <SpaWellnessDashboard treatments={spaTreatments} appointments={spaAppointments} loading={spaDashboardLoading} canView={departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('spa.dashboard.view')} error={spaDashboardError} />
+            : <DepartmentDashboard department={departmentAccess.department} />)}
+          {activePage === 'Departments' && canAccessPage('Departments') && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
           {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} />}
           {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={isGeneralManager} onCreateRoom={createRoomInventory} saving={savingRoomInventory} error={roomInventoryError} />}
           {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage requests={isSupabaseConfigured ? serviceRequests : undefined} canManage={isGeneralManager || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage')} onUpdate={updateServiceRequest} />}
@@ -957,6 +1101,7 @@ function DepartmentsPage({ hotelId, access }: { hotelId: string; access: Departm
       information_technology: 'supervisor',
       maintenance: 'maintenance',
       human_resources: 'hr',
+      spa_wellness: 'supervisor',
     }
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
       setError('Enter the existing staff account UUID from the trusted identity directory.')
