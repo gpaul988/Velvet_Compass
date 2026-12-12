@@ -20,6 +20,14 @@ type Modal = 'reservation' | 'help' | null
 type AuthPortal = 'staff' | 'guest'
 type RoomOption = { id: string; label: string; baseRate: number }
 type ActionRequest = { title: string; detail: string; nextStep: string }
+type PublicRoom = { id?: string; slug: string; name: string; detail: string; price: string; image: string; description: string; features: string[]; maxGuests: number; baseRate: number }
+type PublicAvailability = { mode: 'live' | 'preview' | 'offline'; liveAvailability: boolean; rooms: { slug: string; availableRooms: number; available: boolean }[] }
+
+const previewPublicRooms: PublicRoom[] = [
+  { slug: 'garden-room', name: 'The Garden Room', detail: 'A softer landing · 2 guests · 34 m²', price: 'From ₦185,000 / night', image: 'public-room-one', description: 'A calm, light-filled retreat with considered details and a private view of the garden.', features: ['34 m²', 'Up to 2 guests', 'King bed', 'Garden view'], maxGuests: 2, baseRate: 185000 },
+  { slug: 'terrace-suite', name: 'The Terrace Suite', detail: 'Room to linger · 2 guests · 58 m²', price: 'From ₦320,000 / night', image: 'public-room-two', description: 'A generous suite with a private terrace, made for slow mornings and unhurried evenings.', features: ['58 m²', 'Up to 2 guests', 'King bed', 'Private terrace'], maxGuests: 2, baseRate: 320000 },
+  { slug: 'velvet-residence', name: 'The Velvet Residence', detail: 'A world of your own · 4 guests · 92 m²', price: 'From ₦540,000 / night', image: 'public-room-three', description: 'A spacious private residence with room to gather, unwind, and make the stay your own.', features: ['92 m²', 'Up to 4 guests', 'Two bedrooms', 'Separate living area'], maxGuests: 4, baseRate: 540000 },
+]
 
 function requestAction(title: string, detail: string, nextStep: string) {
   window.dispatchEvent(new CustomEvent<ActionRequest>('vc:action', { detail: { title, detail, nextStep } }))
@@ -757,15 +765,23 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [pathname, setPathname] = useState(() => window.location.pathname.replace(/\/$/, '') || '/')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [actionRequest, setActionRequest] = useState<ActionRequest | null>(null)
-  const rooms = [
-    { slug: 'garden-room', name: 'The Garden Room', detail: 'A softer landing · 2 guests · 34 m²', price: 'From ₦185,000 / night', image: 'public-room-one', description: 'A calm, light-filled retreat with considered details and a private view of the garden.', features: ['34 m²', 'Up to 2 guests', 'King bed', 'Garden view'] },
-    { slug: 'terrace-suite', name: 'The Terrace Suite', detail: 'Room to linger · 2 guests · 58 m²', price: 'From ₦320,000 / night', image: 'public-room-two', description: 'A generous suite with a private terrace, made for slow mornings and unhurried evenings.', features: ['58 m²', 'Up to 2 guests', 'King bed', 'Private terrace'] },
-    { slug: 'velvet-residence', name: 'The Velvet Residence', detail: 'A world of your own · 4 guests · 92 m²', price: 'From ₦540,000 / night', image: 'public-room-three', description: 'A spacious private residence with room to gather, unwind, and make the stay your own.', features: ['92 m²', 'Up to 4 guests', 'Two bedrooms', 'Separate living area'] },
-  ]
+  const [rooms, setRooms] = useState<PublicRoom[]>(previewPublicRooms)
+  const [roomDataMode, setRoomDataMode] = useState<'live' | 'preview' | 'offline'>('preview')
+  const [availability, setAvailability] = useState<PublicAvailability | null>(null)
+  const [searching, setSearching] = useState(false)
+  const [submittingEnquiry, setSubmittingEnquiry] = useState(false)
+  const [hotelProfile, setHotelProfile] = useState({ name: 'The Velvet House', city: 'Lagos', country: 'Nigeria' })
+  const [siteContentUnavailable, setSiteContentUnavailable] = useState(false)
   const pageTitles: Record<string, string> = {
     '/': 'The Velvet House | A quieter kind of luxury',
+    '/about': 'About | The Velvet House',
     '/rooms': 'Rooms & Suites | The Velvet House',
     '/experience': 'The Experience | The Velvet House',
+    '/restaurant': 'Restaurant | The Velvet House',
+    '/spa': 'Spa & Wellness | The Velvet House',
+    '/gallery': 'Gallery | The Velvet House',
+    '/testimonials': 'Guest Stories | The Velvet House',
+    '/news': 'Journal | The Velvet House',
     '/location': 'Location | The Velvet House',
     '/booking': 'Plan Your Stay | The Velvet House',
     '/contact': 'Contact | The Velvet House',
@@ -780,6 +796,40 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    fetch('/api/public/site-content')
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Public hotel profile is unavailable.')
+        return response.json() as Promise<{ hotel?: { name?: string; city?: string; country?: string } }>
+      })
+      .then((result) => {
+        if (!active || !result.hotel) return
+        setHotelProfile({
+          name: result.hotel.name || 'The Velvet House',
+          city: result.hotel.city || 'Lagos',
+          country: result.hotel.country || 'Nigeria',
+        })
+      })
+      .catch(() => {
+        if (active) setSiteContentUnavailable(true)
+      })
+    fetch('/api/public/rooms')
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Public room data is unavailable.')
+        return response.json() as Promise<{ mode: 'live' | 'preview'; rooms: PublicRoom[] }>
+      })
+      .then((result) => {
+        if (!active || !Array.isArray(result.rooms)) return
+        setRooms(result.rooms)
+        setRoomDataMode(result.mode)
+      })
+      .catch(() => {
+        if (active) setRoomDataMode('offline')
+      })
+    return () => { active = false }
   }, [])
 
   useEffect(() => {
@@ -807,7 +857,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     return <a className={className} href={path} onClick={handleRouteLink} aria-current={pathname === path ? 'page' : undefined}>{label}</a>
   }
 
-  function search(event: FormEvent<HTMLFormElement>) {
+  async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
     const arrival = String(formData.get('arrival'))
@@ -819,56 +869,132 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     const params = new URLSearchParams({
       arrival,
       departure,
-      guests: String(formData.get('guests')),
+      adults: String(formData.get('adults')),
+      children: String(formData.get('children')),
+      rooms: String(formData.get('rooms')),
+      guests: String(Number(formData.get('adults')) + Number(formData.get('children'))),
     })
+    setSearching(true)
+    try {
+      const response = await fetch(`/api/public/availability?${new URLSearchParams({
+        checkIn: arrival,
+        checkOut: departure,
+        adults: String(formData.get('adults')),
+        children: String(formData.get('children')),
+        rooms: String(formData.get('rooms')),
+      })}`)
+      const result = await response.json() as { mode?: 'live' | 'preview'; liveAvailability?: boolean; rooms?: PublicAvailability['rooms']; error?: string }
+      if (!response.ok) throw new Error(result.error || 'Availability could not be checked.')
+      setAvailability({
+        mode: result.mode ?? 'preview',
+        liveAvailability: result.liveAvailability ?? false,
+        rooms: result.rooms ?? [],
+      })
+    } catch {
+      setAvailability({ mode: 'offline', liveAvailability: false, rooms: [] })
+    } finally {
+      setSearching(false)
+    }
     navigate(`/rooms?${params.toString()}`)
   }
 
-  function submitBooking(event: FormEvent<HTMLFormElement>) {
+  async function submitEnquiry(event: FormEvent<HTMLFormElement>, type: 'booking' | 'contact') {
     event.preventDefault()
-    const formData = new FormData(event.currentTarget)
-    const arrival = String(formData.get('arrival'))
-    const departure = String(formData.get('departure'))
-    if (!arrival || !departure || departure <= arrival) {
+    if (submittingEnquiry) return
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    const checkIn = String(formData.get('checkIn') ?? '')
+    const checkOut = String(formData.get('checkOut') ?? '')
+    if (type === 'booking' && (!checkIn || !checkOut || checkOut <= checkIn)) {
       setActionRequest({ title: 'Choose valid stay dates', detail: 'Your departure date must be after your arrival date.', nextStep: 'Update the dates and try again.' })
       return
     }
-    setActionRequest({ title: 'Online booking is not connected yet', detail: 'Your dates and room selection are ready, but this preview is not connected to live room availability, payment, or a reservation service. No booking has been submitted.', nextStep: 'Contact the hotel to confirm availability and complete your reservation.' })
+    const message = String(formData.get('message') ?? '')
+    setSubmittingEnquiry(true)
+    try {
+      const response = await fetch('/api/public/enquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type,
+          name: String(formData.get('name') ?? ''),
+          email: String(formData.get('email') ?? ''),
+          phone: String(formData.get('phone') ?? ''),
+          roomSlug: String(formData.get('roomSlug') ?? ''),
+          checkIn,
+          checkOut,
+          adults: Number(formData.get('adults') ?? formData.get('guests') ?? 1),
+          children: Number(formData.get('children') ?? 0),
+          rooms: Number(formData.get('rooms') ?? 1),
+          message,
+        }),
+      })
+      const result = await response.json() as { received?: boolean; enquiryId?: string; error?: string }
+      if (!response.ok) throw new Error(result.error || 'The hotel could not receive your enquiry.')
+      setActionRequest({
+        title: type === 'booking' ? 'Enquiry received' : 'Message received',
+        detail: type === 'booking'
+          ? 'Your booking enquiry has been sent to the hotel team. This is a request only; your stay is not confirmed until the hotel responds.'
+          : 'Your message has been sent to the hotel team.',
+        nextStep: result.enquiryId ? `Reference: ${result.enquiryId}` : 'The hotel team will follow up using the email address you provided.',
+      })
+      form.reset()
+    } catch (error) {
+      setActionRequest({
+        title: 'Enquiry could not be sent',
+        detail: error instanceof Error ? error.message : 'The hotel enquiry service is currently unavailable. No message or booking request was saved.',
+        nextStep: 'Please try again later or contact the hotel directly.',
+      })
+    } finally {
+      setSubmittingEnquiry(false)
+    }
   }
 
   const searchParams = new URLSearchParams(window.location.search)
   const arrival = searchParams.get('arrival') ?? dateInputValue(1)
   const departure = searchParams.get('departure') ?? dateInputValue(4)
-  const guestCount = searchParams.get('guests') ?? '2'
+  const adultCount = searchParams.get('adults') ?? searchParams.get('guests') ?? '2'
+  const childCount = searchParams.get('children') ?? '0'
+  const roomCount = searchParams.get('rooms') ?? '1'
+  const partySummary = `${adultCount} ${Number(adultCount) === 1 ? 'adult' : 'adults'}, ${childCount} ${Number(childCount) === 1 ? 'child' : 'children'} · ${roomCount} ${Number(roomCount) === 1 ? 'room' : 'rooms'}`
   const roomSlug = pathname.startsWith('/rooms/') ? pathname.slice('/rooms/'.length) : ''
   const selectedRoom = rooms.find((room) => room.slug === roomSlug)
+  const displayedRooms = availability?.mode === 'live' && availability.liveAvailability
+    ? rooms.filter((room) => availability.rooms.some((result) => result.slug === room.slug && result.available))
+    : rooms
 
   return <div className="public-site">
-    <div className="hotel-utility-bar"><span>THE VELVET HOUSE <i /> LAGOS, NIGERIA</span><span>A quieter kind of luxury <i /> Thoughtful stays, beautifully run</span></div>
-    <header className="public-header"><a className="public-brand" href="/" onClick={handleRouteLink} aria-label="The Velvet House home"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav className="public-primary-nav" aria-label="Main navigation">{routeLink('/', 'Home')}{routeLink('/rooms', 'Rooms & suites')}{routeLink('/experience', 'Experience')}{routeLink('/location', 'Location')}</nav><div className="public-header-actions">{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}<button className="public-stay" onClick={onGuestLogin}>My stay</button><button className="public-manage" onClick={onStaffLogin}>Hotel team</button></div><button className="mobile-public-menu" aria-expanded={mobileMenuOpen} aria-controls="mobile-public-nav" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <><X size={17} /> Close</> : <><Menu size={17} /> Menu</>}</button>{mobileMenuOpen && <nav className="mobile-public-nav" id="mobile-public-nav" aria-label="Mobile navigation">{routeLink('/', 'Home')}{routeLink('/rooms', 'Rooms & suites')}{routeLink('/experience', 'Experience')}{routeLink('/location', 'Location')}{routeLink('/booking', 'Book your stay')}<button onClick={onGuestLogin}>My stay · Guest sign in</button><button onClick={onStaffLogin}>Hotel team sign in</button></nav>}</header>
+    <div className="hotel-utility-bar"><span>{hotelProfile.name.toUpperCase()} <i /> {hotelProfile.city.toUpperCase()}, {hotelProfile.country.toUpperCase()}</span><span>A quieter kind of luxury <i /> Thoughtful stays, beautifully run</span>{siteContentUnavailable && <span className="hotel-api-warning">Hotel profile unavailable · preview details shown</span>}</div>
+    <header className="public-header"><a className="public-brand" href="/" onClick={handleRouteLink} aria-label="The Velvet House home"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav className="public-primary-nav" aria-label="Main navigation">{routeLink('/', 'Home')}{routeLink('/about', 'About')}<details className="public-nav-dropdown"><summary>Rooms & suites <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/rooms', 'All rooms & suites')}{rooms.map((room) => routeLink(`/rooms/${room.slug}`, room.name))}</div></details>{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & wellness')}<details className="public-nav-dropdown"><summary>Pages <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/gallery', 'Gallery')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}</div></details>{routeLink('/contact', 'Contact')}</nav><div className="public-header-actions">{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}<button className="public-stay" onClick={onGuestLogin}>My stay</button><button className="public-manage" onClick={onStaffLogin}>Hotel team</button></div><button className="mobile-public-menu" aria-expanded={mobileMenuOpen} aria-controls="mobile-public-nav" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <><X size={17} /> Close</> : <><Menu size={17} /> Menu</>}</button>{mobileMenuOpen && <nav className="mobile-public-nav" id="mobile-public-nav" aria-label="Mobile navigation">{routeLink('/', 'Home')}{routeLink('/about', 'About')}{routeLink('/rooms', 'Rooms & suites')}{rooms.map((room) => routeLink(`/rooms/${room.slug}`, room.name))}{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & wellness')}{routeLink('/gallery', 'Gallery')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}{routeLink('/contact', 'Contact')}{routeLink('/booking', 'Book your stay')}<button onClick={onGuestLogin}>My stay · Guest sign in</button><button onClick={onStaffLogin}>Hotel team sign in</button></nav>}</header>
     {pathname === '/' && <>
       <section className="public-hero"><div className="hero-grain" /><div className="public-hero-copy"><span className="public-eyebrow"><i /> A QUIETER KIND OF LUXURY · LAGOS, NIGERIA</span><h1>Make room<br />for <em>yourself.</em></h1><p>A considered stay in Lagos. Thoughtful details, warm welcomes, and a little more room to breathe.</p>{routeLink('/rooms', <>Discover the rooms <ArrowDownLeft size={16} /></>, 'hero-discover')}</div><div className="hero-caption"><span>THE VELVET HOUSE · LAGOS, NIGERIA</span><span>THOUGHTFUL STAYS, BEAUTIFULLY RUN</span></div><div className="hero-number">01<span> / 03</span></div><a className="hero-scroll-cue" href="#home-welcome" aria-label="Scroll to discover the hotel"><span /> SCROLL TO DISCOVER</a></section>
-      <section className="booking-search"><form onSubmit={search}><label><span>ARRIVAL</span><input type="date" name="arrival" defaultValue={dateInputValue(1)} min={dateInputValue()} aria-label="Arrival date" required /></label><label><span>DEPARTURE</span><input type="date" name="departure" defaultValue={dateInputValue(4)} min={dateInputValue(1)} aria-label="Departure date" required /></label><label><span>GUESTS</span><select name="guests" defaultValue="2" aria-label="Number of guests"><option value="1">1 guest</option><option value="2">2 guests</option><option value="3">3 guests</option><option value="4">4 guests</option></select></label><button className="button button-primary" type="submit">Find your stay <ArrowRight size={16} /></button></form></section>
+      <section className="booking-search"><form onSubmit={search}><label><span>CHECK IN</span><input type="date" name="arrival" defaultValue={dateInputValue(1)} min={dateInputValue()} aria-label="Check-in date" required /></label><label><span>CHECK OUT</span><input type="date" name="departure" defaultValue={dateInputValue(4)} min={dateInputValue(1)} aria-label="Check-out date" required /></label><label><span>ADULTS</span><select name="adults" defaultValue="2" aria-label="Number of adults">{Array.from({ length: 10 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'adult' : 'adults'}</option>)}</select></label><label><span>CHILDREN</span><select name="children" defaultValue="0" aria-label="Number of children">{Array.from({ length: 6 }, (_, index) => <option value={index} key={index}>{index} {index === 1 ? 'child' : 'children'}</option>)}</select></label><label><span>ROOMS</span><select name="rooms" defaultValue="1" aria-label="Number of rooms">{Array.from({ length: 5 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'room' : 'rooms'}</option>)}</select></label><button className="button button-primary" type="submit" disabled={searching}>{searching ? 'Checking…' : <>Check availability <ArrowRight size={16} /></>}</button></form></section>
       <section className="home-welcome" id="home-welcome"><div className="home-welcome-visual"><div className="home-welcome-photo" role="img" aria-label="A softly lit, thoughtfully prepared hotel room" /><div className="home-welcome-note"><Sparkles size={16} /><span>MADE FOR THE MOMENTS IN BETWEEN</span></div></div><div className="home-welcome-copy"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><h2>Good hospitality<br />is a <em>feeling.</em></h2><p>It is the welcome that makes a long journey feel shorter. The quiet confidence that everything has been thought of. And the sense that, for a little while, you belong exactly where you are.</p><p>At The Velvet House, every detail is an invitation to slow down and settle in.</p><span className="signature">Welcome to The Velvet House</span><div>{routeLink('/experience', <>Discover our story <ArrowRight size={15} /></>, 'home-text-link')}</div></div></section>
       <section className="home-values" aria-label="The Velvet House experience"><div><BedDouble size={22} /><span><strong>Thoughtful rooms</strong><small>Considered spaces to settle in</small></span></div><div><Sparkles size={22} /><span><strong>Personal touches</strong><small>Warm, attentive hospitality</small></span></div><div><ShieldCheck size={22} /><span><strong>Guest-first service</strong><small>Support throughout your stay</small></span></div></section>
       <section className="home-rooms"><div className="home-section-heading"><div><span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span><h2>A place to feel<br /><em>like yourself.</em></h2></div><div><p>Each room has its own rhythm. Find the space that feels right for your stay.</p>{routeLink('/rooms', <>View all rooms <ArrowRight size={15} /></>, 'home-text-link')}</div></div><div className="home-room-grid">{rooms.map((room) => <article className="home-room-card" key={room.slug}><a className={`home-room-photo ${room.image}`} href={`/rooms/${room.slug}`} onClick={handleRouteLink} aria-label={`Discover ${room.name}`} /><div className="home-room-copy"><div><span>{room.detail.split(' · ').slice(1).join(' · ')}</span><strong>{room.price}</strong></div><h3>{routeLink(`/rooms/${room.slug}`, room.name)}</h3><p>{room.description}</p>{routeLink(`/rooms/${room.slug}`, <>Discover this room <ArrowRight size={14} /></>, 'home-text-link')}</div></article>)}</div></section>
       <section className="home-experience"><div className="home-experience-image" role="img" aria-label="A calm and welcoming hotel interior" /><div className="home-experience-copy"><span className="public-eyebrow"><i /> THE VELVET HOUSE EXPERIENCE</span><h2>Stay present.<br /><em>Feel at home.</em></h2><p>From the first welcome to the last slow morning, discover a more considered way to stay in Lagos.</p>{routeLink('/experience', <>Explore the experience <ArrowRight size={15} /></>, 'public-book-link')}</div></section>
       <section className="public-quote"><span className="quote-mark">“</span><blockquote>A little more room to breathe, and a lot more thought in every detail.</blockquote><span>THE VELVET HOUSE · LAGOS, NIGERIA</span></section>
     </>}
-    {pathname === '/rooms' && <main className="public-page rooms-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span><h1>Rooms & <em>suites.</em></h1><p>Every room has its own rhythm. Find the space that feels right for your stay.</p></div>{searchParams.has('arrival') && <div className="availability-note"><Check size={16} /> Your search: {new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – {new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · {guestCount} {guestCount === '1' ? 'guest' : 'guests'}. Live availability is not connected; options shown are illustrative.</div>}<div className="public-room-grid">{rooms.map((room) => <article className="public-room-card" key={room.slug}><a className={`public-room-image ${room.image}`} href={`/rooms/${room.slug}`} onClick={handleRouteLink} aria-label={`View ${room.name}`}><span>THE VELVET HOUSE</span></a><div className="public-room-text"><h2>{routeLink(`/rooms/${room.slug}`, room.name)}</h2><p>{room.detail}</p><div><span>{room.price}</span>{routeLink(`/rooms/${room.slug}`, <>View room <ArrowUpRight size={17} /></>)}</div></div></article>)}</div></main>}
-    {selectedRoom && <main className="public-page room-detail-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> ROOM DETAILS</span><h1>{selectedRoom.name}</h1><p>{selectedRoom.detail}</p></div><div className={`room-detail-image ${selectedRoom.image}`} role="img" aria-label={`${selectedRoom.name} at The Velvet House`} /><div className="room-detail-content"><div><h2>A considered space to settle in.</h2><p>{selectedRoom.description}</p><ul>{selectedRoom.features.map((feature) => <li key={feature}>{feature}</li>)}</ul></div><aside><span className="room-detail-rate">{selectedRoom.price}</span><p>Rates are indicative and subject to confirmation. Live availability and pricing are not connected in this preview.</p>{routeLink(`/booking?room=${selectedRoom.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&guests=${encodeURIComponent(guestCount)}`, <>Continue to booking <ArrowRight size={16} /></>, 'public-book-link')}</aside></div><div className="page-back-link">{routeLink('/rooms', '← Back to all rooms')}</div></main>}
+    {pathname === '/rooms' && <main className="public-page rooms-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span><h1>Rooms & <em>suites.</em></h1><p>Every room has its own rhythm. Find the space that feels right for your stay.</p></div>{roomDataMode !== 'live' && <div className="availability-note"><ShieldCheck size={16} /> Room details and rates are {roomDataMode === 'offline' ? 'preview content because the hotel API is offline' : 'preview content until live hotel inventory is connected'}.</div>}{availability && <div className="availability-note"><Check size={16} /> {availability.mode === 'live' ? `Live inventory checked for ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}.` : `Search dates: ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}. Live availability is not connected.`}</div>}{roomDataMode === 'live' && rooms.length === 0 ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms are published yet</h2><p>The hotel has not published any room types for this website.</p>{routeLink('/contact', 'Contact the hotel', 'public-book-link')}</div> : availability?.mode === 'live' && availability.liveAvailability && displayedRooms.length === 0 ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms available for those dates</h2><p>Try different dates or contact the hotel team for assistance.</p>{routeLink('/booking', 'Choose different dates', 'public-book-link')}</div> : <div className="public-room-grid">{displayedRooms.map((room) => <article className="public-room-card" key={room.slug}><a className={`public-room-image ${room.image}`} href={`/rooms/${room.slug}`} onClick={handleRouteLink} aria-label={`View ${room.name}`}><span>THE VELVET HOUSE</span></a><div className="public-room-text"><h2>{routeLink(`/rooms/${room.slug}`, room.name)}</h2><p>{room.detail}</p><div><span>{room.price}</span>{routeLink(`/rooms/${room.slug}`, <>View room <ArrowUpRight size={17} /></>)}</div></div></article>)}</div>}</main>}
+    {selectedRoom && <main className="public-page room-detail-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> ROOM DETAILS</span><h1>{selectedRoom.name}</h1><p>{selectedRoom.detail}</p></div><div className={`room-detail-image ${selectedRoom.image}`} role="img" aria-label={`${selectedRoom.name} at The Velvet House`} /><div className="room-detail-content"><div><h2>A considered space to settle in.</h2><p>{selectedRoom.description}</p><ul>{selectedRoom.features.map((feature) => <li key={feature}>{feature}</li>)}</ul></div><aside><span className="room-detail-rate">{selectedRoom.price}</span><p>Rates are indicative and subject to confirmation. Live availability and pricing are not connected in this preview.</p>{routeLink(`/booking?room=${selectedRoom.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, <>Continue to booking <ArrowRight size={16} /></>, 'public-book-link')}</aside></div><div className="page-back-link">{routeLink('/rooms', '← Back to all rooms')}</div></main>}
+    {pathname === '/about' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> OUR STORY</span><h1>A more considered<br /><em>kind of stay.</em></h1><p>The Velvet House is a Lagos hotel concept centred on thoughtful hospitality and the feeling of being at ease.</p></div><div className="editorial-content"><h2>Hospitality, with feeling.</h2><p>We believe a memorable stay is built from the small things: an unhurried welcome, a room prepared with care, and the confidence that someone is there when you need them.</p><p>Velvet Compass brings the hotel experience and the teams behind it together, so every part of a stay can feel considered.</p>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={15} /></>, 'public-book-link')}</div></main>}
+    {pathname === '/restaurant' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> DINING AT THE VELVET HOUSE</span><h1>A table for<br /><em>good moments.</em></h1><p>Discover the place for a slower breakfast, a thoughtful meal, or a drink at the end of the day.</p></div><div className="editorial-gallery-grid"><div className="public-room-two" role="img" aria-label="Warm, elegant dining room" /><div className="public-room-three" role="img" aria-label="Quiet hospitality details" /></div><div className="editorial-content"><h2>Restaurant & bar</h2><p>Restaurant and bar details, menus, opening hours, and reservations have not yet been confirmed by the hotel. We will publish verified information here before launch.</p>{routeLink('/contact', 'Ask the hotel about dining', 'public-book-link')}</div></main>}
+    {pathname === '/spa' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WELLNESS & REST</span><h1>Find your<br /><em>stillness.</em></h1><p>Make a little space to pause, reset, and return to what matters.</p></div><div className="editorial-gallery-grid"><div className="public-room-one" role="img" aria-label="Calm retreat interior" /><div className="public-room-two" role="img" aria-label="Softly lit hotel suite" /></div><div className="editorial-content"><h2>Spa & wellness</h2><p>Wellness facilities, treatments, service hours, and booking availability are awaiting confirmation by the hotel. Confirmed offerings will appear here once they are ready to share.</p>{routeLink('/contact', 'Ask the hotel about wellness', 'public-book-link')}</div></main>}
+    {pathname === '/gallery' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> A CLOSER LOOK</span><h1>The Velvet House<br /><em>in moments.</em></h1><p>Explore the spaces and details that shape a more thoughtful stay.</p></div><div className="editorial-gallery-grid gallery-grid"><div className="public-room-one" role="img" aria-label="The Garden Room" /><div className="public-room-two" role="img" aria-label="The Terrace Suite" /><div className="public-room-three" role="img" aria-label="The Velvet Residence" /><div className="home-experience-image" role="img" aria-label="Hotel exterior and grounds" /></div>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={15} /></>, 'public-book-link')}</main>}
+    {pathname === '/testimonials' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> GUEST STORIES</span><h1>Every stay has<br /><em>a story.</em></h1><p>We value the trust guests place in us and the feedback that helps us do better.</p></div><div className="editorial-content"><h2>Guest reviews</h2><p>Verified guest reviews have not yet been connected to this website. We do not publish sample or unverified testimonials as real feedback.</p>{routeLink('/booking', <>Plan a stay <ArrowRight size={15} /></>, 'public-book-link')}</div></main>}
+    {pathname === '/news' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET JOURNAL</span><h1>Notes on the art<br />of <em>staying.</em></h1><p>Stories, local guides, and thoughtful details from The Velvet House.</p></div><div className="page-empty-state"><FileBarChart size={25} /><h2>Our journal is on its way</h2><p>There are no published stories yet. Check back soon for hotel and destination updates.</p>{routeLink('/experience', 'Discover the experience', 'public-book-link')}</div></main>}
     {pathname === '/experience' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><h1>Good hospitality<br /><em>is a feeling.</em></h1><p>A quieter kind of luxury, shaped around the moments that make a stay memorable.</p></div><div className="editorial-content"><h2>Thoughtful, never overdone.</h2><p>From a warm welcome after a long journey to the calm of a well-prepared room, The Velvet House is designed to make it easier to slow down and feel at home.</p><p>Our team is here to help you make the most of your time in Lagos. Guest services and in-stay requests are available through the secure guest dashboard during an active, verified stay.</p>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={16} /></>, 'public-book-link')}</div></main>}
     {pathname === '/location' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> FIND YOUR WAY HERE</span><h1>In the heart of<br /><em>Lagos.</em></h1><p>The Velvet House · Lagos, Nigeria</p></div><div className="editorial-content"><h2>A Lagos stay, at your own pace.</h2><p>We look forward to welcoming you to The Velvet House. Specific street address, directions, and transport arrangements have not been configured for this website preview.</p><p>Contact details will be published here once provided by the hotel. Please confirm the exact address and arrival arrangements with the hotel before travelling.</p>{routeLink('/contact', 'Contact the hotel', 'public-book-link')}</div></main>}
-    {pathname === '/booking' && <main className="public-page booking-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> MAKE IT YOURS</span><h1>Plan your <em>stay.</em></h1><p>Choose your dates, guests, and preferred room to prepare your booking enquiry.</p></div><form className="booking-form" onSubmit={submitBooking}><label>Arrival<input type="date" name="arrival" defaultValue={arrival} min={dateInputValue()} required /></label><label>Departure<input type="date" name="departure" defaultValue={departure} min={dateInputValue(1)} required /></label><label>Guests<select name="guests" defaultValue={guestCount}><option value="1">1 guest</option><option value="2">2 guests</option><option value="3">3 guests</option><option value="4">4 guests</option></select></label><label>Room<select name="room" defaultValue={searchParams.get('room') ?? ''} required><option value="" disabled>Select a room</option>{rooms.map((room) => <option value={room.slug} key={room.slug}>{room.name}</option>)}</select></label><div className="booking-form-note"><ShieldCheck size={16} /> Online reservations and live availability are not connected yet. Submitting will not create or charge a booking.</div><button type="submit" className="public-book-link">Continue <ArrowRight size={16} /></button></form></main>}
-    {pathname === '/contact' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WE’RE HERE TO HELP</span><h1>Contact the <em>hotel.</em></h1><p>We would be glad to help you plan a stay at The Velvet House.</p></div><div className="editorial-content"><h2>Guest enquiries</h2><p>Telephone and email contact details have not been configured for this website preview, so we will not display unverified contact information.</p><p>Guests with an active, verified stay can contact the hotel team through the guest dashboard. For a new reservation, use the booking enquiry page and confirm details with the hotel directly.</p>{routeLink('/booking', <>Plan a stay <ArrowRight size={16} /></>, 'public-book-link')} <button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div></main>}
+    {pathname === '/booking' && <main className="public-page booking-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> MAKE IT YOURS</span><h1>Plan your <em>stay.</em></h1><p>Choose your dates, guests, rooms, and preferred accommodation to send a booking enquiry.</p></div><form className="booking-form" onSubmit={(event) => void submitEnquiry(event, 'booking')}><label>Check in<input type="date" name="checkIn" defaultValue={arrival} min={dateInputValue()} required /></label><label>Check out<input type="date" name="checkOut" defaultValue={departure} min={dateInputValue(1)} required /></label><label>Adults<select name="adults" defaultValue={adultCount}>{Array.from({ length: 10 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'adult' : 'adults'}</option>)}</select></label><label>Children<select name="children" defaultValue={childCount}>{Array.from({ length: 6 }, (_, index) => <option value={index} key={index}>{index} {index === 1 ? 'child' : 'children'}</option>)}</select></label><label>Rooms<select name="rooms" defaultValue={roomCount}>{Array.from({ length: 5 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'room' : 'rooms'}</option>)}</select></label><label>Room type<select name="roomSlug" defaultValue={searchParams.get('room') ?? ''} required><option value="" disabled>Select a room</option>{rooms.map((room) => <option value={room.slug} key={room.slug}>{room.name}</option>)}</select></label><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">Message<textarea name="message" rows={4} maxLength={2000} placeholder="Share any details that would help us plan your stay." required /></label><div className="booking-form-note"><ShieldCheck size={16} /> This sends an enquiry for hotel review; it does not confirm a reservation or process payment.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending enquiry…' : <>Send booking enquiry <ArrowRight size={16} /></>}</button></form></main>}
+    {pathname === '/contact' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WE’RE HERE TO HELP</span><h1>Contact the <em>hotel.</em></h1><p>Send a message to the team at The Velvet House.</p></div><form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">How can we help?<textarea name="message" rows={5} maxLength={2000} required /></label><div className="booking-form-note"><ShieldCheck size={16} /> Your message is sent securely to the hotel enquiry inbox when the backend is configured.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending message…' : <>Send message <ArrowRight size={16} /></>}</button></form><div className="editorial-content"><p>Guests with an active, verified stay can also contact the hotel team through the guest dashboard.</p><button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div></main>}
     {pathname === '/privacy' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> YOUR INFORMATION</span><h1>Privacy & <em>guest access.</em></h1><p>How access to guest services is handled in this application.</p></div><div className="editorial-content"><h2>Stay access</h2><p>Guest dashboard access requires an authenticated account linked to a reservation. The hotel platform is designed to enforce guest access against the reservation and scheduled checkout time.</p><p>This website preview is not a published legal privacy policy. The hotel must provide and review its full privacy, retention, and data-processing terms before launch.</p></div></main>}
     {pathname === '/guest-information' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> BEFORE YOU ARRIVE</span><h1>Guest <em>information.</em></h1><p>Helpful details for planning a stay at The Velvet House.</p></div><div className="editorial-content"><h2>During your stay</h2><p>After a reservation is linked to a verified guest account, the guest dashboard provides access to stay details and in-stay service requests. Service access is intended to end at the scheduled checkout time.</p><p>Check-in arrangements, property address, hotel contact details, and service hours must be confirmed directly with the hotel until they are configured here.</p>{routeLink('/contact', 'Contact the hotel', 'public-book-link')}</div></main>}
     {!pageTitles[pathname] && !selectedRoom && pathname !== '/rooms' && <main className="public-page not-found-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET HOUSE</span><h1>We can’t find<br /><em>that page.</em></h1><p>The page may have moved, or the address may be incorrect.</p>{routeLink('/', 'Return home', 'public-book-link')}</div></main>}
     <footer className="public-footer">
       <div className="public-footer-main">
-        <div className="public-footer-brand">{routeLink('/', <img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" />, undefined)}<p>A considered stay in Lagos. Thoughtful details, warm welcomes, and room to feel at home.</p><span className="footer-location">THE VELVET HOUSE <i /> LAGOS, NIGERIA</span></div>
-        <nav className="public-footer-column" aria-label="Explore the hotel"><h2>EXPLORE</h2>{routeLink('/rooms', 'Rooms & suites')}{routeLink('/experience', 'The experience')}{routeLink('/location', 'Location')}{routeLink('/booking', 'Plan your stay')}{routeLink('/contact', 'Contact')}</nav>
-        <nav className="public-footer-column" aria-label="Guest services"><h2>YOUR STAY</h2><button onClick={onGuestLogin}>Guest sign in</button>{routeLink('/booking', 'Availability & reservations')}{routeLink('/guest-information', 'Guest information')}<span>In-stay guest services are available from your guest dashboard.</span></nav>
+        <div className="public-footer-brand">{routeLink('/', <img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" />, undefined)}<p>A considered stay in {hotelProfile.city}. Thoughtful details, warm welcomes, and room to feel at home.</p><span className="footer-location">{hotelProfile.name.toUpperCase()} <i /> {hotelProfile.city.toUpperCase()}, {hotelProfile.country.toUpperCase()}</span></div>
+        <nav className="public-footer-column" aria-label="Explore the hotel"><h2>EXPLORE</h2>{routeLink('/about', 'About the hotel')}{routeLink('/rooms', 'Rooms & suites')}{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & wellness')}{routeLink('/gallery', 'Gallery')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}</nav>
+        <nav className="public-footer-column" aria-label="Guest services"><h2>YOUR STAY</h2><button onClick={onGuestLogin}>Guest sign in</button>{routeLink('/booking', 'Availability & reservations')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/guest-information', 'Guest information')}{routeLink('/contact', 'Contact the hotel')}<span>In-stay guest services are available from your guest dashboard.</span></nav>
         <div className="public-footer-column footer-reservation"><h2>MAKE IT YOURS</h2><p>Find a little space to slow down. We look forward to welcoming you.</p>{routeLink('/booking', <>Find your stay <ArrowRight size={15} /></>, 'footer-book-link')}<button onClick={onStaffLogin}>Hotel team sign in</button></div>
       </div>
       <div className="public-footer-bottom"><span>© {new Date().getFullYear()} The Velvet House, Lagos · A Velvet Compass experience</span><span>{routeLink('/privacy', 'Privacy & guest access')}<i />{routeLink('/guest-information', 'Guest information')}</span></div>

@@ -1,0 +1,81 @@
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { createApiServer } from './index.js'
+
+const server = createApiServer()
+let baseUrl
+const futureDate = (days) => {
+  const date = new Date()
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+before(async () => {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  baseUrl = `http://127.0.0.1:${server.address().port}`
+})
+
+after(async () => {
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+})
+
+test('health API endpoint reports status and database configuration', async () => {
+  const response = await fetch(`${baseUrl}/api/health`)
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { status: 'ok', database: false })
+})
+
+test('site content and preview room routes provide the public menu and rooms', async () => {
+  const [siteResponse, roomsResponse] = await Promise.all([
+    fetch(`${baseUrl}/api/public/site-content`),
+    fetch(`${baseUrl}/api/public/rooms`),
+  ])
+  const site = await siteResponse.json()
+  const rooms = await roomsResponse.json()
+  assert.equal(siteResponse.status, 200)
+  assert.ok(site.navigation.some((item) => item.path === '/restaurant'))
+  assert.equal(roomsResponse.status, 200)
+  assert.equal(rooms.mode, 'preview')
+  assert.ok(rooms.rooms.some((room) => room.slug === 'garden-room'))
+})
+
+test('availability validates requested dates and guest count', async () => {
+  const arrival = futureDate(8)
+  const departure = futureDate(7)
+  const validDeparture = futureDate(9)
+  const invalidDates = await fetch(`${baseUrl}/api/public/availability?checkIn=${arrival}&checkOut=${departure}&guests=2`)
+  const invalidGuests = await fetch(`${baseUrl}/api/public/availability?checkIn=${arrival}&checkOut=${validDeparture}&guests=21`)
+  assert.equal(invalidDates.status, 400)
+  assert.equal(invalidGuests.status, 400)
+})
+
+test('enquiries reject invalid payloads and require configured persistence', async () => {
+  const invalidResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'booking', name: '', email: 'not-an-email' }),
+  })
+  assert.equal(invalidResponse.status, 400)
+
+  const validResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: 'booking',
+      name: 'Guest Example',
+      email: 'guest@example.com',
+      roomSlug: 'garden-room',
+      checkIn: futureDate(8),
+      checkOut: futureDate(9),
+      guests: 2,
+      message: 'Please confirm availability.',
+    }),
+  })
+  assert.equal(validResponse.status, 503)
+})
+
+test('unknown API routes return a JSON 404 response', async () => {
+  const response = await fetch(`${baseUrl}/api/not-a-route`)
+  assert.equal(response.status, 404)
+  assert.deepEqual(await response.json(), { error: 'API route not found.' })
+})

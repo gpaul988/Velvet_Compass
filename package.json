@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:api": "node server/index.js",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty",
-    "test": "vitest run"
+    "test": "vitest run && node --test server/index.node-test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
