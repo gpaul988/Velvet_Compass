@@ -16,7 +16,6 @@ const previewRooms = [
 ]
 
 const publicPages = [
-  { label: 'Home', path: '/' },
   { label: 'About', path: '/about' },
   { label: 'Rooms & Suites', path: '/rooms' },
   { label: 'Plan your stay', path: '/booking' },
@@ -24,6 +23,10 @@ const publicPages = [
   { label: 'Restaurant', path: '/restaurant' },
   { label: 'Spa & Wellness', path: '/spa' },
   { label: 'Gallery', path: '/gallery' },
+  { label: 'Services', path: '/services' },
+  { label: 'Facilities', path: '/facilities' },
+  { label: 'Careers', path: '/careers' },
+  { label: 'FAQs', path: '/faqs' },
   { label: 'Guest stories', path: '/testimonials' },
   { label: 'Journal', path: '/news' },
   { label: 'Location', path: '/location' },
@@ -31,6 +34,67 @@ const publicPages = [
   { label: 'Guest information', path: '/guest-information' },
   { label: 'Privacy', path: '/privacy' },
 ]
+
+const publicEditorialPages = {
+  services: {
+    eyebrow: 'THOUGHTFUL FROM THE FIRST HELLO',
+    title: 'Service, shaped around you.',
+    accent: 'around you.',
+    intro: 'A stay should feel easy to navigate. Explore the ways our team is here to help, with service details confirmed directly by the hotel before your visit.',
+    sections: [
+      { title: 'A considered welcome', body: 'Our team is here to help you settle in and find your rhythm. Share arrival needs or special requests with us ahead of time so the hotel can confirm what is available.' },
+      { title: 'Support throughout your stay', body: 'Guests with an active, verified reservation can use the secure guest dashboard to contact hotel departments during their stay. Access closes at the scheduled checkout time.' },
+    ],
+    cards: [
+      { title: 'Before you arrive', description: 'Ask about arrival arrangements, accessibility needs, or a detail that would make your stay more comfortable.', link: '/contact', action: 'Plan ahead' },
+      { title: 'While you are here', description: 'Reach the appropriate hotel team from your verified guest dashboard while your stay is active.', link: '/guest-information', action: 'Guest information' },
+      { title: 'A table or treatment', description: 'Ask the hotel to confirm current dining and wellness services, schedules, and availability.', link: '/contact', action: 'Make an enquiry' },
+    ],
+  },
+  facilities: {
+    eyebrow: 'SPACES TO MAKE YOUR OWN',
+    title: 'A little room to unwind.',
+    accent: 'to unwind.',
+    intro: 'Discover the spaces envisioned for a more considered stay. Contact the hotel to confirm which facilities are open, their hours, and any access requirements.',
+    sections: [
+      { title: 'Dining & gathering', body: 'Restaurant and bar information, menus, operating hours, and reservations are not yet confirmed for this preview. Please check with the hotel before making plans.' },
+      { title: 'Wellness & quiet', body: 'Spa and wellness offerings, treatments, opening hours, and appointment availability are awaiting confirmation by the hotel.' },
+    ],
+    cards: [
+      { title: 'Restaurant & bar', description: 'Menus, service hours, and table availability must be confirmed with the hotel.', link: '/restaurant', action: 'Explore dining' },
+      { title: 'Spa & wellness', description: 'Ask the hotel about current wellness services, treatments, and appointment times.', link: '/spa', action: 'Explore wellness' },
+      { title: 'Rooms & suites', description: 'Find a private space to pause, with room details and rates confirmed at enquiry.', link: '/rooms', action: 'View rooms' },
+    ],
+  },
+  careers: {
+    eyebrow: 'MAKE HOSPITALITY FEEL DIFFERENT',
+    title: 'Bring your care to work.',
+    accent: 'care to work.',
+    intro: 'We believe the best stays begin with people who take pride in the details. This page is where verified openings at The Velvet House will be shared.',
+    sections: [
+      { title: 'Work with us', body: 'There are no published vacancies at this time. We do not collect CVs or personal employment information through this preview.' },
+      { title: 'Stay in touch', body: 'For a general careers enquiry, contact the hotel team. They can let you know whether applications are being accepted and how to apply.' },
+    ],
+    cards: [],
+    empty: { title: 'No open roles right now', description: 'When the hotel is hiring, current positions and application instructions will appear here. For a general enquiry, contact the hotel.' },
+  },
+  faqs: {
+    eyebrow: 'A FEW HELPFUL DETAILS',
+    title: 'Good to know, before you go.',
+    accent: 'before you go.',
+    intro: 'Clear answers make planning easier. Where hotel-specific details are not yet confirmed, we will say so rather than guess.',
+    sections: [],
+    cards: [],
+    faqs: [
+      { question: 'Does submitting a booking enquiry confirm my stay?', answer: 'No. Your request is sent to the hotel for review. A reservation is confirmed only after the hotel responds and confirms it with you. No payment is taken through this enquiry form.' },
+      { question: 'How do I check room availability?', answer: 'Enter your dates and party details in the home page search. Live availability appears only when the hotel inventory connection is configured; otherwise, contact the hotel to confirm.' },
+      { question: 'When can I use the guest dashboard?', answer: 'Guest dashboard access requires an authenticated account linked to a verified reservation. In-stay services are available only during the active stay and end at scheduled checkout.' },
+      { question: 'Where is the hotel and what time is check-in?', answer: 'The exact street address, directions, and arrival times have not been confirmed for this website preview. Please contact the hotel before travelling.' },
+      { question: 'Are the restaurant, bar, spa, and other facilities open?', answer: 'Facility listings, service hours, and availability must be confirmed directly with the hotel. Visit Facilities or contact the team for current details.' },
+      { question: 'How can I ask a question or make a special request?', answer: 'Use the contact page to send a message. The hotel team will follow up using the email address you provide.' },
+    ],
+  },
+}
 
 function loadEnvironmentFile(filePath) {
   let contents
@@ -183,14 +247,22 @@ async function handleApiRequest(request, response) {
           mode: 'live',
           hotel: publicHotel,
           navigation: publicPages,
-          sections: ['Rooms & Suites', 'Restaurant', 'Spa & Wellness', 'Gallery', 'Guest stories', 'Journal'],
+          sections: ['Rooms & Suites', 'Services', 'Facilities', 'Restaurant', 'Spa & Wellness', 'Careers', 'FAQs', 'Gallery', 'Guest stories', 'Journal'],
         })
       }
       return sendJson(response, 200, {
         mode: 'preview',
         hotel: { name: 'The Velvet House', city: 'Lagos', country: 'Nigeria' },
         navigation: publicPages,
-        sections: ['Rooms & Suites', 'Restaurant', 'Spa & Wellness', 'Gallery', 'Guest stories', 'Journal'],
+        sections: ['Rooms & Suites', 'Services', 'Facilities', 'Restaurant', 'Spa & Wellness', 'Careers', 'FAQs', 'Gallery', 'Guest stories', 'Journal'],
+      })
+    }
+
+    const publicPageSlug = url.pathname.match(/^\/api\/public\/(services|facilities|careers|faqs)$/)?.[1]
+    if (method === 'GET' && publicPageSlug) {
+      return sendJson(response, 200, {
+        mode: 'preview',
+        page: { slug: publicPageSlug, ...publicEditorialPages[publicPageSlug] },
       })
     }
 

@@ -34,9 +34,26 @@ test('site content and preview room routes provide the public menu and rooms', a
   const rooms = await roomsResponse.json()
   assert.equal(siteResponse.status, 200)
   assert.ok(site.navigation.some((item) => item.path === '/restaurant'))
+  assert.ok(site.navigation.some((item) => item.path === '/services'))
+  assert.ok(!site.navigation.some((item) => item.label === 'Home'))
   assert.equal(roomsResponse.status, 200)
   assert.equal(rooms.mode, 'preview')
   assert.ok(rooms.rooms.some((room) => room.slug === 'garden-room'))
+})
+
+test('services, facilities, careers, and FAQs have dedicated API page routes', async () => {
+  const slugs = ['services', 'facilities', 'careers', 'faqs']
+  const responses = await Promise.all(slugs.map((slug) => fetch(`${baseUrl}/api/public/${slug}`)))
+  const pages = await Promise.all(responses.map((response) => response.json()))
+  responses.forEach((response) => assert.equal(response.status, 200))
+  pages.forEach((result, index) => {
+    assert.equal(result.mode, 'preview')
+    assert.equal(result.page.slug, slugs[index])
+    assert.ok(result.page.title)
+    assert.ok(result.page.intro)
+  })
+  assert.equal(pages[2].page.empty.title, 'No open roles right now')
+  assert.ok(pages[3].page.faqs.length >= 5)
 })
 
 test('availability validates requested dates and guest count', async () => {

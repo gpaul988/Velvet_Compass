@@ -54,10 +54,11 @@ The migrations create the core hotel, inventory, reservation, guest request, CRM
 
 ## Public website API
 
-The Node API listens on `127.0.0.1:3001`; Vite proxies `/api` requests to it during development. For production, route `/api` to the Node service and configure the frontend host to serve the SPA routes (`/about`, `/rooms`, `/restaurant`, `/spa`, `/gallery`, `/testimonials`, `/news`, `/location`, `/booking`, and `/contact`) through the app entry point.
+The Node API listens on `127.0.0.1:3001`; Vite proxies `/api` requests to it during development. For production, route `/api` to the Node service and configure the frontend host to serve the SPA routes (`/about`, `/rooms`, `/restaurant`, `/spa`, `/services`, `/facilities`, `/careers`, `/faqs`, `/gallery`, `/testimonials`, `/news`, `/location`, `/booking`, and `/contact`) through the app entry point. The brand logo links back to the home page; Home is intentionally not a menu item.
 
 - `GET /api/health` — API and database configuration status.
 - `GET /api/public/site-content` — published hotel identity and public navigation.
+- `GET /api/public/services`, `/api/public/facilities`, `/api/public/careers`, and `/api/public/faqs` — page-specific content for the Services, Facilities, Careers, and FAQs pages. Each response is explicitly marked `preview` until hotel-published editorial content is connected.
 - `GET /api/public/rooms` — published room types, or clearly marked preview rooms when no backend is configured.
 - `GET /api/public/availability?checkIn=YYYY-MM-DD&checkOut=YYYY-MM-DD&adults=2&children=0&rooms=1` — checks live inventory and reservation overlaps when configured; otherwise returns an explicit preview result.
 - `POST /api/public/enquiries` — validates and saves booking enquiries and contact messages to `public_hotel_enquiries`, atomically creating a matching website lead for the hotel CRM. A booking enquiry is not a confirmed reservation and does not take payment.
