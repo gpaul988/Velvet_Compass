@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type MouseEvent, type Rea
 import {
   ArrowDownLeft, ArrowRight, ArrowUpRight, Bell, BedDouble, BriefcaseBusiness,
   CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, CreditCard,
-  Ellipsis, ExternalLink, FileBarChart, Filter, Globe2, Headphones, House,
+  Building2, Ellipsis, ExternalLink, FileBarChart, Filter, Globe2, Headphones, House,
   LayoutDashboard, Menu, MessageCircle, Plus, Search, Settings2,
   Share2, ShieldCheck, Sparkles, Users, WalletCards, X,
 } from 'lucide-react'
@@ -22,6 +22,13 @@ type RoomOption = { id: string; label: string; baseRate: number }
 type ActionRequest = { title: string; detail: string; nextStep: string }
 type PublicRoom = { id?: string; slug: string; name: string; detail: string; price: string; image: string; description: string; features: string[]; maxGuests: number; baseRate: number }
 type PublicAvailability = { mode: 'live' | 'preview' | 'offline'; liveAvailability: boolean; rooms: { slug: string; availableRooms: number; available: boolean }[] }
+type DepartmentAccess = { access_level: 'general_manager' | 'department_manager' | 'subsection_manager' | 'department_staff'; department: string | null; subsection: string | null; permissions: string[] }
+type HotelDepartment = { code: string; name: string; description: string; sort_order: number }
+type HotelDepartmentSection = { department_code: string; code: string; name: string }
+type ManagedMember = { user_id: string; department: string | null; subsection: string | null; access_level: DepartmentAccess['access_level']; permissions: string[]; display_name: string }
+type RoomCategory = { id: string; name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; units: number; available: number; occupied: number }
+type NewRoomInventory = { name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; roomNumbers: string[] }
+type HotelServiceRequest = { id: string; title: string; details: string; status: 'new' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'; department: string; createdAt: string }
 type PublicEditorialPage = {
   slug: string
   eyebrow: string
@@ -73,6 +80,7 @@ const iconMap = {
   wallet: WalletCards,
   share: Share2,
   chart: FileBarChart,
+  building: Building2,
 } satisfies Record<IconName, typeof LayoutDashboard>
 
 const statusClass: Record<ReservationStatus, string> = {
@@ -116,6 +124,11 @@ function App() {
   const [activeHotelId, setActiveHotelId] = useState<string | null>(null)
   const [hotelName, setHotelName] = useState('The Velvet House')
   const [roomOptions, setRoomOptions] = useState<RoomOption[]>([])
+  const [roomCategories, setRoomCategories] = useState<RoomCategory[]>([])
+  const [departmentAccess, setDepartmentAccess] = useState<DepartmentAccess | null>(null)
+  const [serviceRequests, setServiceRequests] = useState<HotelServiceRequest[]>([])
+  const [savingRoomInventory, setSavingRoomInventory] = useState(false)
+  const [roomInventoryError, setRoomInventoryError] = useState('')
   const [dataError, setDataError] = useState('')
   const [savingReservation, setSavingReservation] = useState(false)
   const [reservations, setReservations] = useState<Reservation[]>(() => {
@@ -166,6 +179,9 @@ function App() {
       if (!nextSession) {
         setActiveHotelId(null)
         setRoomOptions([])
+        setRoomCategories([])
+        setDepartmentAccess(null)
+        setServiceRequests([])
       }
     })
     return () => {
@@ -215,34 +231,49 @@ function App() {
         }
         const { data: memberships, error: membershipError } = await supabase!
           .from('hotel_members')
-          .select('hotel_id, hotels(name)')
+          .select('hotel_id, access_level, department, subsection, permissions, hotels(name)')
           .eq('user_id', session!.user.id)
           .eq('active', true)
           .limit(1)
         if (membershipError) throw membershipError
-        const membership = memberships?.[0] as { hotel_id: string; hotels: { name: string }[] | null } | undefined
+        const membership = memberships?.[0] as ({ hotel_id: string; access_level: DepartmentAccess['access_level']; department: string | null; subsection: string | null; permissions: string[]; hotels: { name: string }[] | null }) | undefined
         if (!membership) {
           if (active) {
             setGuestMode(false)
             setActiveHotelId(null)
+            setDepartmentAccess(null)
             setDataError('No hotel workspace or reservation is linked to this account yet. Ask the hotel to invite you or associate your reservation with this email.')
             setWorkspaceLoading(false)
           }
           return
         }
-        const [{ data: bookingRows, error: bookingError }, { data: roomRows, error: roomError }] = await Promise.all([
+        const [{ data: bookingRows, error: bookingError }, { data: roomRows, error: roomError }, { data: typeRows, error: typeError }, { data: requestRows, error: requestError }] = await Promise.all([
           supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true }),
-          supabase!.from('rooms').select('id, room_number, room_type_id').eq('hotel_id', membership.hotel_id),
+          supabase!.from('rooms').select('id, room_number, room_type_id, status').eq('hotel_id', membership.hotel_id),
+          supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities').eq('hotel_id', membership.hotel_id).order('base_rate'),
+          supabase!.from('service_requests').select('id, title, details, status, department, created_at').eq('hotel_id', membership.hotel_id).order('created_at', { ascending: false }),
         ])
         if (bookingError) throw bookingError
         if (roomError) throw roomError
-        const roomTypes = [...new Set((roomRows ?? []).map((room) => room.room_type_id))]
-        const { data: typeRows, error: typeError } = roomTypes.length
-          ? await           supabase!.from('room_types').select('id, name, base_rate').in('id', roomTypes)
-          : { data: [], error: null }
         if (typeError) throw typeError
+        if (requestError) throw requestError
         const typeMap = new Map((typeRows ?? []).map((roomType) => [roomType.id, { name: roomType.name, baseRate: Number(roomType.base_rate) }]))
         const roomNames = new Map((roomRows ?? []).map((room) => [room.id, `${typeMap.get(room.room_type_id)?.name ?? 'Room'} ${room.room_number}`]))
+        const liveRoomCategories: RoomCategory[] = (typeRows ?? []).map((roomType) => {
+          const assignedRooms = (roomRows ?? []).filter((room) => room.room_type_id === roomType.id)
+          return {
+            id: roomType.id,
+            name: roomType.name,
+            description: roomType.description || '',
+            maxGuests: roomType.max_guests,
+            baseRate: Number(roomType.base_rate),
+            currency: roomType.currency || 'NGN',
+            amenities: roomType.amenities ?? [],
+            units: assignedRooms.length,
+            available: assignedRooms.filter((room) => room.status === 'available').length,
+            occupied: assignedRooms.filter((room) => room.status === 'occupied').length,
+          }
+        })
         const liveBookings: Reservation[] = (bookingRows ?? []).map((booking) => ({
           id: booking.confirmation_code,
           recordId: booking.id,
@@ -264,7 +295,28 @@ function App() {
           setGuestMode(false)
           setActiveHotelId(membership.hotel_id)
           setHotelName(membership.hotels?.[0]?.name ?? 'Your hotel')
+          setDepartmentAccess({
+            access_level: membership.access_level,
+            department: membership.department,
+            subsection: membership.subsection,
+            permissions: membership.permissions ?? [],
+          })
+          setActivePage(
+            membership.access_level === 'general_manager'
+              || (membership.department === 'guest_services' && (membership.access_level === 'department_manager' || (membership.permissions ?? []).includes('overview.view')))
+              ? 'Overview'
+              : 'Departments',
+          )
           setRoomOptions((roomRows ?? []).map((room) => ({ id: room.id, label: roomNames.get(room.id) ?? room.room_number, baseRate: typeMap.get(room.room_type_id)?.baseRate ?? 0 })))
+          setRoomCategories(liveRoomCategories)
+          setServiceRequests((requestRows ?? []).map((request) => ({
+            id: request.id,
+            title: request.title,
+            details: request.details,
+            status: request.status,
+            department: request.department,
+            createdAt: request.created_at,
+          })))
           setReservations(liveBookings)
           setWorkspaceLoading(false)
         }
@@ -285,6 +337,27 @@ function App() {
       ? reservations.filter((booking) => `${booking.guest} ${booking.id} ${booking.room} ${booking.source}`.toLowerCase().includes(needle))
       : reservations
   }, [query, reservations])
+
+  const isGeneralManager = departmentAccess?.access_level === 'general_manager'
+  function canAccessPage(label: string) {
+    if (!isSupabaseConfigured || isGeneralManager || label === 'Departments') return true
+    const department = departmentAccess?.department
+    const accessLevel = departmentAccess?.access_level
+    const permissions = departmentAccess?.permissions ?? []
+    const departmentManager = accessLevel === 'department_manager'
+    if (label === 'Settings') return false
+    if (label === 'Overview') return department === 'guest_services' && (departmentManager || permissions.includes('overview.view'))
+    if (label === 'Reservations') return department === 'guest_services' && (departmentManager || permissions.includes('reservations.view') || permissions.includes('reservations.manage'))
+    if (label === 'Rooms & rates') return ['guest_services', 'housekeeping', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('rooms.view'))
+    if (label === 'Guest experience') return departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage')
+    if (label === 'CRM & pipeline') return department === 'sales_marketing' && (departmentManager || permissions.includes('leads.view') || permissions.includes('leads.manage'))
+    if (label === 'People & HR') return department === 'human_resources' && (departmentManager || permissions.includes('hr.records.view') || permissions.includes('hr.records.manage'))
+    if (label === 'Finance') return department === 'accounts' && (departmentManager || permissions.includes('accounts.transactions.view') || permissions.includes('accounts.transactions.manage'))
+    if (label === 'Channels') return department === 'sales_marketing' && (departmentManager || permissions.includes('channels.view') || permissions.includes('channels.manage'))
+    if (label === 'Reports') return permissions.includes('reports.hotel.view')
+    return false
+  }
+  const visibleNavigation = navigation.filter((item) => canAccessPage(item.label))
 
   function updateReservations(next: Reservation[]) {
     setReservations(next)
@@ -368,6 +441,70 @@ function App() {
     setModal(null)
   }
 
+  async function createRoomInventory(input: NewRoomInventory) {
+    if (!supabase || !activeHotelId || departmentAccess?.access_level !== 'general_manager') {
+      throw new Error('Only the authenticated hotel general manager can create room inventory.')
+    }
+    setSavingRoomInventory(true)
+    setRoomInventoryError('')
+    try {
+      const { data: roomTypeId, error } = await supabase.rpc('create_hotel_room_inventory', {
+        target_hotel_id: activeHotelId,
+        room_name: input.name,
+        room_description: input.description,
+        room_max_guests: input.maxGuests,
+        room_base_rate: input.baseRate,
+        room_currency: input.currency,
+        room_amenities: input.amenities,
+        room_numbers: input.roomNumbers,
+      })
+      if (error) throw error
+      if (typeof roomTypeId !== 'string') throw new Error('Room inventory was created without a room category reference.')
+      const { data: createdRooms, error: roomError } = await supabase
+        .from('rooms')
+        .select('id, room_number, room_type_id')
+        .eq('hotel_id', activeHotelId)
+        .eq('room_type_id', roomTypeId)
+      if (roomError) throw roomError
+      const createdRoomOptions = (createdRooms ?? []).map((room) => ({
+        id: room.id,
+        label: `${input.name} ${room.room_number}`,
+        baseRate: input.baseRate,
+      }))
+      setRoomOptions((current) => [...current, ...createdRoomOptions])
+      setRoomCategories((current) => [...current, {
+        id: roomTypeId,
+        name: input.name,
+        description: input.description,
+        maxGuests: input.maxGuests,
+        baseRate: input.baseRate,
+        currency: input.currency,
+        amenities: input.amenities,
+        units: createdRoomOptions.length,
+        available: createdRoomOptions.length,
+        occupied: 0,
+      }])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Room inventory could not be saved.'
+      setRoomInventoryError(message)
+      throw new Error(message)
+    } finally {
+      setSavingRoomInventory(false)
+    }
+  }
+
+  async function updateServiceRequest(requestId: string, status: HotelServiceRequest['status']) {
+    if (!supabase || !activeHotelId || !canAccessPage('Guest experience')) {
+      throw new Error('You do not have access to this department request.')
+    }
+    const { error } = await supabase.from('service_requests').update({
+      status,
+      completed_at: status === 'completed' ? new Date().toISOString() : null,
+    }).eq('hotel_id', activeHotelId).eq('id', requestId)
+    if (error) throw error
+    setServiceRequests((current) => current.map((request) => request.id === requestId ? { ...request, status } : request))
+  }
+
   if (publicSite) {
     return <PublicSite
       onStaffLogin={() => { setAuthPortal('staff'); setPublicSite(false) }}
@@ -396,7 +533,7 @@ function App() {
         </button>
         <div className="nav-caption">WORKSPACE</div>
         <nav className="main-nav" aria-label="Main navigation">
-          {navigation.map((item) => {
+          {visibleNavigation.map((item) => {
             const Icon = iconMap[item.icon as keyof typeof iconMap]
             return (
               <button
@@ -446,16 +583,17 @@ function App() {
         <div className="demo-banner"><ShieldCheck size={15} /><span>{session ? 'Live reservations' : 'Preview mode'}</span><span className="banner-divider">·</span><span>{session ? 'Reservation records are securely loaded from your hotel database; other dashboard insights are illustrative.' : 'Sample hotel data stays in this browser. Add Supabase keys to enable secure sign-in and live reservations.'}</span></div>
         {dataError && <div className="inline-error" role="alert">{dataError}<button onClick={() => setDataError('')} aria-label="Dismiss error"><X size={14} /></button></div>}
         <div className="page-content">
-          {activePage === 'Overview' && <Overview reservations={filteredReservations} onCreate={() => setModal('reservation')} onViewAll={() => setActivePage('Reservations')} />}
-          {activePage === 'Reservations' && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} />}
-          {activePage === 'Rooms & rates' && <RoomsPage />}
-          {activePage === 'Guest experience' && <GuestExperiencePage />}
-          {activePage === 'CRM & pipeline' && <CrmPage />}
-          {activePage === 'People & HR' && <PeoplePage />}
-          {activePage === 'Finance' && <FinancePage />}
-          {activePage === 'Channels' && <ChannelsPage />}
-          {activePage === 'Reports' && <ReportsPage />}
-          {activePage === 'Settings' && <SettingsPage onSignOut={session ? () => { void supabase?.auth.signOut() } : undefined} />}
+          {activePage === 'Overview' && canAccessPage('Overview') && <Overview reservations={filteredReservations} onCreate={() => setModal('reservation')} onViewAll={() => setActivePage('Reservations')} />}
+          {activePage === 'Departments' && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
+          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} />}
+          {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={isGeneralManager} onCreateRoom={createRoomInventory} saving={savingRoomInventory} error={roomInventoryError} />}
+          {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage requests={isSupabaseConfigured ? serviceRequests : undefined} canManage={isGeneralManager || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage')} onUpdate={updateServiceRequest} />}
+          {activePage === 'CRM & pipeline' && canAccessPage('CRM & pipeline') && <CrmPage />}
+          {activePage === 'People & HR' && canAccessPage('People & HR') && <PeoplePage />}
+          {activePage === 'Finance' && canAccessPage('Finance') && <FinancePage />}
+          {activePage === 'Channels' && canAccessPage('Channels') && <ChannelsPage />}
+          {activePage === 'Reports' && canAccessPage('Reports') && <ReportsPage />}
+          {activePage === 'Settings' && canAccessPage('Settings') && <SettingsPage onSignOut={session ? () => { void supabase?.auth.signOut() } : undefined} />}
         </div>
       </main>
       {modal === 'reservation' && <ReservationModal onClose={() => setModal(null)} onSubmit={createReservation} rooms={session ? roomOptions : undefined} isSaving={savingReservation} serverError={dataError} />}
@@ -540,7 +678,7 @@ function GuestPortal({ reservations, demoMode, onBack }: { reservations: Reserva
     <header className="guest-topbar"><a className="guest-brand" href="#guest-home" aria-label="Velvet Compass guest dashboard home"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav className="guest-navigation" aria-label="Guest dashboard navigation"><a href="#guest-stay">Your stay</a><a href="#guest-services">Guest services</a><a href="#guest-requests">Requests</a>{reservations.length > 0 && <a href="#guest-bookings">Bookings</a>}</nav><div className="guest-header-actions"><button className="guest-exit" onClick={onBack}>{demoMode ? 'Back to hotel' : 'Sign out'} <ArrowRight size={14} /></button><button className="guest-menu-toggle" aria-label={guestMenuOpen ? 'Close guest menu' : 'Open guest menu'} aria-expanded={guestMenuOpen} aria-controls="guest-mobile-navigation" onClick={() => setGuestMenuOpen(!guestMenuOpen)}>{guestMenuOpen ? <X size={19} /> : <Menu size={19} />}</button></div>{guestMenuOpen && <nav className="guest-mobile-navigation" id="guest-mobile-navigation" aria-label="Mobile guest navigation"><a href="#guest-stay" onClick={() => setGuestMenuOpen(false)}>Your stay</a><a href="#guest-services" onClick={() => setGuestMenuOpen(false)}>Guest services</a><a href="#guest-requests" onClick={() => setGuestMenuOpen(false)}>Recent requests</a>{reservations.length > 0 && <a href="#guest-bookings" onClick={() => setGuestMenuOpen(false)}>Your bookings</a>}</nav>}</header>
     <div className="guest-body" id="guest-home"><div className="guest-welcome"><span className="public-eyebrow"><i /> YOUR OWN LITTLE CORNER</span><h1>Make yourself<br /><em>at home.</em></h1><p>Your stay, the little details, and the people here to make it special.</p></div>
       <div id="guest-stay">{activeStay ? <section className="guest-stay-card"><div className="guest-stay-photo" /><div className="guest-stay-detail"><span className="eyebrow">YOUR CURRENT STAY</span><h2>The Velvet House</h2><p>{activeStay.room} <span>·</span> {activeStay.dates}</p><div className="stay-confirmation"><span className="live-dot" /> Checked in · {activeStay.id}</div><div className="stay-timing"><div><small>CHECK-IN</small><strong>{new Date(`${activeStay.arrival}T12:00:00`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</strong></div><ArrowRight size={16} /><div><small>CHECK-OUT</small><strong>{new Date(`${activeStay.departure}T12:00:00`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</strong></div></div></div></section> : <section className="guest-empty-stay"><CalendarDays size={21} /><strong>No active stay right now.</strong><span>Your confirmed bookings will be waiting here.</span></section>}</div>
-      <div className="guest-services-layout" id="guest-services"><section className="guest-service-panel"><div className="guest-panel-title"><div><span className="eyebrow">WE’RE RIGHT HERE</span><h2>What can we do for you?</h2></div><span className="service-open-label"><i /> Service desk</span></div>{activeStay ? <form className="guest-request-form" onSubmit={submitRequest}><label>Send your request to<select name="department"><option value="front_desk">Front desk</option><option value="kitchen">Kitchen / room service</option><option value="bar">Bar</option><option value="housekeeping">Housekeeping</option><option value="maintenance">Maintenance</option></select></label><label>How can we help?<textarea name="request" placeholder="A fresh pot of coffee, an extra towel, help with dinner…" maxLength={500} required /></label><div className="guest-form-foot"><span>Available until your scheduled checkout.</span><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send to the team'} <ArrowRight size={14} /></button></div>{requestError && <p className="guest-request-error" role="alert">{requestError}</p>}{requestSent && <p className="guest-request-success" role="status"><Check size={14} />{requestSent}</p>}</form> : <div className="service-locked"><ShieldCheck size={17} /><span>Stay services unlock after hotel check-in and automatically close at checkout.</span></div>}</section>
+      <div className="guest-services-layout" id="guest-services"><section className="guest-service-panel"><div className="guest-panel-title"><div><span className="eyebrow">WE’RE RIGHT HERE</span><h2>What can we do for you?</h2></div><span className="service-open-label"><i /> Service desk</span></div>{activeStay ? <form className="guest-request-form" onSubmit={submitRequest}><label>Send your request to<select name="department"><option value="guest_services">Guest services</option><option value="housekeeping">Housekeeping</option><option value="food_preparation">Kitchen</option><option value="food_beverage">Restaurant & bar</option><option value="event_planning">Event planning</option><option value="accounts">Accounts & billing</option><option value="security">Security</option><option value="information_technology">Information technology</option><option value="maintenance">Maintenance</option></select></label><label>How can we help?<textarea name="request" placeholder="A fresh pot of coffee, an extra towel, help with dinner…" maxLength={500} required /></label><div className="guest-form-foot"><span>Available until your scheduled checkout.</span><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send to the team'} <ArrowRight size={14} /></button></div>{requestError && <p className="guest-request-error" role="alert">{requestError}</p>}{requestSent && <p className="guest-request-success" role="status"><Check size={14} />{requestSent}</p>}</form> : <div className="service-locked"><ShieldCheck size={17} /><span>Stay services unlock after hotel check-in and automatically close at checkout.</span></div>}</section>
         <aside className="guest-side-note"><Sparkles size={18} /><h3>The thoughtful<br />little things.</h3><p>From a dinner recommendation to an extra pillow, our team is one request away.</p><span>THE VELVET HOUSE · LAGOS</span></aside></div>
       <section className="guest-request-history" id="guest-requests"><div><span className="eyebrow">YOUR STAY, TAKEN CARE OF</span><h2>Recent requests</h2></div>{requests.length ? requests.map((request) => <div className="guest-request-row" key={request.id}><span className="request-dot" /><span><strong>{request.title}</strong><small>{request.department.replaceAll('_', ' ')}</small></span><span className="request-state">{request.status.replaceAll('_', ' ')}</span></div>) : <div className="guest-no-requests">No requests yet. We’re here if you need anything.</div>}{demoMode && <p className="guest-preview-disclaimer">Preview only: requests are saved in this browser session and are not sent to hotel staff.</p>}</section>
       <GuestReservationList reservations={reservations} />
@@ -660,26 +798,298 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, l
   return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Every guest, every channel, all in one considered view." action={<button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button>} /><div className="summary-strip"><span><strong>{reservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{reservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{reservations.filter((item) => item.status === 'Pending').length} need attention</span></div><section className="panel bookings-panel full-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div><button className="button button-outline" onClick={() => requestAction('Reservation filters', 'Search by guest, room or booking ID using the search field. Advanced status and channel filters are not connected in this preview.', 'Connect the reservations API before relying on advanced operational filters.') }><Filter size={15} /> Filters</button><button className="button button-outline" onClick={() => requestAction('Reservation calendar', 'The list is not yet linked to an interactive availability calendar.', 'Connect the live inventory calendar to view dates and room availability.') }><CalendarDays size={15} /> Dec 2026 <ChevronDown size={14} /></button></div><ReservationTable reservations={reservations} />  {!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{reservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</section></>
 }
 
-const rooms = [
-  { name: 'Garden Room', floor: 'Classic · 18 rooms', rate: '₦185,000', available: 5, occupied: 10, status: 'Selling well' },
-  { name: 'Terrace Suite', floor: 'Signature · 8 rooms', rate: '₦320,000', available: 2, occupied: 5, status: '2 arriving today' },
-  { name: 'Velvet Residence', floor: 'Premium · 4 rooms', rate: '₦540,000', available: 1, occupied: 3, status: 'Low availability' },
-  { name: 'Courtyard Studio', floor: 'Essential · 12 rooms', rate: '₦145,000', available: 7, occupied: 4, status: 'Selling well' },
-]
+function RoomsPage({ roomCategories, canCreate, onCreateRoom, saving, error }: {
+  roomCategories: RoomCategory[]
+  canCreate: boolean
+  onCreateRoom: (input: NewRoomInventory) => Promise<void>
+  saving: boolean
+  error: string
+}) {
+  const [formOpen, setFormOpen] = useState(false)
+  const [formError, setFormError] = useState('')
 
-function RoomsPage() {
-  return <><PageHeading eyebrow="ROOMS & REVENUE" title="Make every room count." description="A clear view of inventory, availability and the rates guests see." action={<button className="button button-primary" onClick={() => requestAction('Add room type', 'Room categories and room-level inventory are not editable in this preview.', 'Configure room types and physical units in your hotel inventory before accepting bookings.') }><Plus size={16} /> Add room type</button>} /><div className="metrics-grid compact-metrics"><MetricCard title="Rooms to sell" value="42" change="86% available" icon={<BedDouble size={17} />} detail="across 4 room types" /><MetricCard title="Average daily rate" value="₦246k" change="+4.1%" icon={<WalletCards size={17} />} detail="vs. last 30 days" /><MetricCard title="RevPAR" value="₦193k" change="+8.7%" icon={<ArrowUpRight size={17} />} detail="vs. last 30 days" /></div><div className="section-title-row"><div><h2>Inventory overview</h2><p>Today · {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div><button className="button button-outline" onClick={() => requestAction('Availability calendar', 'This calendar view is not yet connected to room inventory.', 'Connect live inventory and reservation data to enable availability management.') }><CalendarDays size={15} /> Availability calendar</button></div><div className="room-grid">{rooms.map((room, index) => <article className="room-card" key={room.name}><div className={`room-image room-image-${index + 1}`}><span className="room-type-tag">{room.floor.split(' · ')[0]}</span><button className="subtle-icon" aria-label={`${room.name} actions`} onClick={() => requestAction(`${room.name} actions`, 'Room type editing is not connected in this preview.', 'Configure room inventory and pricing in the hotel management backend.') }><Ellipsis size={18} /></button></div><div className="room-info"><div className="room-title-line"><h3>{room.name}</h3><span className="room-rate">{room.rate}<small> / night</small></span></div><p>{room.floor.split(' · ')[1]} rooms in this category</p><div className="room-inventory"><span><strong>{room.available}</strong> available</span><span><strong>{room.occupied}</strong> occupied</span></div><div className="inventory-track"><i style={{ width: `${room.occupied / (room.available + room.occupied) * 100}%` }} /></div><div className="room-foot"><span className={room.status.includes('Low') ? 'warning-note' : 'room-note'}>{room.status}</span><button aria-label={`Manage ${room.name}`} onClick={() => requestAction(`Manage ${room.name}`, 'This inventory card displays sample data and cannot update room records yet.', 'Connect the live room inventory to edit availability, housekeeping status and rates.') }><ArrowRight size={16} /></button></div></div></article>)}</div></>
+  async function submitRoomType(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    const roomNumbers = String(formData.get('roomNumbers') ?? '').split(/[\n,]+/).map((value) => value.trim()).filter(Boolean)
+    const name = String(formData.get('name') ?? '').trim()
+    const baseRate = Number(formData.get('baseRate'))
+    const maxGuests = Number(formData.get('maxGuests'))
+    if (!name || roomNumbers.length === 0 || !Number.isFinite(baseRate) || baseRate < 0 || !Number.isInteger(maxGuests) || maxGuests < 1) {
+      setFormError('Enter a category, valid guest capacity and nightly rate, and at least one room number.')
+      return
+    }
+    setFormError('')
+    try {
+      await onCreateRoom({
+        name,
+        description: String(formData.get('description') ?? '').trim(),
+        maxGuests,
+        baseRate,
+        currency: String(formData.get('currency') ?? 'NGN'),
+        amenities: String(formData.get('amenities') ?? '').split(',').map((value) => value.trim()).filter(Boolean),
+        roomNumbers,
+      })
+      event.currentTarget.reset()
+      setFormOpen(false)
+    } catch (submitError) {
+      setFormError(submitError instanceof Error ? submitError.message : 'Room inventory could not be saved.')
+    }
+  }
+
+  const totalRooms = roomCategories.reduce((total, category) => total + category.units, 0)
+  const availableRooms = roomCategories.reduce((total, category) => total + category.available, 0)
+
+  return <>
+    <PageHeading eyebrow="ROOMS & REVENUE" title="Make every room count." description="Live room categories, room counts and rates. New accommodation can only be added by the hotel general manager." action={canCreate ? <button className="button button-primary" onClick={() => { setFormError(''); setFormOpen(true) }}><Plus size={16} /> Add room inventory</button> : undefined} />
+    {!canCreate && <div className="privacy-note"><ShieldCheck size={17} /><p><strong>Room inventory is GM-controlled.</strong> You can view the room information your department needs, but only the general manager can create room categories or add physical rooms.</p></div>}
+    {error && <div className="inline-error" role="alert">{error}</div>}
+    <div className="metrics-grid compact-metrics">
+      <MetricCard title="Physical rooms" value={String(totalRooms)} change={`${roomCategories.length} categories`} icon={<BedDouble size={17} />} detail="in hotel inventory" />
+      <MetricCard title="Available now" value={String(availableRooms)} change={totalRooms ? `${Math.round(availableRooms / totalRooms * 100)}% of inventory` : 'No rooms recorded'} icon={<Check size={17} />} detail="room status from the hotel" />
+      <MetricCard title="Room categories" value={String(roomCategories.length)} change="Published inventory" icon={<House size={17} />} detail="configured by the GM" />
+    </div>
+    <div className="section-title-row"><div><h2>Inventory overview</h2><p>As recorded in the hotel management system</p></div><span className="soft-count">{totalRooms} physical rooms</span></div>
+    {roomCategories.length ? <div className="room-grid">{roomCategories.map((room, index) => <article className="room-card" key={room.id}>
+      <div className={`room-image room-image-${index % 4 + 1}`}><span className="room-type-tag">{room.maxGuests} {room.maxGuests === 1 ? 'guest' : 'guests'}</span><span className="room-image-count">{room.units} {room.units === 1 ? 'room' : 'rooms'}</span></div>
+      <div className="room-info"><div className="room-title-line"><h3>{room.name}</h3><span className="room-rate">{new Intl.NumberFormat('en-NG', { style: 'currency', currency: room.currency, maximumFractionDigits: 0 }).format(room.baseRate)}<small> / night</small></span></div>
+        <p>{room.description || 'No description has been added.'}</p>{room.amenities.length > 0 && <p className="room-amenities-list">{room.amenities.join(' · ')}</p>}
+        <div className="room-inventory"><span><strong>{room.available}</strong> available</span><span><strong>{room.occupied}</strong> occupied</span></div>
+        <div className="inventory-track"><i style={{ width: `${room.units ? room.occupied / room.units * 100 : 0}%` }} /></div>
+        <div className="room-foot"><span className="room-note">{room.units} physical {room.units === 1 ? 'room' : 'rooms'} · live inventory</span></div>
+      </div>
+    </article>)}</div> : <div className="page-empty-state"><BedDouble size={25} /><h2>No hotel rooms have been added</h2><p>{canCreate ? 'Create a room category and add the physical room numbers in one step.' : 'The general manager has not added room inventory yet.'}</p>{canCreate && <button className="button button-primary" onClick={() => setFormOpen(true)}><Plus size={15} /> Add the first rooms</button>}</div>}
+    {formOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setFormOpen(false) }}>
+      <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="room-inventory-title">
+        <div className="modal-header"><div><span className="eyebrow">GENERAL MANAGER · ROOM SETUP</span><h2 id="room-inventory-title">Add room inventory</h2><p>Create a category and its physical room numbers atomically.</p></div><button className="icon-button" aria-label="Close dialog" disabled={saving} onClick={() => setFormOpen(false)}><X size={18} /></button></div>
+        <form onSubmit={(event) => void submitRoomType(event)}>
+          <label>Room category<input name="name" maxLength={100} placeholder="e.g. Garden Room" required /></label>
+          <label>Description<textarea name="description" rows={2} maxLength={2000} placeholder="Describe this room category." /></label>
+          <div className="form-two"><label>Maximum guests<input name="maxGuests" type="number" min="1" max="20" defaultValue="2" required /></label><label>Nightly base rate<input name="baseRate" type="number" min="0" step="0.01" required /></label></div>
+          <label>Currency<select name="currency" defaultValue="NGN"><option value="NGN">NGN · Nigerian naira</option><option value="USD">USD · US dollar</option><option value="GBP">GBP · British pound</option><option value="EUR">EUR · Euro</option></select></label>
+          <label>Amenities<input name="amenities" maxLength={500} placeholder="King bed, garden view, Wi-Fi" /></label>
+          <label>Physical room numbers<textarea name="roomNumbers" rows={3} placeholder={'One per line or comma-separated, e.g.\n101, 102, 103'} required /></label>
+          <div className="modal-note"><ShieldCheck size={15} /> The database checks GM privileges, unique room numbers, and saves the category and units in a single transaction.</div>
+          {(formError || error) && <div className="form-error" role="alert">{formError || error}</div>}
+          <div className="modal-actions"><button type="button" className="button button-outline" disabled={saving} onClick={() => setFormOpen(false)}>Cancel</button><button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Saving inventory…' : <><Plus size={15} /> Create rooms</>}</button></div>
+        </form>
+      </section>
+    </div>}
+  </>
 }
 
-const requests = [
-  { initials: 'ZB', guest: 'Zainab Bello', room: 'Terrace 301', request: 'Breakfast for two · 8:00 AM', dept: 'Kitchen', age: '4 min', state: 'New', color: 'green' },
-  { initials: 'AO', guest: 'Amara Okafor', room: 'Suite 204', request: 'Late checkout · 2:00 PM', dept: 'Front desk', age: '8 min', state: 'In progress', color: 'plum' },
-  { initials: 'OJ', guest: 'Oliver James', room: 'Garden 108', request: 'Airport transfer · 6:30 PM', dept: 'Concierge', age: '32 min', state: 'Waiting', color: 'blue' },
-  { initials: 'TC', guest: 'Theodore Clark', room: 'Garden 105', request: 'Extra towels', dept: 'Housekeeping', age: '46 min', state: 'In progress', color: 'amber' },
+function DepartmentsPage({ hotelId, access }: { hotelId: string; access: DepartmentAccess }) {
+  const [departments, setDepartments] = useState<HotelDepartment[]>([])
+  const [sections, setSections] = useState<HotelDepartmentSection[]>([])
+  const [members, setMembers] = useState<ManagedMember[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [editingMember, setEditingMember] = useState<ManagedMember | null>(null)
+  const [selectedDepartment, setSelectedDepartment] = useState('')
+  const [selectedSubsection, setSelectedSubsection] = useState('')
+  const [selectedAccessLevel, setSelectedAccessLevel] = useState<DepartmentAccess['access_level']>('department_staff')
+
+  async function loadDepartments() {
+    if (!supabase) return
+    setLoading(true)
+    setError('')
+    try {
+      const [{ data: departmentRows, error: departmentError }, { data: sectionRows, error: sectionError }] = await Promise.all([
+        supabase.from('hotel_departments').select('code, name, description, sort_order').eq('hotel_id', hotelId).order('sort_order'),
+        supabase.from('hotel_department_sections').select('department_code, code, name').eq('hotel_id', hotelId),
+      ])
+      if (departmentError) throw departmentError
+      if (sectionError) throw sectionError
+      setDepartments(departmentRows ?? [])
+      setSections(sectionRows ?? [])
+      if (access.access_level === 'general_manager') {
+        const { data: memberRows, error: memberError } = await supabase.from('hotel_members')
+          .select('user_id, department, subsection, access_level, permissions')
+          .eq('hotel_id', hotelId)
+          .neq('access_level', 'general_manager')
+        if (memberError) throw memberError
+        const ids = (memberRows ?? []).map((member) => member.user_id)
+        const { data: profiles, error: profileError } = ids.length
+          ? await supabase.from('profiles').select('id, display_name').in('id', ids)
+          : { data: [], error: null }
+        if (profileError) throw profileError
+        const profileNames = new Map((profiles ?? []).map((profile) => [profile.id, profile.display_name]))
+        setMembers((memberRows ?? []).map((member) => ({
+          ...member,
+          display_name: profileNames.get(member.user_id) ?? member.user_id,
+        })))
+      }
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Department information could not be loaded.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { void loadDepartments() }, [hotelId, access.access_level])
+  useEffect(() => {
+    setSelectedDepartment(editingMember?.department ?? departments[0]?.code ?? '')
+    setSelectedSubsection(editingMember?.subsection ?? '')
+    setSelectedAccessLevel(editingMember?.access_level ?? 'department_staff')
+  }, [editingMember, departments])
+
+  async function saveMembership(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || access.access_level !== 'general_manager') return
+    const formData = new FormData(event.currentTarget)
+    const userId = String(formData.get('userId') ?? '').trim()
+    const department = String(formData.get('department') ?? '')
+    const accessLevel = String(formData.get('accessLevel')) as DepartmentAccess['access_level']
+    const subsection = accessLevel === 'department_manager' ? null : String(formData.get('subsection') ?? '')
+    const permissions = String(formData.get('permissions') ?? '').split(/[\n,]+/).map((permission) => permission.trim()).filter(Boolean)
+    const legacyRoles: Record<string, string> = {
+      guest_services: 'front_desk',
+      housekeeping: 'housekeeping',
+      event_planning: 'supervisor',
+      sales_marketing: 'supervisor',
+      food_preparation: 'kitchen',
+      food_beverage: 'bar',
+      purchasing: 'supervisor',
+      accounts: 'finance',
+      security: 'supervisor',
+      information_technology: 'supervisor',
+      maintenance: 'maintenance',
+      human_resources: 'hr',
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+      setError('Enter the existing staff account UUID from the trusted identity directory.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    try {
+      if (editingMember) {
+        const { error: updateError } = await supabase.from('hotel_members').update({
+          role: legacyRoles[department],
+          department,
+          subsection,
+          access_level: accessLevel,
+          permissions,
+        }).eq('hotel_id', hotelId).eq('user_id', userId)
+        if (updateError) throw updateError
+      } else {
+        const { error: insertError } = await supabase.from('hotel_members').insert({
+          hotel_id: hotelId,
+          user_id: userId,
+          role: legacyRoles[department],
+          department,
+          subsection,
+          access_level: accessLevel,
+          permissions,
+        })
+        if (insertError) throw insertError
+      }
+      setSuccess(editingMember ? 'Department access updated.' : 'Staff member added to the hotel department.')
+      setEditingMember(null)
+      await loadDepartments()
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Department access could not be saved.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const currentDepartment = departments.find((department) => department.code === access.department)
+
+  return <>
+    <PageHeading eyebrow="THE PEOPLE WHO MAKE THE PLACE" title="Hotel departments" description="A clear department structure, with access limited to each team’s responsibilities and the general manager’s hotel-wide authority." />
+    <div className="department-access-banner"><Building2 size={18} /><div><strong>{access.access_level === 'general_manager' ? 'General Manager · Hotel-wide access' : `${currentDepartment?.name ?? 'Department'} · ${access.access_level.replaceAll('_', ' ')}`}</strong><span>{access.access_level === 'general_manager' ? 'You can manage all hotel departments and their access.' : `Your account is scoped to ${currentDepartment?.name ?? 'your assigned department'}${access.subsection ? ` · ${sections.find((section) => section.code === access.subsection)?.name ?? access.subsection.replaceAll('_', ' ')}` : ''}.`}</span></div><ShieldCheck size={18} /></div>
+    {loading && <div className="page-empty-state" role="status"><p>Loading hotel department structure…</p></div>}
+    {error && <div className="inline-error" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss error"><X size={14} /></button></div>}
+    {success && <div className="department-success" role="status"><Check size={15} />{success}</div>}
+    {!loading && departments.length === 0 && <div className="page-empty-state"><Building2 size={25} /><h2>Department structure is unavailable</h2><p>Apply the hotel departments migration to provision this hotel's department and subsection catalog.</p><button className="button button-outline" onClick={() => void loadDepartments()}>Reload departments</button></div>}
+    {!loading && departments.length > 0 && <div className="department-grid">{departments.map((department) => {
+      const departmentSections = sections.filter((section) => section.department_code === department.code)
+      const assigned = access.access_level === 'general_manager' || (access.department === department.code)
+      return <article className={`department-card ${assigned ? 'department-card-active' : ''}`} key={department.code}>
+        <div className="department-card-head"><span className="department-order">{String(department.sort_order).padStart(2, '0')}</span><h2>{department.name}</h2>{assigned && <span className="department-you-label">YOUR ACCESS</span>}</div>
+        <p>{department.description}</p>
+        <div className="department-sections"><span>SUBSECTIONS</span><div>{departmentSections.map((section) => <i key={section.code}>{section.name}</i>)}</div></div>
+      </article>
+    })}</div>}
+    {access.access_level === 'general_manager' && <section className="panel department-admin-panel">
+      <div className="section-title-row"><div><h2>Department access</h2><p>Assign existing staff accounts to a department and grant only the required permissions.</p></div><span className="soft-count">{members.length} team members</span></div>
+      <form className="department-access-form" key={editingMember?.user_id ?? 'new-member'} onSubmit={(event) => void saveMembership(event)}>
+        <label>Staff account UUID<input name="userId" defaultValue={editingMember?.user_id ?? ''} readOnly={Boolean(editingMember)} placeholder="Paste an existing profile UUID" required /></label>
+        <label>Department<select name="department" value={selectedDepartment} onChange={(event) => { setSelectedDepartment(event.target.value); setSelectedSubsection('') }} required>{departments.map((department) => <option value={department.code} key={department.code}>{department.name}</option>)}</select></label>
+        <label>Access level<select name="accessLevel" value={selectedAccessLevel} onChange={(event) => setSelectedAccessLevel(event.target.value as DepartmentAccess['access_level'])}><option value="department_manager">Department manager</option><option value="subsection_manager">Subsection manager</option><option value="department_staff">Department staff</option></select></label>
+        <label>Department subsection<select name="subsection" value={selectedAccessLevel === 'department_manager' ? '' : selectedSubsection} onChange={(event) => setSelectedSubsection(event.target.value)} required={selectedAccessLevel !== 'department_manager'} disabled={selectedAccessLevel === 'department_manager'}><option value="">Select a subsection</option>{sections.filter((section) => section.department_code === selectedDepartment).map((section) => <option value={section.code} key={section.code}>{section.name}</option>)}</select></label>
+        <label className="department-permissions-field">Additional permissions<textarea name="permissions" rows={2} defaultValue={editingMember?.permissions.join('\n') ?? ''} placeholder={'One permission per line, e.g.\nrequests.view'} /></label>
+        <div className="field-note department-permissions-note">Department managers receive access to their department. Subsection staff can only use the permission codes explicitly granted here. General manager access must be provisioned through a trusted administrator.</div>
+        <div className="department-form-actions">{editingMember && <button type="button" className="button button-outline" onClick={() => setEditingMember(null)}>Cancel edit</button>}<button type="submit" className="button button-primary" disabled={saving || !departments.length}>{saving ? 'Saving access…' : editingMember ? 'Update department access' : 'Assign staff account'} <ArrowRight size={14} /></button></div>
+      </form>
+      <div className="department-member-list">{members.map((member) => <button type="button" className="department-member-row" key={member.user_id} onClick={() => setEditingMember(member)}><span className="department-member-avatar">{member.display_name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')}</span><span><strong>{member.display_name}</strong><small>{departments.find((department) => department.code === member.department)?.name ?? member.department} · {member.access_level.replaceAll('_', ' ')}</small></span><ArrowRight size={15} /></button>)}</div>
+    </section>}
+  </>
+}
+
+const previewServiceRequests: HotelServiceRequest[] = [
+  { id: 'preview-1', title: 'Breakfast for two · 8:00 AM', details: 'Room service request · sample data', status: 'new', department: 'food_preparation', createdAt: new Date().toISOString() },
+  { id: 'preview-2', title: 'Late checkout · 2:00 PM', details: 'Guest relations request · sample data', status: 'in_progress', department: 'guest_services', createdAt: new Date().toISOString() },
+  { id: 'preview-3', title: 'Airport transfer · 6:30 PM', details: 'Arrival assistance · sample data', status: 'accepted', department: 'guest_services', createdAt: new Date().toISOString() },
+  { id: 'preview-4', title: 'Extra towels', details: 'Room attendant request · sample data', status: 'in_progress', department: 'housekeeping', createdAt: new Date().toISOString() },
 ]
 
-function GuestExperiencePage() {
-  return <><PageHeading eyebrow="A STAY THAT FEELS THOUGHTFUL" title="Guest experience" description="Every request is a chance to make someone feel looked after." action={<button className="button button-outline" onClick={() => requestAction('Department settings', 'Department routing and service hours are not configured in this preview.', 'Set up department assignments and service policies before accepting live guest requests.') }><Settings2 size={15} /> Department settings</button>} /><div className="metrics-grid compact-metrics"><MetricCard title="Open requests" value="4" change="2 urgent" icon={<MessageCircle size={17} />} detail="across 3 departments" /><MetricCard title="Avg. response" value="6 min" change="−2 min" icon={<Sparkles size={17} />} detail="this week" /><MetricCard title="Guest satisfaction" value="98%" change="+3%" icon={<Check size={17} />} detail="service requests" /></div><div className="section-title-row"><div><h2>Today’s service requests</h2><p>Requests are only available during an active, checked-in stay.</p></div><span className="soft-count">4 active</span></div><div className="request-list">{requests.map((request) => <article className="request-card" key={request.guest}><span className={`guest-avatar avatar-${request.color}`}>{request.initials}</span><div className="request-main"><div className="request-title"><strong>{request.request}</strong><span className={`request-state ${request.state === 'New' ? 'request-new' : ''}`}>{request.state}</span></div><div className="request-meta">{request.guest}<span>·</span>{request.room}<span>·</span>{request.dept}</div></div><span className="request-age">{request.age} ago</span><button className="button button-outline request-action" onClick={() => requestAction('Preview request action', 'The listed guest requests are illustrative sample data. This action cannot accept or complete a real guest request.', 'Connect request updates to the hotel database before handling live guest services.')}>{request.state === 'New' ? 'Accept request' : 'Mark complete'} <ArrowRight size={14} /></button></article>)}</div><div className="access-note"><ShieldCheck size={17} /><p><strong>Stay access expires automatically.</strong> Guest service access is restricted to their reservation and ends when checkout is complete.</p></div></>
+const departmentLabels: Record<string, string> = {
+  housekeeping: 'Housekeeping',
+  guest_services: 'Guest Services',
+  event_planning: 'Event Planning',
+  sales_marketing: 'Sales & Marketing',
+  food_preparation: 'Food Preparation',
+  food_beverage: 'Food & Beverage Services',
+  purchasing: 'Purchasing',
+  accounts: 'Accounts',
+  security: 'Security',
+  information_technology: 'Information Technology',
+  maintenance: 'Maintenance',
+  human_resources: 'Human Resource',
+}
+
+function GuestExperiencePage({ requests, canManage, onUpdate }: {
+  requests?: HotelServiceRequest[]
+  canManage: boolean
+  onUpdate: (id: string, status: HotelServiceRequest['status']) => Promise<void>
+}) {
+  const [updatingId, setUpdatingId] = useState('')
+  const [updateError, setUpdateError] = useState('')
+  const liveMode = Boolean(requests)
+  const requestRows = requests ?? previewServiceRequests
+  const openCount = requestRows.filter((request) => ['new', 'accepted', 'in_progress'].includes(request.status)).length
+
+  async function updateRequest(request: HotelServiceRequest) {
+    if (!liveMode || !canManage) return
+    setUpdatingId(request.id)
+    setUpdateError('')
+    try {
+      await onUpdate(request.id, request.status === 'new' ? 'accepted' : 'completed')
+    } catch (error) {
+      setUpdateError(error instanceof Error ? error.message : 'The service request could not be updated.')
+    } finally {
+      setUpdatingId('')
+    }
+  }
+
+  return <>
+    <PageHeading eyebrow="A STAY THAT FEELS THOUGHTFUL" title="Guest experience" description="Respond to requests routed to your department. The database limits each team to its assigned department." />
+    {!liveMode && <div className="demo-banner"><ShieldCheck size={15} /><span>Preview requests</span><span className="banner-divider">·</span><span>Sample requests only; connect the hotel database before handling guest requests.</span></div>}
+    <div className="metrics-grid compact-metrics"><MetricCard title="Open requests" value={String(openCount)} change={liveMode ? 'Live department queue' : 'Illustrative data'} icon={<MessageCircle size={17} />} detail="awaiting completion" /><MetricCard title="New requests" value={String(requestRows.filter((request) => request.status === 'new').length)} change="Needs first response" icon={<Sparkles size={17} />} detail="in your permitted queue" /><MetricCard title="Completed" value={String(requestRows.filter((request) => request.status === 'completed').length)} change="Current view" icon={<Check size={17} />} detail="department request records" /></div>
+    <div className="section-title-row"><div><h2>Department service queue</h2><p>Guest-created requests remain accessible only during their active stay.</p></div><span className="soft-count">{requestRows.length} requests</span></div>
+    {updateError && <div className="inline-error" role="alert">{updateError}</div>}
+    {requestRows.length === 0 ? <div className="empty-state"><MessageCircle size={22} /><strong>No service requests in your department</strong><span>New guest requests routed to your department will appear here.</span></div> : <div className="request-list">{requestRows.map((request) => {
+      const stateLabel = request.status.replaceAll('_', ' ')
+      const initials = (departmentLabels[request.department] ?? request.department).split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')
+      return <article className="request-card" key={request.id}><span className="guest-avatar avatar-green">{initials}</span><div className="request-main"><div className="request-title"><strong>{request.title}</strong><span className={`request-state ${request.status === 'new' ? 'request-new' : ''}`}>{stateLabel}</span></div><div className="request-meta">{request.details || 'No additional guest details'}<span>·</span>{departmentLabels[request.department] ?? request.department}</div></div><span className="request-age">{new Date(request.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>{liveMode && canManage && !['completed', 'cancelled'].includes(request.status) && <button className="button button-outline request-action" onClick={() => void updateRequest(request)} disabled={updatingId === request.id}>{updatingId === request.id ? 'Updating…' : request.status === 'new' ? 'Accept request' : 'Complete request'} <ArrowRight size={14} /></button>}</article>
+    })}</div>}
+    <div className="access-note"><ShieldCheck size={17} /><p><strong>Department-scoped access.</strong> Your team can access requests only for its department. Guest access to stay services expires automatically at checkout.</p></div>
+  </>
 }
 
 const leads = [
@@ -1020,6 +1430,11 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       <section className="booking-search"><form onSubmit={search}><label><span>CHECK IN</span><input type="date" name="arrival" defaultValue={dateInputValue(1)} min={dateInputValue()} aria-label="Check-in date" required /></label><label><span>CHECK OUT</span><input type="date" name="departure" defaultValue={dateInputValue(4)} min={dateInputValue(1)} aria-label="Check-out date" required /></label><label><span>ADULTS</span><select name="adults" defaultValue="2" aria-label="Number of adults">{Array.from({ length: 10 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'adult' : 'adults'}</option>)}</select></label><label><span>CHILDREN</span><select name="children" defaultValue="0" aria-label="Number of children">{Array.from({ length: 6 }, (_, index) => <option value={index} key={index}>{index} {index === 1 ? 'child' : 'children'}</option>)}</select></label><label><span>ROOMS</span><select name="rooms" defaultValue="1" aria-label="Number of rooms">{Array.from({ length: 5 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'room' : 'rooms'}</option>)}</select></label><button className="button button-primary" type="submit" disabled={searching}>{searching ? 'Checking…' : <>Check availability <ArrowRight size={16} /></>}</button></form></section>
       <section className="home-welcome" id="home-welcome"><div className="home-welcome-visual"><div className="home-welcome-photo" role="img" aria-label="A softly lit, thoughtfully prepared hotel room" /><div className="home-welcome-note"><Sparkles size={16} /><span>MADE FOR THE MOMENTS IN BETWEEN</span></div></div><div className="home-welcome-copy"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><h2>Good hospitality<br />is a <em>feeling.</em></h2><p>It is the welcome that makes a long journey feel shorter. The quiet confidence that everything has been thought of. And the sense that, for a little while, you belong exactly where you are.</p><p>At The Velvet House, every detail is an invitation to slow down and settle in.</p><span className="signature">Welcome to The Velvet House</span><div>{routeLink('/experience', <>Discover our story <ArrowRight size={15} /></>, 'home-text-link')}</div></div></section>
       <section className="home-values" aria-label="The Velvet House experience"><div><BedDouble size={22} /><span><strong>Thoughtful rooms</strong><small>Considered spaces to settle in</small></span></div><div><Sparkles size={22} /><span><strong>Personal touches</strong><small>Warm, attentive hospitality</small></span></div><div><ShieldCheck size={22} /><span><strong>Guest-first service</strong><small>Support throughout your stay</small></span></div></section>
+      <section className="home-facilities"><div className="home-facilities-heading"><span className="public-eyebrow"><i /> THE HOUSE, THOUGHTFULLY CONSIDERED</span><h2>Everything in its<br /><em>own good time.</em></h2><p>A place to rest, gather, and reconnect with the things that make a stay feel like yours.</p></div><div className="home-facilities-grid">
+        <article className="home-facility-card"><div className="home-facility-image home-facility-dining" role="img" aria-label="An intimate hotel dining space" /><div className="home-facility-copy"><span>AT THE TABLE</span><h3>Restaurant & bar</h3><p>Good food, thoughtful drinks, and time to enjoy both. Ask the hotel to confirm current menus and hours.</p>{routeLink('/restaurant', <>Discover dining <ArrowRight size={14} /></>, 'home-text-link')}</div></article>
+        <article className="home-facility-card home-facility-featured"><div className="home-facility-image home-facility-wellness" role="img" aria-label="A calm and restorative wellness space" /><div className="home-facility-copy"><span>SPACE TO RESET</span><h3>Spa & wellness</h3><p>Make room for stillness, with wellness offerings and appointments confirmed directly by the hotel.</p>{routeLink('/spa', <>Explore spa & wellness <ArrowRight size={14} /></>, 'home-text-link')}</div></article>
+        <article className="home-facility-card"><div className="home-facility-image home-facility-stay" role="img" aria-label="Quiet details of a prepared guest room" /><div className="home-facility-copy"><span>THE LITTLE DETAILS</span><h3>Services for your stay</h3><p>From a considered welcome to in-stay support, find the right way to reach our team.</p>{routeLink('/services', <>Explore services <ArrowRight size={14} /></>, 'home-text-link')}</div></article>
+      </div><div className="home-facilities-foot">{routeLink('/facilities', <>View hotel facilities <ArrowRight size={15} /></>, 'public-action-button')}<span>Availability and service hours are confirmed by the hotel.</span></div></section>
       <section className="home-rooms"><div className="home-section-heading"><div><span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span><h2>A place to feel<br /><em>like yourself.</em></h2></div><div><p>Each room has its own rhythm. Find the space that feels right for your stay.</p>{routeLink('/rooms', <>View all rooms <ArrowRight size={15} /></>, 'home-text-link')}</div></div><div className="home-room-grid">{rooms.map((room) => <article className="home-room-card" key={room.slug}><a className={`home-room-photo ${room.image}`} href={`/rooms/${room.slug}`} onClick={handleRouteLink} aria-label={`Discover ${room.name}`} /><div className="home-room-copy"><div><span>{room.detail.split(' · ').slice(1).join(' · ')}</span><strong>{room.price}</strong></div><h3>{routeLink(`/rooms/${room.slug}`, room.name)}</h3><p>{room.description}</p>{routeLink(`/rooms/${room.slug}`, <>Discover this room <ArrowRight size={14} /></>, 'home-text-link')}</div></article>)}</div></section>
       <section className="home-experience"><div className="home-experience-image" role="img" aria-label="A calm and welcoming hotel interior" /><div className="home-experience-copy"><span className="public-eyebrow"><i /> THE VELVET HOUSE EXPERIENCE</span><h2>Stay present.<br /><em>Feel at home.</em></h2><p>From the first welcome to the last slow morning, discover a more considered way to stay in Lagos.</p>{routeLink('/experience', <>Explore the experience <ArrowRight size={15} /></>, 'public-book-link')}</div></section>
       <section className="public-quote"><span className="quote-mark">“</span><blockquote>A little more room to breathe, and a lot more thought in every detail.</blockquote><span>THE VELVET HOUSE · LAGOS, NIGERIA</span></section>

@@ -18,9 +18,9 @@ The visual system pairs forest green, warm ivory, and muted brass with restraine
 
 ## Product surfaces
 
-- **Hotel website:** separate home, about, rooms, restaurant, spa, gallery, guest stories, journal, location, booking, and contact pages with responsive navigation.
-- **Operations workspace:** overview, reservations, rooms and rates, guest experience, CRM, people and HR, finance, channels, reports, and settings.
-- **Supabase foundation:** authentication, hotel membership and roles, reservation data, audit events, hotel-scoped row-level security, room/date overlap prevention, and private/public storage buckets.
+- **Hotel website:** a cinematic, editorial homepage with direct booking search, distinct room, restaurant, spa & wellness, hotel services, facilities, careers, FAQs, and guest information pages.
+- **Operations workspace:** department directory, department-scoped service queue, general-manager room inventory entry, reservations, CRM, HR, accounts, channels, reports, and settings.
+- **Supabase foundation:** hotel-scoped roles and permissions, the full 12-department/subsection catalog, GM-only room inventory creation, reservation data, audit events, room/date overlap prevention, and private/public storage buckets.
 - **Live reservation workflow:** when Supabase is configured and the signed-in user belongs to a hotel, reservation records load from that hotel and front-desk reservations are written to the database.
 
 See [the product blueprint](docs/PRODUCT_BLUEPRINT.md) for the product principles, feature map, integration boundaries, and delivery plan.
@@ -47,10 +47,20 @@ The app opens on the **public hotel website**. Use **Hotel team** to open the pr
 1. Create a Supabase project.
 2. Copy `.env.example` to `.env.local`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the browser, and set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `PUBLIC_HOTEL_ID` for the API. The service-role key is backend-only: never use a `VITE_*` prefix or expose it to browser code.
 3. Apply all migrations in `supabase/migrations/` using the Supabase CLI (`supabase db push`) or run them in filename order in the SQL Editor.
-4. Create an owner account, then provision the hotel's `hotels` record and initial `hotel_members` owner membership through a trusted administrator/SQL Editor workflow. The application intentionally does not allow users to grant themselves hotel roles.
-5. Start the app again. Use **Hotel team** to sign in; staff accounts need an active hotel membership provisioned by an owner. Guests use **My stay** to sign in or create an account and must verify their email. Reservations store the guest email, and a secure database function links unclaimed bookings to the matching authenticated guest after verification. Create room types and rooms through the database/admin provisioning workflow; the front-desk reservation form will use rooms in the signed-in user's hotel.
+4. Provision the hotel and initial staff membership through a trusted administrator workflow. Apply the 202612140001 migration before granting operational access. To designate the hotel's single general manager, update one existing membership as a trusted database administrator:
 
-The migrations create the core hotel, inventory, reservation, guest request, CRM, HR, finance, channel, audit, and public hotel enquiry structures. They also install RLS policies and the booking overlap constraint. Review and test the migrations against a non-production project before any production rollout.
+   ```sql
+   update public.hotel_members
+   set access_level = 'general_manager', department = null, subsection = null, permissions = '{}'
+   where hotel_id = '<hotel-uuid>' and user_id = '<general-manager-user-uuid>';
+   ```
+
+   General-manager assignment is deliberately blocked to browser-authenticated clients. The migration automatically seeds all 12 hotel departments and their subsections. Department managers have access only within their assigned department; subsection staff require explicit permission codes. The GM can assign existing authenticated profiles from the Departments workspace.
+5. Start the app again. Use **Hotel team** to sign in; staff accounts require an active membership and department assignment. Only the GM can add room categories and physical room numbers, saved atomically by a database RPC; assigned housekeeping and maintenance staff can update only permitted room statuses. Guests use **My stay** to sign in or create an account and must verify their email. Reservations store the guest email, and a secure database function links unclaimed bookings to the matching authenticated guest after verification.
+
+The migrations create the core hotel, inventory, reservation, guest request, CRM, HR, finance, channel, audit, public hotel enquiry, and 12-department structures. The latest migration replaces broad legacy manager policies with department-scoped row-level security, protects the GM designation, restricts room category/room creation to the GM, and installs an atomic room inventory RPC. Review and test the migrations against a non-production project before any production rollout.
+
+Permission codes for subsection staff are stored on their membership and should be granted sparingly by the GM. Current module gates include `overview.view`, `reservations.view`, `reservations.manage`, `rooms.view`, `rooms.status.update`, `requests.view`, `requests.manage`, `leads.view`, `leads.manage`, `campaigns.manage`, `hr.records.view`, `hr.records.manage`, `accounts.transactions.view`, `accounts.transactions.manage`, `channels.view`, `channels.manage`, and `reports.hotel.view`. Department managers receive all access within their own department; no department manager receives GM or cross-department privileges.
 
 ## Public website API
 
@@ -67,7 +77,7 @@ Enquiry submission requires the third migration, a published hotel matching `PUB
 
 ## Current implementation boundary
 
-This is an actively developed foundation, not a claim that every hotel workflow or third-party integration is production-ready. **The public hotel website is the default entry point. Staff and guest account routes require Supabase authentication; staff also require an active hotel membership. Guest reservation listing and active-stay guest service request listing/creation are wired to Supabase, and verified guest accounts can securely claim matching unlinked reservations by email.** Other workspace charts and operational modules use clearly disclosed preview data. Public availability checks use live room inventory only when configured; public submissions are booking enquiries for staff review and do not create or confirm reservations.
+This is an actively developed foundation, not a claim that every hotel workflow or third-party integration is production-ready. **The public hotel website is the default entry point. Staff and guest account routes require Supabase authentication; staff also require an active, department-scoped hotel membership.** The department catalog and access controls are database-backed, GM room category/physical room creation is atomic and enforced by RLS plus a checked RPC, and service requests are read and updated through department-scoped policies. Guest reservation listing and active-stay guest request listing/creation are also wired to Supabase. Other operational charts and modules use clearly disclosed preview data. Public availability checks use live room inventory only when configured; public submissions are booking enquiries for staff review and do not create or confirm reservations.
 
 Airbnb and OTA synchronization, payment processing, outbound messaging, payroll, hotel-staff request queue actions, reporting aggregates, and the full CRUD workflows for HR, CRM, housekeeping, room/rate management, and finance require additional implementation and any relevant provider access. Do not enter real guest, employee, or financial information into preview mode.
 

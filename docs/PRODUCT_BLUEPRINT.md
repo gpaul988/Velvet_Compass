@@ -40,15 +40,17 @@ The brand should feel quietly confident rather than flashy: modern and future-fa
 
 ## Roles and security model
 
-The initial database roles are `owner`, `manager`, `supervisor`, `front_desk`, `housekeeping`, `kitchen`, `bar`, `maintenance`, `hr`, `finance`, and `guest`. Memberships are scoped to a hotel. A user's successful authentication does not by itself grant access to any hotel's records.
+The operational model uses one trusted `general_manager` per hotel, plus `department_manager`, `subsection_manager`, and `department_staff` access levels on hotel memberships. The migration seeds these 12 departments and their subsections: Housekeeping, Guest Services, Event Planning, Sales & Marketing, Food Preparation, Food & Beverage Services, Purchasing, Accounts, Security, Information Technology, Maintenance, and Human Resources. Memberships are scoped to a hotel and assigned to a department; subsection staff require explicit permission codes. Authentication by itself does not grant access to hotel records.
 
-Guest service policies require a matching authenticated guest, a checked-in reservation, and the hotel's local checkout deadline. The room/date exclusion constraint prevents overlapping pending, confirmed, or checked-in reservations for the same room. Staff actions must be authorized on the server/database; interface hiding is never an access-control boundary.
+The GM has hotel-wide access and is the only role that can create room categories, create physical room inventory, or assign/change/remove department memberships. GM designation is reserved for a trusted administrator and is not available through client-facing membership workflows. Department managers can manage their own department only; subsection staff can perform only explicitly granted actions within their assigned subsection. Housekeeping and maintenance staff may update permitted room statuses without changing room identity or category. Staff queue visibility and updates are limited to the assigned department.
+
+Guest service policies require a matching authenticated guest, a checked-in reservation, and the hotel's local checkout deadline. The room/date exclusion constraint prevents overlapping pending, confirmed, or checked-in reservations for the same room. Staff actions must be authorized in database policies/functions; interface hiding is never an access-control boundary.
 
 Private employment documents and finance records must remain unavailable to guests and ordinary staff. Contact records and campaign delivery must honor consent and unsubscribe state. Payment status must reflect a verified provider response, not an optimistic UI state.
 
 ## Data foundation
 
-The initial migration includes profiles, hotels, team membership, room types, rooms, amenities, rates, reservations, additional guests, reservation messages, service requests and conversations, housekeeping tasks, guest notifications, CRM leads/activities/campaigns, staff records/shifts/documents/training/performance/time off, financial transactions, channel connection metadata, and audit events.
+The migrations include profiles, hotels, team membership, the department/subsection catalog, room types, rooms, amenities, rates, reservations, additional guests, reservation messages, service requests and conversations, housekeeping tasks, guest notifications, CRM leads/activities/campaigns, staff records/shifts/documents/training/performance/time off, financial transactions, channel connection metadata, and audit events. Room category and physical-room creation is performed together by the GM-only `create_hotel_room_inventory` RPC, so partial inventory creation is prevented.
 
 Provider secrets must never be stored in public tables or exposed to the client. Keep credentials in server-side secret storage. Public room media and private HR documents use separate storage buckets and access rules. Audit events intentionally avoid copying sensitive row contents.
 
