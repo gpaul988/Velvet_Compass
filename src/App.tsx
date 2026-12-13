@@ -26,10 +26,7 @@ type RoomOption = { id: string; label: string; baseRate: number }
 type ActionRequest = { title: string; detail: string; nextStep: string }
 type PublicRoom = { id?: string; slug: string; name: string; detail: string; price: string; image: string; description: string; features: string[]; maxGuests: number; baseRate: number }
 const roomServiceEnquiryMessages: Record<string, string> = {
-  'room-breakfast': 'I would like to ask about breakfast options, service times, and pricing during my stay.',
-  'room-housekeeping': 'I would like to ask about housekeeping arrangements and service times during my stay.',
-  'room-requests': 'I would like to ask what in-room requests or additional comforts may be available for my stay.',
-  'room-assistance': 'I would like to ask about room safety features and guest assistance during my stay.',
+  'room-services': 'I would like to enquire about additional room services and current availability and pricing.',
 }
 type PublicAvailability = { mode: 'live' | 'preview' | 'offline'; liveAvailability: boolean; rooms: { slug: string; availableRooms: number; available: boolean }[] }
 type DepartmentAccess = { access_level: 'general_manager' | 'managing_director' | 'department_manager' | 'subsection_manager' | 'department_staff'; department: string | null; subsection: string | null; permissions: string[] }
@@ -2140,7 +2137,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     try {
       const savedTheme = window.localStorage.getItem('velvet-compass-theme')
       if (savedTheme === 'day' || savedTheme === 'night') return savedTheme
-      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day'
+      return 'day'
     } catch {
       return 'day'
     }
@@ -2427,10 +2424,12 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const roomCount = String(Number.isInteger(requestedRooms) && requestedRooms >= 1 && requestedRooms <= 5 ? requestedRooms : 1)
   const partySummary = `${adultCount} ${Number(adultCount) === 1 ? 'adult' : 'adults'}, ${childCount} ${Number(childCount) === 1 ? 'child' : 'children'} · ${roomCount} ${Number(roomCount) === 1 ? 'room' : 'rooms'}`
   const roomSlug = pathname.startsWith('/rooms/') ? pathname.slice('/rooms/'.length) : ''
-  const selectedRoom = rooms.find((room) => room.slug === roomSlug)
-  const displayedRooms = availability?.mode === 'live' && availability.liveAvailability
-    ? rooms.filter((room) => availability.rooms.some((result) => result.slug === room.slug && result.available))
-    : rooms
+  const isRoomPreview = roomDataMode !== 'live' || rooms.length === 0
+  const roomCatalog = isRoomPreview ? previewPublicRooms : rooms
+  const selectedRoom = roomCatalog.find((room) => room.slug === roomSlug)
+  const displayedRooms = !isRoomPreview && availability?.mode === 'live' && availability.liveAvailability
+    ? roomCatalog.filter((room) => availability.rooms.some((result) => result.slug === room.slug && result.available))
+    : roomCatalog
 
   return <div className="public-site" data-theme={theme}>
     <div className="hotel-utility-bar"><span>{hotelProfile.name.toUpperCase()} <i /> {hotelProfile.city.toUpperCase()}, {hotelProfile.country.toUpperCase()}</span><span>A quieter kind of luxury <i /> Thoughtful stays, beautifully run</span>{siteContentUnavailable && <span className="hotel-api-warning">Hotel profile unavailable · preview details shown</span>}</div>
@@ -2450,52 +2449,74 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       <section className="public-quote"><span className="quote-mark">“</span><blockquote>A little more room to breathe, and a lot more thought in every detail.</blockquote><span>THE VELVET HOUSE · LAGOS, NIGERIA</span></section>
     </>}
     {pathname === '/rooms' && <main className="public-page rooms-page">
-      <section className={`rooms-masthead ${rooms[0]?.image ?? 'public-room-one'}`}>
+      <section className="rooms-masthead">
         <div className="rooms-masthead-shade" />
         <div className="rooms-masthead-copy">
-          <span className="rooms-masthead-kicker"><i /> THE VELVET HOUSE · LAGOS</span>
-          <h1>Rooms & <em>suites.</em></h1>
-          <p>Find a considered space to slow down, settle in, and make the stay your own.</p>
-          <a className="rooms-masthead-link" href="#room-collection">Explore the collection <ChevronDown size={16} /></a>
+          <span className="rooms-masthead-kicker">THE VELVET HOUSE · LAGOS</span>
+          <h1>Rooms & Suites</h1>
         </div>
-        <span className="rooms-masthead-index">ROOMS & SUITES <i /> THE VELVET HOUSE</span>
       </section>
       <div className="rooms-page-content" id="room-collection">
-        <div className="rooms-introduction">
-          <div><span className="public-eyebrow"><i /> THE VELVET HOUSE COLLECTION</span><h2>Find your <em>space.</em></h2></div>
-          <p>Explore our rooms and suites, each with its own character and thoughtful details for a more considered stay.</p>
-        </div>
-        {roomDataMode !== 'live' && <div className="rooms-data-note"><ShieldCheck size={16} /><span>{roomDataMode === 'offline' ? 'Room details and rates are preview content because the hotel API is offline.' : 'Room details and rates are preview content until live hotel inventory is connected.'}</span></div>}
-        {availability && <div className="availability-note"><Check size={16} /> {availability.mode === 'live' ? `Live inventory checked for ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}.` : `Search dates: ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}. Live availability is not connected.`}</div>}
-        {roomDataMode === 'live' && rooms.length === 0
-          ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms are published yet</h2><p>The hotel has not published any room types for this website.</p>{routeLink('/contact', 'Contact the hotel', 'public-book-link')}</div>
-          : availability?.mode === 'live' && availability.liveAvailability && displayedRooms.length === 0
+        {isRoomPreview && <div className="rooms-data-note"><ShieldCheck size={16} /><span>{roomDataMode === 'live' ? 'No live room types are published yet. These sample rooms demonstrate the page layout only; names, features, rates, and availability are not confirmed or bookable.' : roomDataMode === 'offline' ? 'Room details and rates are preview content because the hotel API is offline.' : 'Room details and rates are preview content until live hotel inventory is connected.'}</span></div>}
+        {!isRoomPreview && availability && <div className="availability-note"><Check size={16} /> {availability.mode === 'live' ? `Live inventory checked for ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}.` : `Search dates: ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}. Live availability is not connected.`}</div>}
+        {!isRoomPreview && availability?.mode === 'live' && availability.liveAvailability && displayedRooms.length === 0
             ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms available for those dates</h2><p>Try different dates or contact the hotel team for assistance.</p>{routeLink('/booking', 'Choose different dates', 'public-book-link')}</div>
-            : <div className="public-room-grid">{displayedRooms.map((room, index) => {
-              const roomArea = room.detail.match(/\b\d+(?:\.\d+)?\s*m²\b/i)?.[0]
+            : <div className="public-room-grid">{displayedRooms.map((room) => {
+              const roomFeatures = room.features.slice(0, 4)
               return <article className="public-room-card" key={room.slug}>
               <div className={`public-room-image ${room.image}`} role="group" aria-label={`${room.name} at The Velvet House`}>
-                <span className="room-image-index">{String(index + 1).padStart(2, '0')} <i /> THE VELVET HOUSE</span>
-                {routeLink(`/booking?room=${room.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, <>Enquire <ArrowRight size={14} /></>, 'room-image-book')}
+                {isRoomPreview
+                  ? routeLink('/contact?topic=room-services', <>Enquire <ArrowRight size={14} /></>, 'room-image-book')
+                  : routeLink(`/booking?room=${room.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, <>Book <ArrowRight size={14} /></>, 'room-image-book')}
               </div>
               <div className="public-room-text">
-                <div className="room-card-heading"><span className="room-card-category">ROOM COLLECTION · {String(index + 1).padStart(2, '0')}</span><h2>{routeLink(`/rooms/${room.slug}`, room.name)}</h2></div>
-                <p>{room.description}</p>
-                <div className="room-card-meta"><span><Users size={14} /> Up to {room.maxGuests} guests</span>{roomArea && <span>{roomArea}</span>}</div>
-                <ul className="room-card-features" aria-label={`${room.name} features`}>{room.features.filter((feature) => !/^up to \d+ guests?$/i.test(feature)).slice(0, 3).map((feature) => <li key={feature}><Check size={12} />{feature}</li>)}</ul>
-                <div className="room-card-footer"><strong>{room.price}</strong><div>{routeLink(`/rooms/${room.slug}`, <>Details <ArrowRight size={14} /></>, 'room-card-link')}{routeLink(`/booking?room=${room.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, 'Book', 'room-card-book')}</div></div>
+                <span className="room-card-price">{room.price}</span>
+                <h2>{routeLink(`/rooms/${room.slug}`, room.name)}</h2>
+                <div className="room-card-rule" />
+                <div className="room-card-bottom">
+                  <ul className="room-card-features" aria-label={`${room.name} features`}>{roomFeatures.map((feature) => {
+                    const FeatureIcon = /guest/i.test(feature) ? Users : /bed/i.test(feature) ? BedDouble : /\bm²\b/i.test(feature) ? House : /view|terrace|garden/i.test(feature) ? MapPin : Check
+                    return <li key={feature} title={feature} aria-label={feature}><FeatureIcon size={16} /></li>
+                  })}</ul>
+                  {routeLink(`/rooms/${room.slug}`, <>Details <ArrowRight size={14} /></>, 'room-card-link')}
+                </div>
               </div>
             </article>
             })}</div>}
-        <section className="rooms-service-section" aria-labelledby="rooms-service-heading">
-          <div className="rooms-service-heading"><span className="public-eyebrow"><i /> HERE TO HELP YOU PLAN</span><h2 id="rooms-service-heading">The details of your <em>stay.</em></h2><p>Ask us about the practical details before you arrive. Our team can confirm what is available and any applicable rates.</p></div>
-          <div className="rooms-service-grid">
-            {[{ icon: <CalendarDays size={19} />, title: 'Breakfast', text: 'Ask about current breakfast options, service times, and pricing.', topic: 'room-breakfast' }, { icon: <Sparkles size={19} />, title: 'Housekeeping', text: 'Confirm housekeeping arrangements and service times for your stay.', topic: 'room-housekeeping' }, { icon: <Headphones size={19} />, title: 'In-room requests', text: 'Let us know what would make your room more comfortable; the hotel will confirm availability.', topic: 'room-requests' }, { icon: <ShieldCheck size={19} />, title: 'Guest assistance', text: 'Contact the team with questions about room safety and support during your visit.', topic: 'room-assistance' }].map((item) => <article className="rooms-service-card" key={item.topic}>
-              <span className="rooms-service-icon">{item.icon}</span><h3>{item.title}</h3><p>{item.text}</p>{routeLink(`/contact?topic=${item.topic}`, <>Ask the hotel <ArrowRight size={14} /></>, 'rooms-service-link')}
-            </article>)}
+        <section className="rooms-extra-services" aria-labelledby="rooms-extra-heading">
+          <div className="rooms-extra-intro">
+            <span className="rooms-extra-eyebrow">THOUGHTFUL EXTRAS</span>
+            <h2 id="rooms-extra-heading">Extra <em>services.</em></h2>
+            <p>Make your stay your own with a few considered extras. Ask our team about current options, availability, and pricing.</p>
+            {routeLink('/contact?topic=room-services', <>Enquire about services <ArrowRight size={15} /></>, 'rooms-extra-link')}
+          </div>
+          <div className="rooms-extra-cards">
+            <article className="rooms-extra-card">
+              <div className="rooms-extra-card-image room-service-housekeeping"><span>01 · ON REQUEST</span></div>
+              <div className="rooms-extra-card-copy">
+                <h3>Housekeeping</h3>
+                <p>Ask about arrangements for your stay.</p>
+                <small>Details confirmed on enquiry</small>
+              </div>
+            </article>
+            <article className="rooms-extra-card">
+              <div className="rooms-extra-card-image room-service-refreshments"><span>02 · ON REQUEST</span></div>
+              <div className="rooms-extra-card-copy">
+                <h3>Refreshments</h3>
+                <p>Ask about drinks and in-room options.</p>
+                <small>Options confirmed on enquiry</small>
+              </div>
+            </article>
+            <article className="rooms-extra-card">
+              <div className="rooms-extra-card-image room-service-breakfast"><span>03 · ON REQUEST</span></div>
+              <div className="rooms-extra-card-copy">
+                <h3>Breakfast</h3>
+                <p>Ask about available menus and service times.</p>
+                <small>Availability confirmed on enquiry</small>
+              </div>
+            </article>
           </div>
         </section>
-        <div className="rooms-page-endnote"><span>NEED A LITTLE HELP CHOOSING?</span><p>Our team would be glad to help you find the right space for your stay.</p>{routeLink('/contact', <>Talk to the hotel <ArrowRight size={15} /></>, 'home-text-link')}</div>
       </div>
     </main>}
     {selectedRoom && <main className="public-page room-detail-page">
