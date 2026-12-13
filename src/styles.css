@@ -744,33 +744,33 @@ a { color: inherit; }
 .public-footer-main { max-width: 1472px; display: grid; grid-template-columns: minmax(220px, 1.3fr) minmax(145px, .8fr) minmax(190px, 1fr) minmax(190px, 1fr); gap: 36px; margin: 0 auto; padding-bottom: 46px; }
 .public-footer-brand > a { display: inline-flex; align-items: center; }
 .public-footer-brand > a img { width: 200px; height: auto; }
-.public-footer-brand > p, .footer-stay > p, .footer-contact > p { max-width: 327.75px; margin: 18px 0; color: #c2cbbf; font-size: inherit; line-height: 1.75; }
+.public-footer-brand > p, .footer-stay > p, .footer-contact > p { max-width: 327.75px; margin: 18px 0; color: #c2cbbf; font-size: inherit; line-height: 1.5; }
 .footer-contact { gap: 8px; }
-.footer-contact h2 { margin-bottom: 12px; }
+.footer-contact h2 { margin-bottom: 8px; }
 .footer-contact .footer-company-name { margin: 0; color: #e0e3d9; }
-.footer-contact .footer-contact-text { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding-bottom: 12px; color: #c2cbbf; font-size: inherit; font-style: normal; line-height: 1.75; }
+.footer-contact .footer-contact-text { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding-bottom: 6px; color: #c2cbbf; font-size: inherit; font-style: normal; line-height: 1.5; }
 .footer-contact .footer-contact-text svg, .footer-contact .footer-contact-phone svg, .footer-contact .footer-contact-email svg { flex: 0 0 auto; margin-top: 4px; color: #c39b61; }
 .footer-contact .footer-contact-phone { display: inline-flex; align-items: flex-start; gap: 10px; color: #e9e1d3; font-family: "Gilda Display", var(--serif); font-size: 25.92px; font-weight: 400; line-height: 1.25; text-decoration: none; transition: color .3s; }
 .footer-contact .footer-contact-phone:hover { color: #d6bd91; }
-.footer-contact .footer-contact-email { display: inline-flex; align-items: flex-start; gap: 10px; color: #c2cbbf; font-size: inherit; line-height: 1.75; text-decoration: none; transition: color .3s; }
+.footer-contact .footer-contact-email { display: inline-flex; align-items: flex-start; gap: 10px; color: #c2cbbf; font-size: inherit; line-height: 1.5; text-decoration: none; transition: color .3s; }
 .footer-contact .footer-contact-email:hover { color: #d6bd91; }
-.footer-contact .footer-contact-mail { display: inline-block; margin-top: 6px; padding-bottom: 4px; border-bottom: 1px solid #c39b61; color: #e0e3d9; font-size: inherit; line-height: 2; text-decoration: none; transition: color .3s; }
-.footer-contact .footer-contact-mail:hover { color: #d6bd91; }
-.footer-contact .footer-social-links { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
+.footer-contact .footer-social-links { display: flex; align-items: center; gap: 16px; margin-top: 6px; }
 .footer-contact .footer-social-links a { display: inline-flex; align-items: center; justify-content: center; color: #e0e3d9; transition: color .3s, transform .3s; }
 .footer-contact .footer-social-links a:hover { color: #d6bd91; transform: translateY(-2px); }
 .footer-location { display: flex; align-items: center; gap: 9px; color: #d0bd97; font-size: inherit; font-weight: 600; letter-spacing: 1px; }
-.public-footer-column { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.public-footer-column { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .public-footer-column h2 { margin: 3px 0 7px; color: #e9e1d3; font-family: "Gilda Display", var(--serif); font-size: 25.92px; font-weight: 400; }
-.public-footer-column > a, .public-footer-column > button { padding: 0; border: 0; background: transparent; color: #e0e3d9; font-size: inherit; line-height: 1.4; text-align: left; text-decoration: none; transition: color .18s; }
+.public-footer-column > a, .public-footer-column > button { padding: 0; border: 0; background: transparent; color: #e0e3d9; font-size: inherit; line-height: 1.25; text-align: left; text-decoration: none; transition: color .18s; }
 .public-footer-column > a:hover, .public-footer-column > button:hover, .public-footer-bottom button:hover { color: #d6bd91; }
 .public-footer-column > .footer-book-link { min-height: 41px; display: inline-flex; align-items: center; gap: 9px; padding: 0 14px; border: 1px solid #c3a472; color: #f1e8d7; font-weight: 600; }
 .public-footer .public-footer-column > .footer-book-link { font-size: inherit; }
 .public-footer-column > .footer-book-link:hover { background: #ffffff0d; }
-.public-footer-column > span { max-width: 247.25px; margin-top: 2px; color: #aab8a9; font-size: inherit; line-height: 1.65; }
+.public-footer-column > span { max-width: 247.25px; margin-top: 2px; color: #aab8a9; font-size: inherit; line-height: 1.45; }
 .public-footer-bottom { min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 18px; border-top: 1px solid #ffffff20; color: #aab8a9; font-size: 12.96px; }
-.public-footer-bottom > span:last-child { display: flex; align-items: center; gap: 15px; }
+.public-footer-bottom > span:nth-child(2) { display: flex; align-items: center; gap: 15px; }
 .public-footer-bottom button { padding: 5px 0; border: 0; background: transparent; color: #cbd2c8; font: inherit; transition: color .18s; }
+.footer-powered-by a { color: #e0e3d9; text-decoration: none; transition: color .18s; }
+.footer-powered-by a:hover { color: #d6bd91; }
 .public-site section[id], .public-site .booking-search { scroll-margin-top: 102px; }
 .guest-body [id] { scroll-margin-top: 96px; }
 
@@ -1131,7 +1131,7 @@ a { color: inherit; }
   .public-footer-brand > p, .footer-stay > p, .footer-contact > p { max-width: 414px; }
   .public-footer-column { gap: 12px; }
   .public-footer-bottom { align-items: flex-start; flex-direction: column; justify-content: center; gap: 7px; padding: 12px 0; }
-  .public-footer-bottom > span:last-child { flex-wrap: wrap; gap: 10px; }
+  .public-footer-bottom > span:nth-child(2) { flex-wrap: wrap; gap: 10px; }
   .guest-topbar { min-height: 72px; padding: 0 14.78px; }
   .guest-topbar > .guest-brand img { width: 192px; }
   .guest-topbar .guest-mobile-navigation { right: 12px; left: 12px; }
