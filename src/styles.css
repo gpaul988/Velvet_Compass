@@ -741,15 +741,17 @@ a { color: inherit; }
 .public-quote blockquote { max-width: 747.5px; margin: 18px 0; font-family: var(--serif); font-size: clamp(28.57px, 3.73vw, 42.23px); font-weight: 400; line-height: 1.3; }
 .public-quote > span:last-child { color: #c4c6b8; font-size: 8.69px; letter-spacing: 1.5px; }
 .public-footer { padding: 54px 6.52% 0; background: #122d25; color: #d5dacd; font-family: "Barlow", sans-serif; }
-.public-footer-main { max-width: 1472px; display: grid; grid-template-columns: minmax(230px, 1.3fr) minmax(150px, .8fr) minmax(220px, 1fr); gap: 48px; margin: 0 auto; padding-bottom: 46px; }
+.public-footer-main { max-width: 1472px; display: grid; grid-template-columns: minmax(220px, 1.3fr) minmax(145px, .8fr) minmax(190px, 1fr) minmax(190px, 1fr); gap: 36px; margin: 0 auto; padding-bottom: 46px; }
 .public-footer-brand > a { display: inline-flex; align-items: center; }
 .public-footer-brand > a img { width: 200px; height: auto; }
-.public-footer-brand > p, .footer-contact > p { max-width: 327.75px; margin: 18px 0; color: #c2cbbf; font-size: 16.2px; line-height: 1.75; }
+.public-footer-brand > p, .footer-stay > p, .footer-contact > p { max-width: 327.75px; margin: 18px 0; color: #c2cbbf; font-size: 16.2px; line-height: 1.75; }
 .footer-location { display: flex; align-items: center; gap: 9px; color: #d0bd97; font-size: 10.8px; font-weight: 600; letter-spacing: 1px; }
 .public-footer-column { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
 .public-footer-column h2 { margin: 3px 0 7px; color: #e9e1d3; font-family: "Gilda Display", var(--serif); font-size: 25.92px; font-weight: 400; }
 .public-footer-column > a, .public-footer-column > button { padding: 0; border: 0; background: transparent; color: #e0e3d9; font-size: 16.2px; line-height: 1.4; text-align: left; text-decoration: none; transition: color .18s; }
 .public-footer-column > a:hover, .public-footer-column > button:hover, .public-footer-bottom button:hover { color: #d6bd91; }
+.public-footer-column > .footer-book-link { min-height: 41px; display: inline-flex; align-items: center; gap: 9px; padding: 0 14px; border: 1px solid #c3a472; color: #f1e8d7; font-weight: 600; }
+.public-footer-column > .footer-book-link:hover { background: #ffffff0d; }
 .public-footer-column > span { max-width: 247.25px; margin-top: 2px; color: #aab8a9; font-size: 14.04px; line-height: 1.65; }
 .public-footer-bottom { min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 18px; border-top: 1px solid #ffffff20; color: #aab8a9; font-size: 10.8px; }
 .public-footer-bottom > span:last-child { display: flex; align-items: center; gap: 15px; }
@@ -884,8 +886,8 @@ a { color: inherit; }
   .guest-mobile-navigation a { padding: 12px 10px; color: #355847; font-size: 15.12px; text-decoration: none; }
   .guest-mobile-navigation a:hover { background: #f3f1e9; }
   .public-footer { padding-right: 4.35%; padding-left: 4.35%; }
-  .public-footer-main { grid-template-columns: minmax(220px, 1.2fr) repeat(2, minmax(145px, .8fr)); gap: 32px; }
-  .public-footer-brand { grid-row: auto; }
+  .public-footer-main { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+  .public-footer-brand { grid-column: 1 / -1; grid-row: auto; }
 }
 @media (min-width: 1151px) and (max-width: 1350px) {
   .public-header { gap: 12px; padding-right: 2.61%; padding-left: 2.61%; }
@@ -1111,7 +1113,7 @@ a { color: inherit; }
   .public-footer-main { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; padding-bottom: 30px; }
   .public-footer-brand { grid-column: 1 / -1; grid-row: auto; }
   .public-footer-brand > a img { width: 200px; }
-  .public-footer-brand > p, .footer-contact > p { max-width: 414px; font-size: 16.2px; }
+  .public-footer-brand > p, .footer-stay > p, .footer-contact > p { max-width: 414px; font-size: 16.2px; }
   .public-footer-column { gap: 12px; }
   .public-footer-bottom { align-items: flex-start; flex-direction: column; justify-content: center; gap: 7px; padding: 12px 0; font-size: 10.8px; }
   .public-footer-bottom > span:last-child { flex-wrap: wrap; gap: 10px; }
