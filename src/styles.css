@@ -748,11 +748,17 @@ a { color: inherit; }
 .footer-contact { gap: 8px; }
 .footer-contact h2 { margin-bottom: 12px; }
 .footer-contact .footer-company-name { margin: 0; color: #e0e3d9; }
-.footer-contact .footer-contact-text { margin: 0; padding-bottom: 12px; color: #c2cbbf; font-size: inherit; font-style: normal; line-height: 1.75; }
-.footer-contact .footer-contact-phone { display: block; color: #e9e1d3; font-family: "Gilda Display", var(--serif); font-size: 25.92px; font-weight: 400; line-height: 1.25; text-decoration: none; transition: color .3s; }
+.footer-contact .footer-contact-text { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding-bottom: 12px; color: #c2cbbf; font-size: inherit; font-style: normal; line-height: 1.75; }
+.footer-contact .footer-contact-text svg, .footer-contact .footer-contact-phone svg, .footer-contact .footer-contact-email svg { flex: 0 0 auto; margin-top: 4px; color: #c39b61; }
+.footer-contact .footer-contact-phone { display: inline-flex; align-items: flex-start; gap: 10px; color: #e9e1d3; font-family: "Gilda Display", var(--serif); font-size: 25.92px; font-weight: 400; line-height: 1.25; text-decoration: none; transition: color .3s; }
 .footer-contact .footer-contact-phone:hover { color: #d6bd91; }
+.footer-contact .footer-contact-email { display: inline-flex; align-items: flex-start; gap: 10px; color: #c2cbbf; font-size: inherit; line-height: 1.75; text-decoration: none; transition: color .3s; }
+.footer-contact .footer-contact-email:hover { color: #d6bd91; }
 .footer-contact .footer-contact-mail { display: inline-block; margin-top: 6px; padding-bottom: 4px; border-bottom: 1px solid #c39b61; color: #e0e3d9; font-size: inherit; line-height: 2; text-decoration: none; transition: color .3s; }
 .footer-contact .footer-contact-mail:hover { color: #d6bd91; }
+.footer-contact .footer-social-links { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
+.footer-contact .footer-social-links a { display: inline-flex; align-items: center; justify-content: center; color: #e0e3d9; transition: color .3s, transform .3s; }
+.footer-contact .footer-social-links a:hover { color: #d6bd91; transform: translateY(-2px); }
 .footer-location { display: flex; align-items: center; gap: 9px; color: #d0bd97; font-size: inherit; font-weight: 600; letter-spacing: 1px; }
 .public-footer-column { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
 .public-footer-column h2 { margin: 3px 0 7px; color: #e9e1d3; font-family: "Gilda Display", var(--serif); font-size: 25.92px; font-weight: 400; }

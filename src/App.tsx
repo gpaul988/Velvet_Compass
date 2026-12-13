@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState, type FormEvent, type MouseEvent, type Rea
 import {
   ArrowDownLeft, ArrowRight, ArrowUpRight, Bell, BedDouble, BriefcaseBusiness,
   CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, CreditCard,
-  Building2, Ellipsis, ExternalLink, FileBarChart, Filter, Globe2, Headphones, House,
-  LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Search, Settings2,
-  Share2, ShieldCheck, Sparkles, Sun, Moon, Users, WalletCards, X,
+  Building2, Ellipsis, ExternalLink, Facebook, FileBarChart, Filter, Globe2, Headphones, House,
+  Instagram, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, PhoneCall, Plus, Search, Settings2,
+  Share2, ShieldCheck, Sparkles, Sun, Moon, Users, WalletCards, X, Youtube,
 } from 'lucide-react'
 import {
   Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
@@ -2477,7 +2477,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <div className="public-footer-brand">{routeLink('/', <img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" />, undefined)}<p>A considered stay in {hotelProfile.city}, shaped by warm welcomes and thoughtful details.</p><span className="footer-location">{hotelProfile.name.toUpperCase()} <i /> {hotelProfile.city.toUpperCase()}, {hotelProfile.country.toUpperCase()}</span></div>
         <nav className="public-footer-column footer-explore" aria-label="Explore the hotel"><h2>Explore</h2>{routeLink('/rooms', 'Rooms & Suites')}{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & Wellness')}{routeLink('/about', 'About the hotel')}{routeLink('/contact', 'Contact')}</nav>
         <nav className="public-footer-column footer-stay" aria-label="Guest services"><h2>Your Stay</h2>{routeLink('/booking', 'Availability & reservations')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/faqs', 'Frequently asked questions')}{routeLink('/careers', 'Careers')}<span>In-stay guest services are available from your guest dashboard.</span></nav>
-        <div className="public-footer-column footer-contact"><h2>Contact</h2><p className="footer-company-name">Grey Infotech Limited</p><address className="footer-contact-text">12 Grey Infotech Way<br />Victoria Island, Lagos, Nigeria</address><a className="footer-contact-phone" href="tel:+2348028095571">+234 802 809 5571</a>{routeLink('/contact', 'Get in touch', 'footer-contact-mail')}</div>
+        <div className="public-footer-column footer-contact"><h2>Contact</h2><address className="footer-contact-text"><MapPin size={16} aria-hidden="true" /><span>12 Grey Infotech Way<br />Victoria Island, Lagos, Nigeria</span></address><a className="footer-contact-phone" href="tel:+2348028095571"><PhoneCall size={17} aria-hidden="true" /><span>+234 802 809 5571</span></a><a className="footer-contact-email" href="mailto:info@velvetcompass.com"><Mail size={16} aria-hidden="true" /><span>info@velvetcompass.com</span></a>{routeLink('/contact', 'Get in touch', 'footer-contact-mail')}<div className="footer-social-links" aria-label="Follow Velvet Compass"><a href="https://www.instagram.com/velvetcompass/" aria-label="Instagram" target="_blank" rel="noopener noreferrer"><Instagram size={18} /></a><a href="https://www.facebook.com/velvetcompass/" aria-label="Facebook" target="_blank" rel="noopener noreferrer"><Facebook size={18} /></a><a href="https://www.linkedin.com/company/velvet-compass/" aria-label="LinkedIn" target="_blank" rel="noopener noreferrer"><Linkedin size={18} /></a><a href="https://www.youtube.com/@velvetcompass" aria-label="YouTube" target="_blank" rel="noopener noreferrer"><Youtube size={18} /></a></div></div>
       </div>
       <div className="public-footer-bottom"><span>© {new Date().getFullYear()} The Velvet House, Lagos · A Velvet Compass experience</span><span>{routeLink('/privacy', 'Privacy & guest access')}<i /><button onClick={onStaffLogin}>Team Portal</button></span></div>
     </footer>
