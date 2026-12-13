@@ -4,7 +4,7 @@ import {
   CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, CreditCard,
   Building2, Ellipsis, ExternalLink, Facebook, FileBarChart, Filter, Globe2, Headphones, House,
   Instagram, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, PhoneCall, Plus, Search, Settings2,
-  Share2, ShieldCheck, Sparkles, Sun, Moon, Users, WalletCards, X, Youtube,
+  Share2, ShieldCheck, Sparkles, Sun, Moon, Users, WalletCards, X, Youtube, Printer,
 } from 'lucide-react'
 import {
   Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
@@ -2433,6 +2433,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     {pathname === '/experience' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><h1>Good hospitality<br /><em>is a feeling.</em></h1><p>A quieter kind of luxury, shaped around the moments that make a stay memorable.</p></div><div className="editorial-content"><h2>Thoughtful, never overdone.</h2><p>From a warm welcome after a long journey to the calm of a well-prepared room, The Velvet House is designed to make it easier to slow down and feel at home.</p><p>Our team is here to help you make the most of your time in Lagos. Guest services and in-stay requests are available through the secure guest dashboard during an active, verified stay.</p>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={16} /></>, 'public-book-link')}</div></main>}
     {pathname === '/location' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> FIND YOUR WAY HERE</span><h1>In the heart of<br /><em>Lagos.</em></h1><p>The Velvet House · Lagos, Nigeria</p></div><div className="editorial-content"><h2>A Lagos stay, at your own pace.</h2><p>We look forward to welcoming you to The Velvet House. Specific street address, directions, and transport arrangements have not been configured for this website preview.</p><p>Contact details will be published here once provided by the hotel. Please confirm the exact address and arrival arrangements with the hotel before travelling.</p>{routeLink('/contact', 'Contact the hotel', 'public-book-link')}</div></main>}
     {pathname === '/booking' && <main className="public-page booking-page">
+      <div className="booking-print-brand"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div><strong>Booking request form</strong><span>{hotelProfile.name} · {hotelProfile.city}, {hotelProfile.country}</span></div></div>
+      <div className="booking-print-actions"><button type="button" className="public-book-link" onClick={() => window.print()}><Printer size={16} /> Print booking form</button></div>
       <div className="public-page-heading"><span className="public-eyebrow"><i /> MAKE IT YOURS</span><h1>Plan your <em>stay.</em></h1><p>Share your stay details and the guest information our team needs to review your reservation.</p></div>
       <form className="booking-form guest-booking-form" onSubmit={(event) => void submitEnquiry(event, 'booking')}>
         <div className="guest-booking-section"><span className="guest-booking-section-title">01 · YOUR STAY</span>

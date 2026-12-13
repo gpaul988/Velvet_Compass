@@ -1312,3 +1312,47 @@ a { color: inherit; }
   .about-closing { min-height: 370px; padding: 50px 6.96%; }
 }
 body { font-size: 108%; }
+
+.booking-print-brand { display: none; }
+.booking-print-actions { max-width: 1120px; display: flex; justify-content: flex-end; margin: -17px auto 22px; }
+.booking-print-actions button { min-height: 43px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 0 16px; border: 0; cursor: pointer; }
+.booking-print-actions button:focus-visible { outline: 3px solid #a68150; outline-offset: 3px; }
+
+@page {
+  size: A4;
+  margin: 14mm 13mm;
+}
+
+@media print {
+  .public-site > :not(.booking-page) { display: none !important; }
+  .public-site, .public-site .booking-page { width: 100%; min-height: 0; margin: 0; padding: 0; background: #fff !important; color: #202820 !important; }
+  .booking-print-brand { display: flex; align-items: center; gap: 22px; margin: 0 0 18px; padding: 0 0 15px; border-bottom: 1px solid #b8ad97; color: #293d31; }
+  .booking-print-brand img { width: 180px; height: auto; }
+  .booking-print-brand div { display: grid; gap: 4px; padding-left: 19px; border-left: 1px solid #c9c1b1; }
+  .booking-print-brand strong { font-family: var(--serif); font-size: 20px; font-weight: 400; }
+  .booking-print-brand span { color: #62685f; font-size: 10px; }
+  .booking-print-actions { display: none !important; }
+  .booking-page .public-page-heading { max-width: none; margin: 0 0 15px; }
+  .booking-page .public-eyebrow { color: #746044; font-size: 8px; }
+  .booking-page .public-page-heading h1 { margin: 7px 0 5px; color: #26372c !important; font-size: 28px; letter-spacing: 0; }
+  .booking-page .public-page-heading h1 em { color: #806541 !important; }
+  .booking-page .public-page-heading > p { max-width: none; color: #50584f !important; font-size: 10px; line-height: 1.4; }
+  .guest-booking-form { max-width: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; overflow: visible; padding: 0; border: 0; border-radius: 0; background: #fff !important; box-shadow: none; }
+  .guest-booking-form::before { display: none; }
+  .guest-booking-section { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; padding: 10px; border: 1px solid #d5d2c9; border-radius: 0; background: #fff !important; break-inside: avoid; }
+  .guest-booking-section:first-child { grid-column: 1 / -1; }
+  .guest-booking-section-title { padding-bottom: 6px; border-color: #d5d2c9; color: #705a38 !important; font-size: 8px; }
+  .guest-booking-section-title::before { background: #a68a5f; }
+  .guest-booking-section label, .guest-booking-form .booking-message-field { gap: 3px; color: #444a42 !important; font-size: 7px; letter-spacing: .7px; }
+  .guest-booking-section input, .guest-booking-section select, .guest-booking-form textarea { width: 100%; min-height: 22px; height: auto; padding: 3px 4px; border: 0; border-bottom: 1px solid #aaa99f; border-radius: 0; appearance: none; background: #fff !important; box-shadow: none !important; color: #202820 !important; color-scheme: light; font-family: inherit; font-size: 10px; }
+  .guest-booking-section input[type="date"] { min-height: 22px; }
+  .booking-section-description { color: #50584f !important; font-size: 8px; line-height: 1.4; }
+  .guest-booking-form .booking-message-field { gap: 4px; }
+  .guest-booking-form textarea { min-height: 48px; border: 1px solid #aaa99f; padding: 5px; }
+  .guest-booking-form .guest-data-consent { grid-column: 1 / -1; gap: 7px; padding: 8px; border: 1px solid #d5d2c9; border-radius: 0; background: #fff !important; color: #303830 !important; font-size: 8px; line-height: 1.4; }
+  .guest-booking-form .guest-data-consent input { width: 12px; height: 12px; flex-basis: 12px; margin: 0; accent-color: #315b48; print-color-adjust: exact; }
+  .guest-booking-form .booking-form-note { gap: 6px; padding: 8px; border: 1px solid #d5d2c9; border-radius: 0; background: #f7f6f2 !important; color: #41483f !important; font-size: 8px; line-height: 1.4; }
+  .guest-booking-form .booking-form-note svg, .guest-booking-form > button[type="submit"] { display: none !important; }
+  .guest-booking-form > * { break-inside: avoid; }
+  .booking-page, .booking-page * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
