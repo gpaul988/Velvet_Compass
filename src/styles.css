@@ -747,14 +747,14 @@ a { color: inherit; }
 .public-footer-brand > p, .footer-stay > p, .footer-contact > p { max-width: 327.75px; margin: 18px 0; color: #c2cbbf; font-size: inherit; line-height: 1.75; }
 .footer-location { display: flex; align-items: center; gap: 9px; color: #d0bd97; font-size: inherit; font-weight: 600; letter-spacing: 1px; }
 .public-footer-column { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
-.public-footer-column h2 { margin: 3px 0 7px; color: #e9e1d3; font-family: inherit; font-size: inherit; font-weight: 600; }
+.public-footer-column h2 { margin: 3px 0 7px; color: #e9e1d3; font-family: "Gilda Display", var(--serif); font-size: 25.92px; font-weight: 400; }
 .public-footer-column > a, .public-footer-column > button { padding: 0; border: 0; background: transparent; color: #e0e3d9; font-size: inherit; line-height: 1.4; text-align: left; text-decoration: none; transition: color .18s; }
 .public-footer-column > a:hover, .public-footer-column > button:hover, .public-footer-bottom button:hover { color: #d6bd91; }
 .public-footer-column > .footer-book-link { min-height: 41px; display: inline-flex; align-items: center; gap: 9px; padding: 0 14px; border: 1px solid #c3a472; color: #f1e8d7; font-weight: 600; }
 .public-footer .public-footer-column > .footer-book-link { font-size: inherit; }
 .public-footer-column > .footer-book-link:hover { background: #ffffff0d; }
 .public-footer-column > span { max-width: 247.25px; margin-top: 2px; color: #aab8a9; font-size: inherit; line-height: 1.65; }
-.public-footer-bottom { min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 18px; border-top: 1px solid #ffffff20; color: #aab8a9; font-size: inherit; }
+.public-footer-bottom { min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 18px; border-top: 1px solid #ffffff20; color: #aab8a9; font-size: 12.96px; }
 .public-footer-bottom > span:last-child { display: flex; align-items: center; gap: 15px; }
 .public-footer-bottom button { padding: 5px 0; border: 0; background: transparent; color: #cbd2c8; font: inherit; transition: color .18s; }
 .public-site section[id], .public-site .booking-search { scroll-margin-top: 102px; }
