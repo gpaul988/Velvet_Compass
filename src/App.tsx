@@ -12,7 +12,7 @@ import {
 } from 'recharts'
 import type { Session } from '@supabase/supabase-js'
 import { channelData, initialReservations, navigation, revenueData, type Reservation, type ReservationStatus } from './data'
-import { guestServiceWindowOpen } from './lib/bookingRules'
+import { guestServiceWindowOpen, isValidDateInput, nextDateInputValue } from './lib/bookingRules'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { DepartmentDashboard } from './components/DepartmentDashboard'
 import { SpaWellnessDashboard, type SpaAppointment, type SpaTreatment } from './components/SpaWellnessDashboard'
@@ -2263,7 +2263,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       setActionRequest({ title: 'Choose valid stay dates', detail: 'Your departure date must be after your arrival date.', nextStep: 'Update the dates and try again.' })
       return
     }
-    const message = String(formData.get('message') ?? '')
+    const message = String(formData.get('message') ?? '').trim()
     setSubmittingEnquiry(true)
     try {
       const response = await fetch('/api/public/enquiries', {
@@ -2280,7 +2280,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           adults: Number(formData.get('adults') ?? formData.get('guests') ?? 1),
           children: Number(formData.get('children') ?? 0),
           rooms: Number(formData.get('rooms') ?? 1),
-          message,
+          message: type === 'booking' && !message ? 'No special requests' : message,
           identityDocumentType: String(formData.get('identityDocumentType') ?? ''),
           identityDocumentNumber: String(formData.get('identityDocumentNumber') ?? ''),
           identityDocumentCountry: String(formData.get('identityDocumentCountry') ?? ''),
@@ -2289,6 +2289,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           nextOfKinRelationship: String(formData.get('nextOfKinRelationship') ?? ''),
           nextOfKinPhone: String(formData.get('nextOfKinPhone') ?? ''),
           nextOfKinEmail: String(formData.get('nextOfKinEmail') ?? ''),
+          guestDataConsent: formData.get('guestDataConsent') === 'on',
         }),
       })
       const result = await response.json() as { received?: boolean; enquiryId?: string; error?: string }
@@ -2313,11 +2314,20 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   }
 
   const searchParams = new URLSearchParams(window.location.search)
-  const arrival = searchParams.get('arrival') ?? dateInputValue(1)
-  const departure = searchParams.get('departure') ?? dateInputValue(4)
-  const adultCount = searchParams.get('adults') ?? searchParams.get('guests') ?? '2'
-  const childCount = searchParams.get('children') ?? '0'
-  const roomCount = searchParams.get('rooms') ?? '1'
+  const requestedArrival = searchParams.get('arrival') ?? ''
+  const arrival = isValidDateInput(requestedArrival) && requestedArrival >= dateInputValue()
+    ? requestedArrival
+    : dateInputValue(1)
+  const requestedDeparture = searchParams.get('departure') ?? ''
+  const departure = isValidDateInput(requestedDeparture) && requestedDeparture > arrival
+    ? requestedDeparture
+    : dateInputValue(4) > arrival ? dateInputValue(4) : nextDateInputValue(arrival)
+  const requestedAdults = Number(searchParams.get('adults') ?? searchParams.get('guests') ?? 2)
+  const adultCount = String(Number.isInteger(requestedAdults) && requestedAdults >= 1 && requestedAdults <= 10 ? requestedAdults : 2)
+  const requestedChildren = Number(searchParams.get('children') ?? 0)
+  const childCount = String(Number.isInteger(requestedChildren) && requestedChildren >= 0 && requestedChildren <= 5 ? requestedChildren : 0)
+  const requestedRooms = Number(searchParams.get('rooms') ?? 1)
+  const roomCount = String(Number.isInteger(requestedRooms) && requestedRooms >= 1 && requestedRooms <= 5 ? requestedRooms : 1)
   const partySummary = `${adultCount} ${Number(adultCount) === 1 ? 'adult' : 'adults'}, ${childCount} ${Number(childCount) === 1 ? 'child' : 'children'} · ${roomCount} ${Number(roomCount) === 1 ? 'room' : 'rooms'}`
   const roomSlug = pathname.startsWith('/rooms/') ? pathname.slice('/rooms/'.length) : ''
   const selectedRoom = rooms.find((room) => room.slug === roomSlug)
@@ -2434,37 +2444,49 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     {pathname === '/booking' && <main className="public-page booking-page">
       <div className="booking-print-brand"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div><strong>Booking request form</strong><span>{hotelProfile.name} · {hotelProfile.city}, {hotelProfile.country}</span></div></div>
       <div className="booking-print-actions"><button type="button" className="public-book-link" onClick={() => window.print()}><Printer size={16} /> Print booking form</button></div>
-      <div className="public-page-heading"><span className="public-eyebrow"><i /> MAKE IT YOURS</span><h1>Plan your <em>stay.</em></h1><p>Share your stay details and the guest information our team needs to review your reservation.</p></div>
+      <div className="public-page-heading"><span className="public-eyebrow"><i /> MAKE IT YOURS</span><h1>Plan your <em>stay.</em></h1><p>Share your stay dates, room and guest details, identification, and emergency contact so the hotel can review your request. Availability and rates are confirmed by the hotel.</p></div>
       <form className="booking-form guest-booking-form" onSubmit={(event) => void submitEnquiry(event, 'booking')}>
         <div className="guest-booking-section"><span className="guest-booking-section-title">01 · YOUR STAY</span>
-          <label>Check in<input type="date" name="checkIn" defaultValue={arrival} min={dateInputValue()} required /></label>
-          <label>Check out<input type="date" name="checkOut" defaultValue={departure} min={dateInputValue(1)} required /></label>
+          <label>Check in<input type="date" name="checkIn" defaultValue={arrival} min={dateInputValue()} onChange={(event) => {
+            const form = event.currentTarget.form
+            const checkOut = form?.elements.namedItem('checkOut')
+            const identityExpiry = form?.elements.namedItem('identityDocumentExpiry')
+            if (!(checkOut instanceof HTMLInputElement)) return
+            const minimumDeparture = nextDateInputValue(event.currentTarget.value)
+            checkOut.min = minimumDeparture
+            if (checkOut.value < minimumDeparture) checkOut.value = minimumDeparture
+            if (identityExpiry instanceof HTMLInputElement) identityExpiry.min = nextDateInputValue(checkOut.value)
+          }} required /></label>
+          <label>Check out<input type="date" name="checkOut" defaultValue={departure} min={nextDateInputValue(arrival)} onChange={(event) => {
+            const identityExpiry = event.currentTarget.form?.elements.namedItem('identityDocumentExpiry')
+            if (identityExpiry instanceof HTMLInputElement) identityExpiry.min = nextDateInputValue(event.currentTarget.value)
+          }} required /></label>
           <label>Adults<select name="adults" defaultValue={adultCount}>{Array.from({ length: 10 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'adult' : 'adults'}</option>)}</select></label>
           <label>Children<select name="children" defaultValue={childCount}>{Array.from({ length: 6 }, (_, index) => <option value={index} key={index}>{index} {index === 1 ? 'child' : 'children'}</option>)}</select></label>
           <label>Rooms<select name="rooms" defaultValue={roomCount}>{Array.from({ length: 5 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'room' : 'rooms'}</option>)}</select></label>
           <label>Room type<select name="roomSlug" defaultValue={searchParams.get('room') ?? ''} required><option value="" disabled>Select a room</option>{rooms.map((room) => <option value={room.slug} key={room.slug}>{room.name}</option>)}</select></label>
         </div>
         <div className="guest-booking-section"><span className="guest-booking-section-title">02 · PRIMARY GUEST</span>
-          <label>Full legal name<input name="name" autoComplete="name" maxLength={120} required /></label>
+          <label>Full legal name<input name="name" autoComplete="name" minLength={2} maxLength={120} required /></label>
           <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
-          <label>Phone number<input name="phone" type="tel" autoComplete="tel" maxLength={40} required /></label>
+          <label>Phone number<input name="phone" type="tel" autoComplete="tel" inputMode="tel" minLength={5} maxLength={40} placeholder="+234 800 000 0000" required /></label>
         </div>
         <div className="guest-booking-section"><span className="guest-booking-section-title">03 · IDENTIFICATION</span>
           <p className="booking-section-description">Provide valid identification details for verification at check-in. Do not upload or email document images.</p>
           <label>Document type<select name="identityDocumentType" defaultValue="" required><option value="" disabled>Select document type</option><option value="passport">Passport</option><option value="national_id">National identity card</option><option value="drivers_license">Driver’s licence</option><option value="residence_permit">Residence permit</option></select></label>
           <label>Document number<input name="identityDocumentNumber" autoComplete="off" maxLength={64} required /></label>
           <label>Issuing country<input name="identityDocumentCountry" autoComplete="country-name" maxLength={80} required /></label>
-          <label>Expiry date<input type="date" name="identityDocumentExpiry" min={departure} required /></label>
+          <label>Expiry date<input type="date" name="identityDocumentExpiry" min={nextDateInputValue(departure)} required /></label>
         </div>
         <div className="guest-booking-section"><span className="guest-booking-section-title">04 · NEXT OF KIN</span>
           <p className="booking-section-description">Provide a trusted emergency contact. Their information is used only for reservation and guest-safety needs.</p>
           <label>Full name<input name="nextOfKinName" autoComplete="off" maxLength={120} required /></label>
           <label>Relationship<input name="nextOfKinRelationship" autoComplete="off" maxLength={80} required /></label>
-          <label>Phone number<input name="nextOfKinPhone" type="tel" autoComplete="off" maxLength={40} required /></label>
+          <label>Phone number<input name="nextOfKinPhone" type="tel" autoComplete="off" inputMode="tel" minLength={5} maxLength={40} placeholder="+234 800 000 0000" required /></label>
           <label>Email address<input name="nextOfKinEmail" type="email" autoComplete="off" maxLength={254} required /></label>
         </div>
-        <label className="booking-message-field">Additional requests<textarea name="message" rows={4} maxLength={2000} placeholder="Share any details that would help us plan your stay." required /></label>
-        <label className="guest-data-consent"><input type="checkbox" required /> I confirm these details are accurate and authorize the hotel to use my identification and next-of-kin information to review and administer this reservation.</label>
+        <label className="booking-message-field">Special requests or notes <span className="booking-field-optional">Optional</span><textarea name="message" rows={4} maxLength={2000} placeholder="Share arrival details, accessibility needs, or other requests. Leave blank if none." /></label>
+        <label className="guest-data-consent"><input type="checkbox" name="guestDataConsent" required /> I confirm these details are accurate and authorize the hotel to use my identification and next-of-kin information to review and administer this reservation.</label>
         <div className="booking-form-note"><ShieldCheck size={16} /> Submitting this form sends a booking request, not a confirmed stay or payment. The hotel creates your guest account only after accepting the reservation and emails you a secure, unique sign-in link. Sensitive details are restricted to authorized reservation staff.</div>
         <button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending secure booking request…' : <>Send booking request <ArrowRight size={16} /></>}</button>
       </form>

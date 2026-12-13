@@ -134,22 +134,60 @@ test('availability validates requested dates and guest count', async () => {
 })
 
 test('enquiries reject invalid payloads and require configured persistence', async () => {
+  const bookingPayload = {
+    type: 'booking',
+    name: 'Guest Example',
+    email: 'guest@example.com',
+    phone: '+2348000000000',
+    roomSlug: 'garden-room',
+    checkIn: futureDate(8),
+    checkOut: futureDate(9),
+    guests: 2,
+    message: '',
+    identityDocumentType: 'passport',
+    identityDocumentNumber: 'AB123456',
+    identityDocumentCountry: 'Nigeria',
+    identityDocumentExpiry: futureDate(400),
+    nextOfKinName: 'Contact Example',
+    nextOfKinRelationship: 'Sibling',
+    nextOfKinPhone: '+2348000000000',
+    nextOfKinEmail: 'contact@example.com',
+    guestDataConsent: true,
+  }
   const missingIdentityResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      type: 'booking',
-      name: 'Guest Example',
-      email: 'guest@example.com',
-      roomSlug: 'garden-room',
-      checkIn: futureDate(8),
-      checkOut: futureDate(9),
-      guests: 2,
-      message: 'Please confirm availability.',
+      ...bookingPayload,
+      identityDocumentType: undefined,
     }),
   })
   assert.equal(missingIdentityResponse.status, 400)
   assert.match((await missingIdentityResponse.json()).error, /identification/i)
+
+  const missingPhoneResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...bookingPayload, phone: '' }),
+  })
+  assert.equal(missingPhoneResponse.status, 400)
+  assert.match((await missingPhoneResponse.json()).error, /primary guest phone/i)
+
+  const missingConsentResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...bookingPayload, guestDataConsent: false }),
+  })
+  assert.equal(missingConsentResponse.status, 400)
+  assert.match((await missingConsentResponse.json()).error, /confirm how your guest information/i)
+
+  const invalidExpiryResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...bookingPayload, identityDocumentExpiry: bookingPayload.checkOut }),
+  })
+  assert.equal(invalidExpiryResponse.status, 400)
+  assert.match((await invalidExpiryResponse.json()).error, /valid through your departure/i)
 
   const invalidResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
     method: 'POST',
@@ -161,24 +199,7 @@ test('enquiries reject invalid payloads and require configured persistence', asy
   const validResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      type: 'booking',
-      name: 'Guest Example',
-      email: 'guest@example.com',
-      roomSlug: 'garden-room',
-      checkIn: futureDate(8),
-      checkOut: futureDate(9),
-      guests: 2,
-      message: 'Please confirm availability.',
-      identityDocumentType: 'passport',
-      identityDocumentNumber: 'AB123456',
-      identityDocumentCountry: 'Nigeria',
-      identityDocumentExpiry: futureDate(400),
-      nextOfKinName: 'Contact Example',
-      nextOfKinRelationship: 'Sibling',
-      nextOfKinPhone: '+2348000000000',
-      nextOfKinEmail: 'contact@example.com',
-    }),
+    body: JSON.stringify(bookingPayload),
   })
   assert.equal(validResponse.status, 503)
 })

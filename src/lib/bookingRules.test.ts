@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { guestServiceWindowOpen, staysOverlap } from './bookingRules'
+import { guestServiceWindowOpen, isValidDateInput, nextDateInputValue, staysOverlap } from './bookingRules'
+
+describe('booking form date constraints', () => {
+  it('validates actual calendar dates', () => {
+    expect(isValidDateInput('2028-02-29')).toBe(true)
+    expect(isValidDateInput('2027-02-29')).toBe(false)
+    expect(isValidDateInput('2027-13-01')).toBe(false)
+  })
+
+  it('returns the following calendar day across month and leap-year boundaries', () => {
+    expect(nextDateInputValue('2027-01-31')).toBe('2027-02-01')
+    expect(nextDateInputValue('2028-02-28')).toBe('2028-02-29')
+    expect(nextDateInputValue('invalid')).toBe('')
+  })
+})
 
 describe('room inventory date ranges', () => {
   it('allows back-to-back stays that meet at checkout', () => {

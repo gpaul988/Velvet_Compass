@@ -714,6 +714,7 @@ a { color: inherit; }
 .guest-booking-section input:focus-visible, .guest-booking-section select:focus-visible, .guest-booking-form textarea:focus-visible { outline: 2px solid #a68150; outline-offset: 2px; }
 .booking-section-description { grid-column: 1 / -1; margin: -2px 0 0; color: #7d8074; font-size: 12px; line-height: 1.65; }
 .guest-booking-form .booking-message-field { gap: 9px; color: #747263; font-size: 10px; letter-spacing: 1.05px; }
+.guest-booking-form .booking-field-optional { color: #969184; font-size: 9px; font-weight: 400; letter-spacing: .5px; text-transform: none; }
 .guest-booking-form textarea { min-height: 115px; padding: 13px; border-color: #dfddd3; border-radius: 3px 11px 3px 11px; background: #fcfbf7; color: #344639; font-size: 14px; }
 .guest-booking-form .guest-data-consent { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 12px; padding: 15px 17px; border: 1px solid #e8e3d8; border-radius: 3px 12px 3px 12px; background: #f7f5ee; color: #60695e; font-size: 12px; font-weight: 400; letter-spacing: 0; line-height: 1.65; text-transform: none; }
 .guest-booking-form .guest-data-consent input { width: 18px; height: 18px; flex: 0 0 18px; margin: 1px 0 0; accent-color: #315b48; }

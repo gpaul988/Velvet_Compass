@@ -175,6 +175,14 @@ function isObjectPayload(payload) {
   return payload !== null && typeof payload === 'object' && !Array.isArray(payload)
 }
 
+function isValidPhoneNumber(value) {
+  const phone = value.trim()
+  return phone.length >= 5
+    && phone.length <= 40
+    && /^\+?[\d\s().-]+$/.test(phone)
+    && (phone.match(/\d/g) || []).length >= 5
+}
+
 function validateEnquiry(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'Enter valid enquiry details.'
   const { name, email, phone = '', roomSlug = '', checkIn = '', checkOut = '', message, type = 'booking' } = payload
@@ -182,15 +190,16 @@ function validateEnquiry(payload) {
   const children = Number(payload.children ?? 0)
   const requestedRooms = Number(payload.rooms ?? 1)
   if (type !== 'booking' && type !== 'contact') return 'Enquiry type must be booking or contact.'
-  if (typeof name !== 'string' || name.trim().length < 1 || name.trim().length > 120) return 'Name must be between 1 and 120 characters.'
+  if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 120) return 'Name must be between 2 and 120 characters.'
   if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'Enter a valid email address.'
   if (typeof phone !== 'string' || phone.length > 40) return 'Phone number must be 40 characters or fewer.'
   if (typeof roomSlug !== 'string' || roomSlug.length > 100) return 'Choose a valid room.'
   if (!Number.isInteger(adults) || adults < 1 || adults > 20) return 'Adult count must be between 1 and 20.'
   if (!Number.isInteger(children) || children < 0 || children > 20) return 'Child count must be between 0 and 20.'
   if (!Number.isInteger(requestedRooms) || requestedRooms < 1 || requestedRooms > 10) return 'Room count must be between 1 and 10.'
-  if (typeof message !== 'string' || message.trim().length < 1 || message.trim().length > 2000) return 'Message must be between 1 and 2,000 characters.'
+  if (typeof message !== 'string' || message.trim().length > 2000 || (type === 'contact' && message.trim().length < 1)) return 'Message must be 2,000 characters or fewer and is required for contact enquiries.'
   if (type === 'booking') {
+    if (!isValidPhoneNumber(phone)) return 'Enter a valid primary guest phone number.'
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(roomSlug)) return 'Choose a room before sending a booking enquiry.'
     if (!isIsoDate(checkIn) || !isIsoDate(checkOut) || checkOut <= checkIn) return 'Choose valid arrival and departure dates.'
     if (checkIn < new Date().toISOString().slice(0, 10)) return 'Arrival date cannot be in the past.'
@@ -202,13 +211,14 @@ function validateEnquiry(payload) {
     const nextOfKinRelationship = payload.nextOfKinRelationship
     const nextOfKinPhone = payload.nextOfKinPhone
     const nextOfKinEmail = payload.nextOfKinEmail
+    if (payload.guestDataConsent !== true) return 'Confirm how your guest information may be used before sending your booking request.'
     if (!['passport', 'national_id', 'drivers_license', 'residence_permit'].includes(identityType)) return 'Choose a valid identification document type.'
     if (typeof identityNumber !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 -]{4,63}$/.test(identityNumber.trim())) return 'Enter a valid identification number.'
     if (typeof identityCountry !== 'string' || identityCountry.trim().length < 2 || identityCountry.trim().length > 80) return 'Enter the issuing country for your identification.'
     if (!isIsoDate(identityExpiry) || identityExpiry <= checkOut) return 'Identification must be valid through your departure date.'
     if (typeof nextOfKinName !== 'string' || nextOfKinName.trim().length < 2 || nextOfKinName.trim().length > 120) return 'Enter your next-of-kin full name.'
     if (typeof nextOfKinRelationship !== 'string' || nextOfKinRelationship.trim().length < 2 || nextOfKinRelationship.trim().length > 80) return 'Enter your relationship to your next of kin.'
-    if (typeof nextOfKinPhone !== 'string' || nextOfKinPhone.trim().length < 5 || nextOfKinPhone.trim().length > 40) return 'Enter a valid next-of-kin phone number.'
+    if (typeof nextOfKinPhone !== 'string' || !isValidPhoneNumber(nextOfKinPhone)) return 'Enter a valid next-of-kin phone number.'
     if (typeof nextOfKinEmail !== 'string' || nextOfKinEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextOfKinEmail.trim())) return 'Enter a valid next-of-kin email address.'
   }
   return null
@@ -1334,7 +1344,7 @@ async function handleApiRequest(request, response) {
         p_adults: Number(payload.adults ?? payload.guests ?? 1),
         p_children: Number(payload.children ?? 0),
         p_requested_rooms: Number(payload.rooms ?? 1),
-        p_message: payload.message.trim(),
+        p_message: payload.message.trim() || 'No special requests',
         p_identity_document_type: payload.identityDocumentType || null,
         p_identity_document_number: payload.identityDocumentNumber?.trim() || null,
         p_identity_document_country: payload.identityDocumentCountry?.trim() || null,
@@ -1343,6 +1353,7 @@ async function handleApiRequest(request, response) {
         p_next_of_kin_relationship: payload.nextOfKinRelationship?.trim() || null,
         p_next_of_kin_phone: payload.nextOfKinPhone?.trim() || null,
         p_next_of_kin_email: payload.nextOfKinEmail?.trim().toLowerCase() || null,
+        p_guest_data_consent: payload.guestDataConsent === true,
       })
       if (error) return sendJson(response, 502, { error: 'Could not save your enquiry. Please try again later.' })
       const savedEnquiry = Array.isArray(data) ? data[0] : null
