@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -171,6 +172,10 @@ function readJsonBody(request) {
   })
 }
 
+function isObjectPayload(payload) {
+  return payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+}
+
 function validateEnquiry(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'Enter valid enquiry details.'
   const { name, email, phone = '', roomSlug = '', checkIn = '', checkOut = '', message, type = 'booking' } = payload
@@ -190,6 +195,22 @@ function validateEnquiry(payload) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(roomSlug)) return 'Choose a room before sending a booking enquiry.'
     if (!isIsoDate(checkIn) || !isIsoDate(checkOut) || checkOut <= checkIn) return 'Choose valid arrival and departure dates.'
     if (checkIn < new Date().toISOString().slice(0, 10)) return 'Arrival date cannot be in the past.'
+    const identityType = payload.identityDocumentType
+    const identityNumber = payload.identityDocumentNumber
+    const identityCountry = payload.identityDocumentCountry
+    const identityExpiry = payload.identityDocumentExpiry
+    const nextOfKinName = payload.nextOfKinName
+    const nextOfKinRelationship = payload.nextOfKinRelationship
+    const nextOfKinPhone = payload.nextOfKinPhone
+    const nextOfKinEmail = payload.nextOfKinEmail
+    if (!['passport', 'national_id', 'drivers_license', 'residence_permit'].includes(identityType)) return 'Choose a valid identification document type.'
+    if (typeof identityNumber !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 -]{4,63}$/.test(identityNumber.trim())) return 'Enter a valid identification number.'
+    if (typeof identityCountry !== 'string' || identityCountry.trim().length < 2 || identityCountry.trim().length > 80) return 'Enter the issuing country for your identification.'
+    if (!isIsoDate(identityExpiry) || identityExpiry <= checkOut) return 'Identification must be valid through your departure date.'
+    if (typeof nextOfKinName !== 'string' || nextOfKinName.trim().length < 2 || nextOfKinName.trim().length > 120) return 'Enter your next-of-kin full name.'
+    if (typeof nextOfKinRelationship !== 'string' || nextOfKinRelationship.trim().length < 2 || nextOfKinRelationship.trim().length > 80) return 'Enter your relationship to your next of kin.'
+    if (typeof nextOfKinPhone !== 'string' || nextOfKinPhone.trim().length < 5 || nextOfKinPhone.trim().length > 40) return 'Enter a valid next-of-kin phone number.'
+    if (typeof nextOfKinEmail !== 'string' || nextOfKinEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextOfKinEmail.trim())) return 'Enter a valid next-of-kin email address.'
   }
   return null
 }
@@ -231,7 +252,7 @@ function canAcceptReservations(membership) {
       && (membership.access_level === 'department_manager' || (membership.permissions || []).includes('reservations.manage')))
 }
 
-async function authorizeHotelStaff(request, targetHotelId, authorize) {
+async function authorizeHotelStaff(request, targetHotelId, authorize, { allowIncompleteOnboarding = false } = {}) {
   if (!supabase) return { error: 'Hotel staff services are not configured.', status: 503 }
   const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
   if (!token) return { error: 'Sign in to a hotel staff account to continue.', status: 401 }
@@ -246,6 +267,15 @@ async function authorizeHotelStaff(request, targetHotelId, authorize) {
     .maybeSingle()
   if (membershipError) return { error: 'Could not verify hotel staff permissions.', status: 502 }
   if (!membership || !authorize(membership)) return { error: 'You do not have permission to perform this action.', status: 403 }
+  if (!allowIncompleteOnboarding) {
+    const { data: onboarding, error: onboardingError } = await supabase.from('employee_onboarding')
+      .select('status')
+      .eq('hotel_id', targetHotelId)
+      .eq('employee_id', user.id)
+      .maybeSingle()
+    if (onboardingError) return { error: 'Could not verify employee onboarding status.', status: 502 }
+    if (onboarding?.status !== 'complete') return { error: 'Complete employee onboarding and referee verification before using hotel staff services.', status: 403 }
+  }
   return { user, membership }
 }
 
@@ -270,16 +300,29 @@ async function sendEmail({ to, subject, html, text, idempotencyKey }) {
   if (!response.ok) throw new Error(`Transactional email delivery failed with status ${response.status}.`)
 }
 
-async function sendStaffInvitation({ email, displayName, department, hotelName, actionLink }) {
+async function sendEmployeeVerificationCode({ email, displayName, department, hotelName, code }) {
   const safeName = escapeHtml(displayName)
-  const safeHotelName = escapeHtml(hotelName)
   const safeDepartment = escapeHtml(department)
-  const safeLink = escapeHtml(actionLink)
+  const safeHotelName = escapeHtml(hotelName)
   await sendEmail({
     to: email,
-    subject: `Your ${safeHotelName} team account`,
-    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>Welcome to ${safeHotelName}</h1><p>Hello ${safeName},</p><p>Your hotel team account is ready for <strong>${safeDepartment}</strong>.</p><p><a href="${safeLink}" style="display:inline-block;padding:14px 22px;background:#21483b;color:#fff;text-decoration:none;border-radius:6px">Activate your secure account</a></p><p>This one-time link is personal to you. Do not forward it. If it expires, use the password reset option on the hotel team sign-in page.</p></div>`,
-    text: `Welcome to ${hotelName}, ${displayName}. Your team account is ready for ${department}. Activate your secure account: ${actionLink}. This one-time link is personal to you. If it expires, use password reset on the hotel team sign-in page.`,
+    subject: `Your approved ${safeHotelName} employee account`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>Your employee account is approved.</h1><p>Hello ${safeName},</p><p>Your request to join <strong>${safeHotelName}</strong> in ${safeDepartment} has been approved. Enter this one-time code on the Hotel team sign-in page to begin your secure onboarding:</p><p style="font-size:30px;font-weight:700;letter-spacing:8px">${escapeHtml(code)}</p><p>This code expires shortly and is for your use only. The hotel will never ask you to forward it.</p></div>`,
+    text: `Hello ${displayName}, your employee account for ${hotelName} (${department}) is approved. Enter this one-time code on the Hotel team sign-in page: ${code}. The code expires shortly. Do not forward it.`,
+  })
+}
+
+async function sendStaffAccountRequestNotification({ email, displayName, department, hotelName, requestId }) {
+  const safeName = escapeHtml(displayName)
+  const safeDepartment = escapeHtml(department)
+  const safeHotelName = escapeHtml(hotelName)
+  const reviewUrl = `${publicSiteUrl}/`
+  await sendEmail({
+    to: email,
+    subject: `Employee access request · ${safeHotelName}`,
+    idempotencyKey: `staff-account-request-${requestId}-${createHash('sha256').update(email.toLowerCase()).digest('hex').slice(0, 12)}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>A hotel team access request needs review.</h1><p>${safeName} has requested consideration for a position in ${safeDepartment} at ${safeHotelName}.</p><p>Review the application in the protected People &amp; Culture workspace. No employee login is created until an authorized General Manager or HR manager approves it.</p><p><a href="${escapeHtml(reviewUrl)}">Open the hotel team workspace</a></p></div>`,
+    text: `${displayName} has requested consideration for a position in ${department} at ${hotelName}. Review it in the protected People & Culture workspace. No employee login is created until an authorized General Manager or HR manager approves it: ${reviewUrl}`,
   })
 }
 
@@ -447,6 +490,99 @@ async function handleApiRequest(request, response) {
       return sendJson(response, 200, { status: 'ok', database: Boolean(supabase && hotelId) })
     }
 
+    if (method === 'POST' && url.pathname === '/api/public/staff-account-requests') {
+      if (!allowRequest(request)) return sendJson(response, 429, { error: 'Too many requests. Please try again in a minute.' })
+      if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+        return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+      }
+      let payload
+      try {
+        payload = await readJsonBody(request)
+      } catch (error) {
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the application.' })
+      }
+      if (!isObjectPayload(payload)) return sendJson(response, 400, { error: 'Enter valid employee application details.' })
+      const displayName = typeof payload.displayName === 'string' ? payload.displayName.trim() : ''
+      const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
+      const phone = typeof payload.phone === 'string' ? payload.phone.trim() : ''
+      const department = typeof payload.department === 'string' ? payload.department : ''
+      const preferredPosition = typeof payload.preferredPosition === 'string' ? payload.preferredPosition.trim() : ''
+      const experienceSummary = typeof payload.experienceSummary === 'string' ? payload.experienceSummary.trim() : ''
+      if (displayName.length < 2 || displayName.length > 120) return sendJson(response, 400, { error: 'Enter your full name.' })
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(response, 400, { error: 'Enter a valid email address.' })
+      if (phone.length < 5 || phone.length > 40) return sendJson(response, 400, { error: 'Enter a valid phone number.' })
+      if (preferredPosition.length < 2 || preferredPosition.length > 120) return sendJson(response, 400, { error: 'Enter the position you are applying for.' })
+      if (experienceSummary.length > 2000) return sendJson(response, 400, { error: 'Keep your experience summary under 2,000 characters.' })
+      if (!supabase || !hotelId) return sendJson(response, 503, { error: 'Employee application is not configured. Please contact the hotel directly.' })
+      const { data: departmentRecord, error: departmentError } = await supabase.from('hotel_departments')
+        .select('name').eq('hotel_id', hotelId).eq('code', department).maybeSingle()
+      if (departmentError || !departmentRecord) return sendJson(response, 400, { error: 'Choose a valid hotel department.' })
+      const { data: requestRow, error: requestError } = await supabase.from('staff_account_requests')
+        .insert({
+          hotel_id: hotelId,
+          display_name: displayName,
+          email,
+          phone,
+          requested_department: department,
+          preferred_position: preferredPosition,
+          experience_summary: experienceSummary,
+        })
+        .select('id')
+        .single()
+      if (requestError) {
+        return sendJson(response, requestError.code === '23505' ? 409 : 502, {
+          error: requestError.code === '23505'
+            ? 'An application for this email is already awaiting review.'
+            : 'Could not save your employee access request.',
+        })
+      }
+      const { data: members, error: membersError } = await supabase.from('hotel_members')
+        .select('user_id, access_level, department, permissions')
+        .eq('hotel_id', hotelId)
+        .eq('active', true)
+      if (membersError) {
+        await supabase.from('staff_account_requests').update({ notification_status: 'failed', notification_error: 'Could not load hotel approvers.' }).eq('id', requestRow.id)
+        return sendJson(response, 202, { received: true, requestId: requestRow.id, notification: 'failed', message: 'Your request was saved, but the hotel approvers could not be notified. Contact the hotel directly.' })
+      }
+      const approvers = (members || []).filter(canManageHotelAccounts)
+      const recipients = await Promise.all(approvers.map(async (member) => {
+        const { data, error } = await supabase.auth.admin.getUserById(member.user_id)
+        if (error) return null
+        return data.user?.email || null
+      }))
+      const validRecipients = [...new Set(recipients.filter((recipient) => typeof recipient === 'string' && recipient.length > 0))]
+      const { data: hotel } = await supabase.from('hotels').select('name').eq('id', hotelId).maybeSingle()
+      const notifications = await Promise.allSettled(validRecipients.map((recipient) => sendStaffAccountRequestNotification({
+        email: recipient,
+        displayName,
+        department: departmentRecord.name,
+        hotelName: hotel?.name || 'the hotel',
+        requestId: requestRow.id,
+      })))
+      const failedNotifications = notifications.filter((result) => result.status === 'rejected')
+      if (!validRecipients.length || failedNotifications.length) {
+        const notificationError = !validRecipients.length
+          ? 'No authorized GM or HR approver has a verified email address.'
+          : 'One or more approval notifications could not be delivered.'
+        await supabase.from('staff_account_requests')
+          .update({ notification_status: 'failed', notification_error: notificationError })
+          .eq('id', requestRow.id)
+        return sendJson(response, 202, {
+          received: true,
+          requestId: requestRow.id,
+          notification: 'failed',
+          message: 'Your request was saved, but an approver notification could not be delivered. Contact the hotel directly.',
+        })
+      }
+      const { error: notificationUpdateError } = await supabase.from('staff_account_requests')
+        .update({ notification_status: 'sent', notification_error: null })
+        .eq('id', requestRow.id)
+      if (notificationUpdateError) {
+        return sendJson(response, 202, { received: true, requestId: requestRow.id, notification: 'unknown', message: 'Your request was saved; notification delivery status could not be confirmed.' })
+      }
+      return sendJson(response, 201, { received: true, requestId: requestRow.id, notification: 'sent' })
+    }
+
     if (method === 'GET' && url.pathname === '/api/staff/departments') {
       const targetHotelId = url.searchParams.get('hotelId') || ''
       const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
@@ -459,139 +595,333 @@ async function handleApiRequest(request, response) {
       return sendJson(response, 200, { departments: departments || [], sections: sections || [] })
     }
 
-    if (method === 'POST' && url.pathname === '/api/staff/accounts') {
+    if (method === 'GET' && url.pathname === '/api/staff/account-requests') {
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const { data: requests, error } = await supabase.from('staff_account_requests')
+        .select('id, display_name, email, phone, requested_department, preferred_position, experience_summary, status, notification_status, created_at')
+        .eq('hotel_id', targetHotelId)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: true })
+        .limit(100)
+      if (error) return sendJson(response, 502, { error: 'Could not load employee account requests.' })
+      return sendJson(response, 200, { requests: requests || [] })
+    }
+
+    if (method === 'POST' && url.pathname === '/api/staff/onboarding') {
+      if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+        return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+      }
       let payload
       try {
         payload = await readJsonBody(request)
       } catch (error) {
-        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the account request.' })
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the onboarding details.' })
       }
+      if (!isObjectPayload(payload)) return sendJson(response, 400, { error: 'Enter valid employee onboarding details.' })
       const targetHotelId = typeof payload.hotelId === 'string' ? payload.hotelId : ''
-      const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
+      const authorization = await authorizeHotelStaff(request, targetHotelId, () => true, { allowIncompleteOnboarding: true })
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
-      if (emailConfigurationError()) return sendJson(response, 503, { error: emailConfigurationError() })
+      const employeeId = authorization.user.id
+      const credentialsSummary = typeof payload.credentialsSummary === 'string' ? payload.credentialsSummary.trim() : ''
+      const legalName = typeof payload.legalName === 'string' ? payload.legalName.trim() : ''
+      const dateOfBirth = typeof payload.dateOfBirth === 'string' ? payload.dateOfBirth : ''
+      const homeAddress = typeof payload.homeAddress === 'string' ? payload.homeAddress.trim() : ''
+      const personalPhone = typeof payload.personalPhone === 'string' ? payload.personalPhone.trim() : ''
+      const nextOfKinName = typeof payload.nextOfKinName === 'string' ? payload.nextOfKinName.trim() : ''
+      const nextOfKinRelationship = typeof payload.nextOfKinRelationship === 'string' ? payload.nextOfKinRelationship.trim() : ''
+      const nextOfKinPhone = typeof payload.nextOfKinPhone === 'string' ? payload.nextOfKinPhone.trim() : ''
+      const nextOfKinEmail = typeof payload.nextOfKinEmail === 'string' ? payload.nextOfKinEmail.trim().toLowerCase() : ''
+      const refereeName = typeof payload.refereeName === 'string' ? payload.refereeName.trim() : ''
+      const refereeRelationship = typeof payload.refereeRelationship === 'string' ? payload.refereeRelationship.trim() : ''
+      const refereeEmail = typeof payload.refereeEmail === 'string' ? payload.refereeEmail.trim().toLowerCase() : ''
+      const profilePhotoPath = typeof payload.profilePhotoPath === 'string' ? payload.profilePhotoPath : ''
+      if (credentialsSummary.length < 2 || credentialsSummary.length > 5000) return sendJson(response, 400, { error: 'Enter your qualifications and work credentials, or state that you have none (maximum 5,000 characters).' })
+      if (legalName.length < 2 || legalName.length > 160) return sendJson(response, 400, { error: 'Enter your full legal name.' })
+      if (!isIsoDate(dateOfBirth) || dateOfBirth >= new Date().toISOString().slice(0, 10)) return sendJson(response, 400, { error: 'Enter a valid date of birth.' })
+      if (homeAddress.length < 8 || homeAddress.length > 500) return sendJson(response, 400, { error: 'Enter your complete residential address.' })
+      if (personalPhone.length < 5 || personalPhone.length > 40) return sendJson(response, 400, { error: 'Enter a valid personal phone number.' })
+      if (nextOfKinName.length < 2 || nextOfKinName.length > 120 || nextOfKinRelationship.length < 2 || nextOfKinRelationship.length > 80) return sendJson(response, 400, { error: 'Enter complete next-of-kin name and relationship details.' })
+      if (nextOfKinPhone.length < 5 || nextOfKinPhone.length > 40 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextOfKinEmail)) return sendJson(response, 400, { error: 'Enter valid next-of-kin contact details.' })
+      if (refereeName.length < 2 || refereeName.length > 120 || refereeRelationship.length < 2 || refereeRelationship.length > 80) return sendJson(response, 400, { error: 'Enter complete referee name and relationship details.' })
+      if (refereeEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(refereeEmail) || refereeEmail === authorization.user.email?.toLowerCase()) return sendJson(response, 400, { error: 'Enter a valid referee email address different from your own.' })
+      if (!profilePhotoPath.startsWith(`${targetHotelId}/${employeeId}/`) || profilePhotoPath.includes('..')) return sendJson(response, 400, { error: 'Upload your profile photo to the private employee photo area.' })
+      const photoName = profilePhotoPath.split('/').pop() || ''
+      if (!/\.(jpe?g|png|webp)$/i.test(photoName)) return sendJson(response, 400, { error: 'Profile photo must be a JPEG, PNG, or WebP image.' })
+      const { data: photo, error: photoError } = await supabase.storage.from('staff-onboarding')
+        .list(`${targetHotelId}/${employeeId}`, { search: photoName, limit: 1 })
+      if (photoError || !photo?.some((item) => item.name === photoName)) return sendJson(response, 400, { error: 'The profile photo could not be verified in private storage.' })
+      const { data: profile, error: profileError } = await supabase.from('profiles')
+        .select('display_name')
+        .eq('id', employeeId)
+        .single()
+      if (profileError || !profile) return sendJson(response, 502, { error: 'Could not load employee account details.' })
 
-      const displayName = typeof payload.displayName === 'string' ? payload.displayName.trim() : ''
-      const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
-      const phone = typeof payload.phone === 'string' ? payload.phone.trim() : ''
-      const department = typeof payload.department === 'string' ? payload.department : ''
+      const verificationToken = randomBytes(32).toString('hex')
+      const tokenHash = createHash('sha256').update(verificationToken).digest('hex')
+      const { error: onboardingError } = await supabase.from('employee_onboarding').upsert({
+        hotel_id: targetHotelId,
+        employee_id: employeeId,
+        legal_name: legalName,
+        date_of_birth: dateOfBirth,
+        home_address: homeAddress,
+        personal_phone: personalPhone,
+        credentials_summary: credentialsSummary,
+        next_of_kin_name: nextOfKinName,
+        next_of_kin_relationship: nextOfKinRelationship,
+        next_of_kin_phone: nextOfKinPhone,
+        next_of_kin_email: nextOfKinEmail,
+        referee_name: refereeName,
+        referee_relationship: refereeRelationship,
+        referee_email: refereeEmail,
+        profile_photo_path: profilePhotoPath,
+        status: 'awaiting_referee',
+        referee_token_hash: tokenHash,
+        referee_token_expires_at: new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(),
+        referee_verified_at: null,
+        submitted_at: new Date().toISOString(),
+      }, { onConflict: 'hotel_id,employee_id' })
+      if (onboardingError) return sendJson(response, 502, { error: 'Could not save your private employee onboarding details.' })
+      const { error: profileUpdateError } = await supabase.from('profiles')
+        .update({
+          display_name: legalName,
+          phone: personalPhone,
+          avatar_path: profilePhotoPath,
+        })
+        .eq('id', employeeId)
+      if (profileUpdateError) return sendJson(response, 502, { error: 'Onboarding details were saved, but your employee profile could not be updated.' })
+
+      const verificationUrl = `${publicSiteUrl}/api/public/staff-referee/verify?token=${verificationToken}`
+      const safeRefereeName = escapeHtml(refereeName)
+      const safeEmployeeName = escapeHtml(profile.display_name || authorization.user.user_metadata?.display_name || 'Hotel employee')
+      const safeHotelName = escapeHtml((await supabase.from('hotels').select('name').eq('id', targetHotelId).single()).data?.name || 'the hotel')
+      try {
+        await sendEmail({
+          to: refereeEmail,
+          subject: `Employment reference confirmation · ${safeHotelName}`,
+          idempotencyKey: `staff-referee-${tokenHash}`,
+          html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>Employment reference confirmation</h1><p>Hello ${safeRefereeName},</p><p>${safeEmployeeName} has named you as a professional referee for an employee application at ${safeHotelName}. If you agree to provide a reference, use the secure confirmation below. This confirms your identity and consent to be contacted; it does not submit a reference or guarantee employment.</p><p><a href="${escapeHtml(verificationUrl)}" style="display:inline-block;padding:14px 22px;background:#21483b;color:#fff;text-decoration:none;border-radius:6px">Confirm as referee</a></p><p>If you do not know this person or did not expect this message, you may ignore it.</p></div>`,
+          text: `Hello ${refereeName}, ${profile.display_name || 'A hotel employee'} has named you as a professional referee for an employee application at ${safeHotelName}. Confirm your identity and consent to be contacted: ${verificationUrl}. This does not submit a reference or guarantee employment. Ignore this email if unexpected.`,
+        })
+      } catch {
+        return sendJson(response, 502, { error: 'Your details were saved, but the referee verification email could not be delivered. Resubmit to try again.' })
+      }
+      return sendJson(response, 200, { status: 'awaiting_referee', message: 'Your details are saved. Employee workspace access will unlock after your referee confirms.' })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/public/staff-referee/verify') {
+      const token = url.searchParams.get('token') || ''
+      if (!/^[a-f0-9]{64}$/i.test(token)) return sendJson(response, 400, { error: 'This referee confirmation link is invalid.' })
+      response.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy': "default-src 'none'; form-action 'self'; style-src 'unsafe-inline'",
+      })
+      response.end(`<main style="font:16px Arial,sans-serif;max-width:620px;margin:12vh auto;padding:32px;color:#26382f;border:1px solid #e8e5de"><h1>Confirm as a professional referee</h1><p>Confirm that you are the named referee and consent to be contacted. This does not submit a reference or guarantee employment.</p><form method="post" action="/api/public/staff-referee/verify"><input type="hidden" name="token" value="${escapeHtml(token)}"><button style="padding:14px 22px;background:#21483b;color:#fff;border:0;border-radius:6px">Confirm my identity and consent</button></form></main>`)
+      return
+    }
+
+    if (method === 'POST' && url.pathname === '/api/public/staff-referee/verify') {
+      if (!supabase) return sendJson(response, 503, { error: 'Referee verification is not configured.' })
+      let token = ''
+      if ((request.headers['content-type'] || '').toLowerCase().includes('application/x-www-form-urlencoded')) {
+        const chunks = []
+        for await (const chunk of request) chunks.push(chunk)
+        const params = new URLSearchParams(Buffer.concat(chunks).toString('utf8'))
+        token = params.get('token') || ''
+      } else {
+        try {
+          token = String((await readJsonBody(request)).token || '')
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read referee confirmation.' })
+        }
+      }
+      if (!/^[a-f0-9]{64}$/i.test(token)) return sendJson(response, 400, { error: 'This referee confirmation link is invalid.' })
+      const tokenHash = createHash('sha256').update(token).digest('hex')
+      const { data: record, error: verificationError } = await supabase.from('employee_onboarding')
+        .update({
+          status: 'complete',
+          referee_verified_at: new Date().toISOString(),
+          referee_token_hash: null,
+          referee_token_expires_at: null,
+        })
+        .eq('referee_token_hash', tokenHash)
+        .eq('status', 'awaiting_referee')
+        .gt('referee_token_expires_at', new Date().toISOString())
+        .select('id')
+        .maybeSingle()
+      const verified = !verificationError && Boolean(record)
+      if (verified) {
+        const { data: onboarding } = await supabase.from('employee_onboarding')
+          .select('hotel_id, employee_id')
+          .eq('id', record.id)
+          .maybeSingle()
+        if (onboarding) {
+          const { data: approvers } = await supabase.from('hotel_members')
+            .select('user_id, access_level, department, permissions')
+            .eq('hotel_id', onboarding.hotel_id)
+            .eq('active', true)
+          const emails = await Promise.all((approvers || []).filter(canManageHotelAccounts).map(async (member) => {
+            const { data } = await supabase.auth.admin.getUserById(member.user_id)
+            return data.user?.email || null
+          }))
+          const recipients = [...new Set(emails.filter((email) => typeof email === 'string' && email.length > 0))]
+          await Promise.allSettled(recipients.map((email) => sendEmail({
+            to: email,
+            subject: 'Employee onboarding referee verified',
+            idempotencyKey: `referee-verified-${record.id}-${createHash('sha256').update(email.toLowerCase()).digest('hex').slice(0, 12)}`,
+            html: '<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>Employee onboarding verification complete.</h1><p>A named professional referee has confirmed their identity and consent. The employee onboarding record is ready for authorized GM/HR review.</p></div>',
+            text: 'A named professional referee has confirmed their identity and consent. The employee onboarding record is ready for authorized GM/HR review.',
+          })))
+        }
+      }
+      response.writeHead(verified ? 200 : 410, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+      })
+      response.end(`<main style="font:16px Arial,sans-serif;max-width:620px;margin:12vh auto;padding:32px;color:#26382f;border:1px solid #e8e5de"><h1>${verified ? 'Reference contact confirmed.' : 'This link has expired or was already used.'}</h1><p>${verified ? 'Thank you. Your confirmation has been securely recorded. The employee can now continue to their hotel workspace.' : 'Ask the employee to contact the hotel HR team to request a new verification email.'}</p></main>`)
+      return
+    }
+
+    const accountRequestAction = url.pathname.match(/^\/api\/staff\/account-requests\/([0-9a-f-]{36})\/(approve|reject)$/i)
+    if (method === 'POST' && accountRequestAction) {
+      const [, requestId, action] = accountRequestAction
+      let payload = {}
+      if (action === 'approve') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        try {
+          payload = await readJsonBody(request)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read the approval details.' })
+        }
+        if (!isObjectPayload(payload)) return sendJson(response, 400, { error: 'Enter valid employee approval details.' })
+      }
+      if (!supabase) return sendJson(response, 503, { error: 'Hotel staff services are not configured.' })
+      const { data: accountRequest, error: accountRequestError } = await supabase
+        .from('staff_account_requests')
+        .select('*')
+        .eq('id', requestId)
+        .maybeSingle()
+      if (accountRequestError || !accountRequest) return sendJson(response, 404, { error: 'Employee account request not found.' })
+      const authorization = await authorizeHotelStaff(request, accountRequest.hotel_id, canManageHotelAccounts)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      if (accountRequest.status !== 'pending') return sendJson(response, 409, { error: 'This employee account request has already been reviewed.' })
+
+      if (action === 'reject') {
+        const { error: rejectionError } = await supabase.from('staff_account_requests')
+          .update({ status: 'rejected', reviewed_by: authorization.user.id, reviewed_at: new Date().toISOString() })
+          .eq('id', requestId)
+          .eq('status', 'pending')
+        if (rejectionError) return sendJson(response, 502, { error: 'Could not record the application decision.' })
+        return sendJson(response, 200, { rejected: true })
+      }
+
+      if (emailConfigurationError()) return sendJson(response, 503, { error: emailConfigurationError() })
       const accessLevel = typeof payload.accessLevel === 'string' ? payload.accessLevel : 'department_staff'
       const subsection = typeof payload.subsection === 'string' && payload.subsection ? payload.subsection : null
-      const permissions = Array.isArray(payload.permissions)
-        ? payload.permissions.filter((permission) => typeof permission === 'string').map((permission) => permission.trim()).filter(Boolean).slice(0, 30)
-        : []
-      if (displayName.length < 2 || displayName.length > 120) return sendJson(response, 400, { error: 'Enter an employee name between 2 and 120 characters.' })
-      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(response, 400, { error: 'Enter a valid employee email address.' })
-      if (phone.length > 40) return sendJson(response, 400, { error: 'Phone number must be 40 characters or fewer.' })
-      if (!['general_manager', 'managing_director', 'department_manager', 'subsection_manager', 'department_staff'].includes(accessLevel)) {
-        return sendJson(response, 400, { error: 'Choose a valid employee access level.' })
+      if (!['department_staff', 'subsection_manager', 'department_manager'].includes(accessLevel)) {
+        return sendJson(response, 400, { error: 'Choose an allowed department access level.' })
       }
-      if (accessLevel === 'general_manager') return sendJson(response, 400, { error: 'General Manager assignment requires trusted administrator provisioning.' })
-      if (accessLevel === 'managing_director' && authorization.membership.access_level !== 'general_manager') {
-        return sendJson(response, 403, { error: 'Only the General Manager can provision a Managing Director account.' })
-      }
-      const { data: departmentRecord, error: departmentError } = accessLevel === 'managing_director'
-        ? { data: { name: 'Hotel leadership' }, error: null }
-        : await supabase.from('hotel_departments')
-          .select('name')
-          .eq('hotel_id', targetHotelId)
-          .eq('code', department)
-          .maybeSingle()
-      if (departmentError || !departmentRecord) return sendJson(response, 400, { error: 'Choose a department in this hotel.' })
-      let sectionRecord = null
-      if (accessLevel !== 'managing_director' && accessLevel !== 'general_manager' && accessLevel !== 'department_manager') {
-        if (!subsection) return sendJson(response, 400, { error: 'Choose a department subsection for this employee.' })
-        const { data, error } = await supabase.from('hotel_department_sections')
+      if (accessLevel === 'department_manager' && subsection) return sendJson(response, 400, { error: 'Department managers do not use a subsection assignment.' })
+      if (accessLevel !== 'department_manager' && !subsection) return sendJson(response, 400, { error: 'Choose a department subsection for this employee.' })
+      if (subsection) {
+        const { data: section, error: sectionError } = await supabase.from('hotel_department_sections')
           .select('code')
-          .eq('hotel_id', targetHotelId)
-          .eq('department_code', department)
+          .eq('hotel_id', accountRequest.hotel_id)
+          .eq('department_code', accountRequest.requested_department)
           .eq('code', subsection)
           .maybeSingle()
-        if (error || !data) return sendJson(response, 400, { error: 'Choose a valid subsection in the selected department.' })
-        sectionRecord = data
+        if (sectionError || !section) return sendJson(response, 400, { error: 'Choose a valid subsection in the applicant’s department.' })
       }
-      const isLeadershipRole = accessLevel === 'managing_director'
-      const membershipDepartment = isLeadershipRole ? null : department
-      const membershipSubsection = isLeadershipRole || accessLevel === 'department_manager' ? null : subsection
-      const legacyRoles = {
-        housekeeping: 'housekeeping',
-        guest_services: 'front_desk',
-        event_planning: 'supervisor',
-        sales_marketing: 'supervisor',
-        food_preparation: 'kitchen',
-        food_beverage: 'bar',
-        purchasing: 'supervisor',
-        accounts: 'finance',
-        security: 'supervisor',
-        information_technology: 'supervisor',
-        maintenance: 'maintenance',
-        human_resources: 'hr',
-        spa_wellness: 'supervisor',
-      }
-      const legacyRole = isLeadershipRole ? 'manager' : accessLevel === 'department_manager' ? 'manager'
-        : accessLevel === 'subsection_manager' ? 'supervisor' : legacyRoles[department]
-      if (!legacyRole) return sendJson(response, 400, { error: 'The selected department cannot be provisioned.' })
+      const { data: hotel, error: hotelError } = await supabase.from('hotels')
+        .select('name')
+        .eq('id', accountRequest.hotel_id)
+        .single()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not load hotel account details.' })
+      const { data: departmentRecord, error: departmentError } = await supabase.from('hotel_departments')
+        .select('name')
+        .eq('hotel_id', accountRequest.hotel_id)
+        .eq('code', accountRequest.requested_department)
+        .single()
+      if (departmentError) return sendJson(response, 502, { error: 'Could not load the requested department.' })
 
-      const { data: hotel, error: hotelError } = await supabase.from('hotels').select('name').eq('id', targetHotelId).single()
-      if (hotelError) return sendJson(response, 502, { error: 'Could not load the hotel account details.' })
       const { data: invitation, error: invitationError } = await supabase.auth.admin.generateLink({
         type: 'invite',
-        email,
+        email: accountRequest.email,
         options: {
-          data: { display_name: displayName, account_type: 'staff' },
+          data: { display_name: accountRequest.display_name, account_type: 'staff', phone: accountRequest.phone },
           redirectTo: `${publicSiteUrl}/`,
         },
       })
-      if (invitationError || !invitation?.user?.id || !invitation.properties?.action_link) {
+      const otp = invitation?.properties?.email_otp
+      if (invitationError || !invitation?.user?.id || typeof otp !== 'string' || !otp) {
         const duplicate = invitationError?.code === 'email_exists'
           || invitationError?.code === 'user_already_exists'
           || /already (registered|exists)/i.test(invitationError?.message || '')
         return sendJson(response, duplicate ? 409 : 502, {
           error: duplicate
-            ? 'An account already uses this email. Ask the employee to sign in or request an access update.'
-            : 'Could not create a secure employee invitation.',
+            ? 'An account already uses this email. Verify the applicant’s identity and resolve that account before approval.'
+            : 'Could not create a secure employee verification code.',
         })
       }
-
+      const legacyRoles = {
+        housekeeping: 'housekeeping', guest_services: 'front_desk', event_planning: 'supervisor',
+        sales_marketing: 'supervisor', food_preparation: 'kitchen', food_beverage: 'bar',
+        purchasing: 'supervisor', accounts: 'finance', security: 'supervisor',
+        information_technology: 'supervisor', maintenance: 'maintenance',
+        human_resources: 'hr', spa_wellness: 'supervisor',
+      }
       const { error: membershipError } = await supabase.from('hotel_members').insert({
-        hotel_id: targetHotelId,
+        hotel_id: accountRequest.hotel_id,
         user_id: invitation.user.id,
-        role: legacyRole,
-        department: membershipDepartment,
-        subsection: membershipSubsection,
+        role: accessLevel === 'department_manager' ? 'manager' : accessLevel === 'subsection_manager' ? 'supervisor' : legacyRoles[accountRequest.requested_department],
+        department: accountRequest.requested_department,
+        subsection: accessLevel === 'department_manager' ? null : subsection,
         access_level: accessLevel,
-        permissions,
+        permissions: [],
         invited_by: authorization.user.id,
       })
       if (membershipError) {
         await supabase.auth.admin.deleteUser(invitation.user.id)
-        return sendJson(response, 409, { error: 'The employee account could not be assigned to this department. Check for an existing hotel membership.' })
+        return sendJson(response, 409, { error: 'The employee account could not be assigned to this department.' })
       }
       try {
-        await sendStaffInvitation({
-          email,
-          displayName,
-          department: isLeadershipRole ? 'hotel leadership' : departmentRecord.name,
+        await sendEmployeeVerificationCode({
+          email: accountRequest.email,
+          displayName: accountRequest.display_name,
+          department: departmentRecord.name,
           hotelName: hotel.name,
-          actionLink: invitation.properties.action_link,
+          code: otp,
         })
       } catch {
         const { error: rollbackMembershipError } = await supabase.from('hotel_members')
-          .delete().eq('hotel_id', targetHotelId).eq('user_id', invitation.user.id)
+          .delete().eq('hotel_id', accountRequest.hotel_id).eq('user_id', invitation.user.id)
         const { error: rollbackUserError } = await supabase.auth.admin.deleteUser(invitation.user.id)
-        if (rollbackMembershipError || rollbackUserError) {
-          console.error('Could not roll back an employee invitation after email delivery failed.')
-        }
-        return sendJson(response, 502, { error: 'The employee account was not activated because the invitation email could not be delivered. Verify email configuration and try again.' })
+        if (rollbackMembershipError || rollbackUserError) console.error('Could not roll back an employee approval after verification email delivery failed.')
+        return sendJson(response, 502, { error: 'The employee account was not activated because the one-time verification code could not be delivered.' })
       }
-      return sendJson(response, 201, {
-        invited: true,
-        displayName,
-        email,
-        department: membershipDepartment,
-        subsection: sectionRecord?.code || membershipSubsection,
-        accessLevel,
-      })
+      const { error: approvalError } = await supabase.from('staff_account_requests')
+        .update({
+          status: 'approved',
+          reviewed_by: authorization.user.id,
+          reviewed_at: new Date().toISOString(),
+          created_user_id: invitation.user.id,
+        })
+        .eq('id', requestId)
+        .eq('status', 'pending')
+      if (approvalError) return sendJson(response, 502, { error: 'The invitation was sent, but the approval record could not be updated. Contact the hotel administrator.' })
+      return sendJson(response, 200, { approved: true, email: accountRequest.email })
+    }
+
+    if (method === 'POST' && url.pathname === '/api/staff/accounts') {
+      return sendJson(response, 410, { error: 'Direct employee account creation has been retired. Submit an employee application and wait for GM/HR approval.' })
     }
 
     if (method === 'GET' && url.pathname === '/api/staff/tasks/assignees') {
@@ -644,14 +974,151 @@ async function handleApiRequest(request, response) {
       const authorization = await authorizeHotelStaff(request, targetHotelId, canViewBookingEnquiries)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
       const { data: enquiries, error } = await supabase.from('public_hotel_enquiries')
-        .select('id, guest_name, guest_email, guest_phone, requested_room_type, check_in, check_out, adults, children, requested_rooms, message, status, created_at')
+        .select('id, guest_name, guest_email, guest_phone, requested_room_type, check_in, check_out, adults, children, requested_rooms, message, status, created_at, identity_document_type, identity_document_number, identity_document_country, identity_document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email')
         .eq('hotel_id', targetHotelId)
         .eq('enquiry_type', 'booking')
         .in('status', ['new', 'reviewing', 'responded'])
         .order('created_at', { ascending: true })
         .limit(100)
       if (error) return sendJson(response, 502, { error: 'Could not load booking enquiries.' })
-      return sendJson(response, 200, { enquiries: enquiries || [] })
+      const safeEnquiries = (enquiries || []).map((enquiry) => {
+        const { identity_document_number: documentNumber, ...details } = enquiry
+        return {
+          ...details,
+          identity_document_number_masked: documentNumber
+            ? `••••${String(documentNumber).slice(-4)}`
+            : '',
+        }
+      })
+      return sendJson(response, 200, { enquiries: safeEnquiries })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/staff/guest-identities') {
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      const canViewBookingEnquiries = (membership) => ['general_manager', 'managing_director'].includes(membership.access_level)
+        || (membership.department === 'guest_services' && (
+          membership.access_level === 'department_manager'
+          || (membership.permissions || []).includes('reservations.view')
+          || (membership.permissions || []).includes('reservations.manage')
+        ))
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canViewBookingEnquiries)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const { data: records, error } = await supabase.from('guest_identity_records')
+        .select('reservation_id, document_type, document_number, document_country, document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email')
+        .eq('hotel_id', targetHotelId)
+        .order('created_at', { ascending: false })
+        .limit(500)
+      if (error) return sendJson(response, 502, { error: 'Could not load reservation identity summaries.' })
+      const summaries = (records || []).map(({ document_number: documentNumber, ...record }) => ({
+        ...record,
+        document_number_masked: documentNumber ? `••••${String(documentNumber).slice(-4)}` : '',
+      }))
+      return sendJson(response, 200, { identities: summaries })
+    }
+
+    if (method === 'POST' && url.pathname === '/api/staff/reservations') {
+      if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+        return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+      }
+      let payload
+      try {
+        payload = await readJsonBody(request)
+      } catch (error) {
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the reservation details.' })
+      }
+      if (!isObjectPayload(payload)) return sendJson(response, 400, { error: 'Enter valid reservation details.' })
+      const targetHotelId = typeof payload.hotelId === 'string' ? payload.hotelId : ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canAcceptReservations)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const guestName = typeof payload.guestName === 'string' ? payload.guestName.trim() : ''
+      const guestEmail = typeof payload.guestEmail === 'string' ? payload.guestEmail.trim().toLowerCase() : ''
+      const guestPhone = typeof payload.guestPhone === 'string' ? payload.guestPhone.trim() : ''
+      const roomId = typeof payload.roomId === 'string' ? payload.roomId : ''
+      const checkIn = typeof payload.checkIn === 'string' ? payload.checkIn : ''
+      const checkOut = typeof payload.checkOut === 'string' ? payload.checkOut : ''
+      const amount = Number(payload.amount)
+      const documentType = typeof payload.identityDocumentType === 'string' ? payload.identityDocumentType : ''
+      const documentNumber = typeof payload.identityDocumentNumber === 'string' ? payload.identityDocumentNumber.trim() : ''
+      const documentCountry = typeof payload.identityDocumentCountry === 'string' ? payload.identityDocumentCountry.trim() : ''
+      const documentExpiry = typeof payload.identityDocumentExpiry === 'string' ? payload.identityDocumentExpiry : ''
+      const nextOfKinName = typeof payload.nextOfKinName === 'string' ? payload.nextOfKinName.trim() : ''
+      const nextOfKinRelationship = typeof payload.nextOfKinRelationship === 'string' ? payload.nextOfKinRelationship.trim() : ''
+      const nextOfKinPhone = typeof payload.nextOfKinPhone === 'string' ? payload.nextOfKinPhone.trim() : ''
+      const nextOfKinEmail = typeof payload.nextOfKinEmail === 'string' ? payload.nextOfKinEmail.trim().toLowerCase() : ''
+      if (guestName.length < 2 || guestName.length > 160) return sendJson(response, 400, { error: 'Enter the guest’s full name.' })
+      if (guestEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)) return sendJson(response, 400, { error: 'Enter a valid guest email address.' })
+      if (guestPhone.length > 40) return sendJson(response, 400, { error: 'Guest phone number must be 40 characters or fewer.' })
+      if (!roomId || !isIsoDate(checkIn) || !isIsoDate(checkOut) || checkOut <= checkIn || checkIn < new Date().toISOString().slice(0, 10)) return sendJson(response, 400, { error: 'Choose a room and valid future arrival/departure dates.' })
+      if (!Number.isFinite(amount) || amount <= 0) return sendJson(response, 400, { error: 'Enter the agreed reservation amount.' })
+      if (!['passport', 'national_id', 'drivers_license', 'residence_permit'].includes(documentType)) return sendJson(response, 400, { error: 'Choose a valid identification document type.' })
+      if (!/^[A-Za-z0-9][A-Za-z0-9 -]{4,63}$/.test(documentNumber)) return sendJson(response, 400, { error: 'Enter a valid identification number.' })
+      if (documentCountry.length < 2 || documentCountry.length > 80 || !isIsoDate(documentExpiry) || documentExpiry <= checkOut) return sendJson(response, 400, { error: 'Enter valid identification country and expiry details.' })
+      if (nextOfKinName.length < 2 || nextOfKinName.length > 120 || nextOfKinRelationship.length < 2 || nextOfKinRelationship.length > 80) return sendJson(response, 400, { error: 'Enter the next-of-kin name and relationship.' })
+      if (nextOfKinPhone.length < 5 || nextOfKinPhone.length > 40 || nextOfKinEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextOfKinEmail)) return sendJson(response, 400, { error: 'Enter valid next-of-kin contact details.' })
+      const { data: room, error: roomError } = await supabase.from('rooms')
+        .select('id, room_number, room_type_id')
+        .eq('hotel_id', targetHotelId)
+        .eq('id', roomId)
+        .maybeSingle()
+      if (roomError || !room) return sendJson(response, 400, { error: 'Choose a room in this hotel.' })
+      const { data: roomType, error: roomTypeError } = await supabase.from('room_types')
+        .select('name')
+        .eq('hotel_id', targetHotelId)
+        .eq('id', room.room_type_id)
+        .single()
+      if (roomTypeError) return sendJson(response, 502, { error: 'Could not load the selected room details.' })
+      const { data: reservation, error: reservationError } = await supabase.from('reservations').insert({
+        hotel_id: targetHotelId,
+        room_id: roomId,
+        guest_id: null,
+        guest_name: guestName,
+        guest_email: guestEmail,
+        guest_phone: guestPhone || null,
+        check_in: checkIn,
+        check_out: checkOut,
+        total_amount: amount,
+        source: 'walk_in',
+        status: 'pending',
+        created_by: authorization.user.id,
+      }).select('*').single()
+      if (reservationError) return sendJson(response, 409, { error: 'The reservation could not be saved. Check room availability and dates.' })
+      const { error: identityError } = await supabase.from('guest_identity_records').insert({
+        hotel_id: targetHotelId,
+        reservation_id: reservation.id,
+        guest_name: guestName,
+        guest_email: guestEmail,
+        guest_phone: guestPhone || null,
+        document_type: documentType,
+        document_number: documentNumber,
+        document_country: documentCountry,
+        document_expiry: documentExpiry,
+        next_of_kin_name: nextOfKinName,
+        next_of_kin_relationship: nextOfKinRelationship,
+        next_of_kin_phone: nextOfKinPhone,
+        next_of_kin_email: nextOfKinEmail,
+      })
+      if (identityError) {
+        const { error: rollbackError } = await supabase.from('reservations').delete()
+          .eq('hotel_id', targetHotelId).eq('id', reservation.id)
+        if (rollbackError) console.error('Could not roll back a reservation after guest identity details failed to save.')
+        return sendJson(response, 502, { error: 'Guest identity details could not be stored securely; no reservation was created.' })
+      }
+      return sendJson(response, 201, {
+        reservation: {
+          recordId: reservation.id,
+          id: reservation.confirmation_code,
+          hotelId: reservation.hotel_id,
+          hotelTimezone: reservation.hotel_timezone,
+          checkoutTime: reservation.checkout_time,
+          guest: guestName,
+          room: `${roomType.name} ${room.room_number}`,
+          arrival: checkIn,
+          departure: checkOut,
+          amount,
+          source: 'Walk in',
+          status: 'Pending',
+        },
+      })
     }
 
     const enquiryAcceptId = url.pathname.match(/^\/api\/staff\/enquiries\/([0-9a-f-]{36})\/accept$/i)?.[1]
@@ -872,6 +1339,14 @@ async function handleApiRequest(request, response) {
         p_children: Number(payload.children ?? 0),
         p_requested_rooms: Number(payload.rooms ?? 1),
         p_message: payload.message.trim(),
+        p_identity_document_type: payload.identityDocumentType || null,
+        p_identity_document_number: payload.identityDocumentNumber?.trim() || null,
+        p_identity_document_country: payload.identityDocumentCountry?.trim() || null,
+        p_identity_document_expiry: payload.identityDocumentExpiry || null,
+        p_next_of_kin_name: payload.nextOfKinName?.trim() || null,
+        p_next_of_kin_relationship: payload.nextOfKinRelationship?.trim() || null,
+        p_next_of_kin_phone: payload.nextOfKinPhone?.trim() || null,
+        p_next_of_kin_email: payload.nextOfKinEmail?.trim().toLowerCase() || null,
       })
       if (error) return sendJson(response, 502, { error: 'Could not save your enquiry. Please try again later.' })
       const savedEnquiry = Array.isArray(data) ? data[0] : null

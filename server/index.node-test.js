@@ -26,20 +26,57 @@ test('health API endpoint reports status and database configuration', async () =
   assert.deepEqual(await response.json(), { status: 'ok', database: false })
 })
 
-test('staff provisioning endpoints fail closed without hotel configuration', async () => {
-  const [departments, assignees, enquiries, accounts] = await Promise.all([
+test('staff provisioning endpoints fail closed and direct account creation is retired', async () => {
+  const [departments, assignees, enquiries, identities, accounts] = await Promise.all([
     fetch(`${baseUrl}/api/staff/departments?hotelId=00000000-0000-0000-0000-000000000001`),
     fetch(`${baseUrl}/api/staff/tasks/assignees?hotelId=00000000-0000-0000-0000-000000000001`),
     fetch(`${baseUrl}/api/staff/enquiries?hotelId=00000000-0000-0000-0000-000000000001`),
+    fetch(`${baseUrl}/api/staff/guest-identities?hotelId=00000000-0000-0000-0000-000000000001`),
     fetch(`${baseUrl}/api/staff/accounts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ hotelId: '00000000-0000-0000-0000-000000000001' }),
     }),
   ])
-  for (const response of [departments, assignees, enquiries, accounts]) {
+  for (const response of [departments, assignees, enquiries, identities]) {
     assert.equal(response.status, 503)
   }
+  assert.equal(accounts.status, 410)
+})
+
+test('onboarding APIs reject malformed bodies and require JSON', async () => {
+  const jsonHeaders = { 'Content-Type': 'application/json' }
+  const [application, onboarding, approval, reservation, wrongContentType] = await Promise.all([
+    fetch(`${baseUrl}/api/public/staff-account-requests`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: 'null',
+    }),
+    fetch(`${baseUrl}/api/staff/onboarding`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: 'null',
+    }),
+    fetch(`${baseUrl}/api/staff/account-requests/00000000-0000-0000-0000-000000000001/approve`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: 'null',
+    }),
+    fetch(`${baseUrl}/api/staff/reservations`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: 'null',
+    }),
+    fetch(`${baseUrl}/api/staff/onboarding`, {
+      method: 'POST',
+      body: '{}',
+    }),
+  ])
+  for (const response of [application, onboarding, approval, reservation]) {
+    assert.equal(response.status, 400)
+    assert.equal(typeof (await response.json()).error, 'string')
+  }
+  assert.equal(wrongContentType.status, 415)
 })
 
 test('site content and preview room routes provide the public menu and rooms', async () => {
@@ -84,6 +121,23 @@ test('availability validates requested dates and guest count', async () => {
 })
 
 test('enquiries reject invalid payloads and require configured persistence', async () => {
+  const missingIdentityResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: 'booking',
+      name: 'Guest Example',
+      email: 'guest@example.com',
+      roomSlug: 'garden-room',
+      checkIn: futureDate(8),
+      checkOut: futureDate(9),
+      guests: 2,
+      message: 'Please confirm availability.',
+    }),
+  })
+  assert.equal(missingIdentityResponse.status, 400)
+  assert.match((await missingIdentityResponse.json()).error, /identification/i)
+
   const invalidResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -103,6 +157,14 @@ test('enquiries reject invalid payloads and require configured persistence', asy
       checkOut: futureDate(9),
       guests: 2,
       message: 'Please confirm availability.',
+      identityDocumentType: 'passport',
+      identityDocumentNumber: 'AB123456',
+      identityDocumentCountry: 'Nigeria',
+      identityDocumentExpiry: futureDate(400),
+      nextOfKinName: 'Contact Example',
+      nextOfKinRelationship: 'Sibling',
+      nextOfKinPhone: '+2348000000000',
+      nextOfKinEmail: 'contact@example.com',
     }),
   })
   assert.equal(validResponse.status, 503)
