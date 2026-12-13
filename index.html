@@ -10,14 +10,14 @@
     <style>
       #app-preloader{--preloader-gold:#aa8453;position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#fffefa;color:#173a30;opacity:1;visibility:visible;transition:opacity .55s ease,visibility .55s ease}
       #app-preloader.app-preloader-hidden{pointer-events:none;opacity:0;visibility:hidden}
-      .preloader-content{display:grid;justify-items:center;gap:22px;text-align:center}
-      .preloader-loader{position:relative;width:112px;height:112px;display:grid;place-items:center;border:1px solid rgba(23,58,48,.13);border-radius:50%;animation:preloader-rotate 1.15s linear infinite}
+      .preloader-content{display:grid;justify-items:center;gap:29px;text-align:center}
+      .preloader-loader{position:relative;width:146px;height:146px;display:grid;place-items:center;border:1px solid rgba(23,58,48,.13);border-radius:50%;animation:preloader-rotate 1.15s linear infinite}
       .preloader-loader:before,.preloader-loader:after{position:absolute;border-radius:50%;content:""}
       .preloader-loader:before{inset:-1px;border:1px solid transparent;border-top:1px solid var(--preloader-gold);border-right:1px solid #aa84535c}
-      .preloader-loader:after{inset:8px;border:1px solid rgba(170,132,83,.19)}
-      .preloader-monogram{color:var(--preloader-gold);font:400 43px/1 "Gilda Display",Georgia,serif;animation:preloader-counter-rotate 1.15s linear infinite}
-      .preloader-wordmark{margin:8px 0 0;color:#173a30;font:500 14px/1.5 "DM Sans",sans-serif;letter-spacing:3.2px;text-transform:uppercase}
-      .preloader-status{margin:0;color:#77796e;font:400 17px/1.5 "Barlow",sans-serif;letter-spacing:1px}
+      .preloader-loader:after{inset:10px;border:1px solid rgba(170,132,83,.19)}
+      .preloader-monogram{color:var(--preloader-gold);font:400 56px/1 "Bodoni MT","Bodoni 72","Bodoni",Didot,serif;animation:preloader-counter-rotate 1.15s linear infinite}
+      .preloader-wordmark{margin:10px 0 0;color:#173a30;font:400 18px/1.5 "Bodoni MT","Bodoni 72","Bodoni",Didot,serif;letter-spacing:4.2px;text-transform:uppercase}
+      .preloader-status{margin:0;color:#77796e;font:400 22px/1.5 "Bodoni MT","Bodoni 72","Bodoni",Didot,serif;letter-spacing:1.3px}
       @keyframes preloader-rotate{to{transform:rotate(360deg)}}
       @keyframes preloader-counter-rotate{to{transform:rotate(-360deg)}}
       @media(prefers-reduced-motion:reduce){#app-preloader{transition:none}.preloader-loader,.preloader-monogram{animation:none}}
