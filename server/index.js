@@ -184,7 +184,7 @@ function isValidPhoneNumber(value) {
     && (phone.match(/\d/g) || []).length >= 5
 }
 
-function validateEnquiry(payload) {
+export function validateEnquiry(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'Enter valid enquiry details.'
   const { name, email, phone = '', roomSlug = '', checkIn = '', checkOut = '', message, type = 'booking' } = payload
   const adults = Number(payload.adults ?? payload.guests ?? 1)
@@ -236,6 +236,33 @@ function validateEnquiry(payload) {
         return `Select a valid country for the ${label} address.`
       }
     }
+  }
+  return null
+}
+
+export function validateBookingPreferences(payload) {
+  const textFields = [
+    ['guestNationality', 'Nationality', 2],
+    ['preferredLanguage', 'Preferred language', 80],
+    ['accessibilityNeeds', 'Accessibility needs', 1000],
+    ['dietaryRequirements', 'Dietary requirements', 500],
+  ]
+  for (const [field, label, maxLength] of textFields) {
+    const value = payload[field]
+    if (value !== undefined && value !== null && (typeof value !== 'string' || value.length > maxLength)) {
+      return `${label} must be ${maxLength} characters or fewer.`
+    }
+  }
+  const nationality = payload.guestNationality
+  if (typeof nationality === 'string' && nationality !== ''
+    && (!/^[A-Z]{2}$/.test(nationality)
+      || ['Unknown Region', nationality].includes(countryDisplayNames.of(nationality) || ''))) {
+    return 'Select a valid nationality.'
+  }
+  const arrivalTime = payload.arrivalTime
+  if (arrivalTime !== undefined && arrivalTime !== null && arrivalTime !== ''
+    && (typeof arrivalTime !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(arrivalTime))) {
+    return 'Enter a valid estimated arrival time.'
   }
   return null
 }
@@ -1002,7 +1029,7 @@ async function handleApiRequest(request, response) {
       const authorization = await authorizeHotelStaff(request, targetHotelId, canViewGuestRecords)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
       const { data: enquiries, error } = await supabase.from('public_hotel_enquiries')
-        .select('id, guest_name, guest_email, guest_phone, requested_room_type, check_in, check_out, adults, children, requested_rooms, message, status, created_at, identity_document_type, identity_document_number, identity_document_country, identity_document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email, guest_address_line1, guest_address_line2, guest_address_city, guest_address_region, guest_address_postal_code, guest_address_country, next_of_kin_address_line1, next_of_kin_address_line2, next_of_kin_address_city, next_of_kin_address_region, next_of_kin_address_postal_code, next_of_kin_address_country')
+        .select('id, guest_name, guest_email, guest_phone, requested_room_type, check_in, check_out, adults, children, requested_rooms, message, status, created_at, identity_document_type, identity_document_number, identity_document_country, identity_document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email, guest_address_line1, guest_address_line2, guest_address_city, guest_address_region, guest_address_postal_code, guest_address_country, next_of_kin_address_line1, next_of_kin_address_line2, next_of_kin_address_city, next_of_kin_address_region, next_of_kin_address_postal_code, next_of_kin_address_country, guest_nationality, preferred_language, arrival_time, accessibility_needs, dietary_requirements')
         .eq('hotel_id', targetHotelId)
         .eq('enquiry_type', 'booking')
         .in('status', ['new', 'reviewing', 'responded'])
@@ -1026,7 +1053,7 @@ async function handleApiRequest(request, response) {
       const authorization = await authorizeHotelStaff(request, targetHotelId, canViewGuestRecords)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
       const { data: records, error } = await supabase.from('guest_identity_records')
-        .select('reservation_id, document_type, document_number, document_country, document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email, guest_address_line1, guest_address_line2, guest_address_city, guest_address_region, guest_address_postal_code, guest_address_country, next_of_kin_address_line1, next_of_kin_address_line2, next_of_kin_address_city, next_of_kin_address_region, next_of_kin_address_postal_code, next_of_kin_address_country')
+        .select('reservation_id, document_type, document_number, document_country, document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email, guest_address_line1, guest_address_line2, guest_address_city, guest_address_region, guest_address_postal_code, guest_address_country, next_of_kin_address_line1, next_of_kin_address_line2, next_of_kin_address_city, next_of_kin_address_region, next_of_kin_address_postal_code, next_of_kin_address_country, guest_nationality, preferred_language, arrival_time, accessibility_needs, dietary_requirements')
         .eq('hotel_id', targetHotelId)
         .order('created_at', { ascending: false })
         .limit(500)
@@ -1049,6 +1076,8 @@ async function handleApiRequest(request, response) {
         return sendJson(response, error.status || 400, { error: error.message || 'Could not read the reservation details.' })
       }
       if (!isObjectPayload(payload)) return sendJson(response, 400, { error: 'Enter valid reservation details.' })
+      const preferencesError = validateBookingPreferences(payload)
+      if (preferencesError) return sendJson(response, 400, { error: preferencesError })
       const targetHotelId = typeof payload.hotelId === 'string' ? payload.hotelId : ''
       const authorization = await authorizeHotelStaff(request, targetHotelId, canAcceptReservations)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
@@ -1118,6 +1147,11 @@ async function handleApiRequest(request, response) {
         next_of_kin_relationship: nextOfKinRelationship,
         next_of_kin_phone: nextOfKinPhone,
         next_of_kin_email: nextOfKinEmail,
+        guest_nationality: payload.guestNationality || null,
+        preferred_language: payload.preferredLanguage?.trim() || null,
+        arrival_time: payload.arrivalTime || null,
+        accessibility_needs: payload.accessibilityNeeds?.trim() || null,
+        dietary_requirements: payload.dietaryRequirements?.trim() || null,
       })
       if (identityError) {
         const { error: rollbackError } = await supabase.from('reservations').delete()
@@ -1327,6 +1361,8 @@ async function handleApiRequest(request, response) {
       }
       const validationError = validateEnquiry(payload)
       if (validationError) return sendJson(response, 400, { error: validationError })
+      const preferencesError = validateBookingPreferences(payload)
+      if (preferencesError) return sendJson(response, 400, { error: preferencesError })
       if (!supabase || !hotelId) return sendJson(response, 503, { error: 'Enquiry submission is not configured. Please contact the hotel directly.' })
       const { hotel, error: hotelError } = await loadPublishedHotel()
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
@@ -1370,18 +1406,23 @@ async function handleApiRequest(request, response) {
         p_next_of_kin_phone: payload.nextOfKinPhone?.trim() || null,
         p_next_of_kin_email: payload.nextOfKinEmail?.trim().toLowerCase() || null,
         p_guest_data_consent: payload.guestDataConsent === true,
-        p_guest_address_line1: payload.guestAddress.line1.trim(),
-        p_guest_address_line2: payload.guestAddress.line2.trim() || null,
-        p_guest_address_city: payload.guestAddress.city.trim(),
-        p_guest_address_region: payload.guestAddress.region.trim(),
-        p_guest_address_postal_code: payload.guestAddress.postalCode.trim() || null,
-        p_guest_address_country: payload.guestAddress.country,
-        p_next_of_kin_address_line1: payload.nextOfKinAddress.line1.trim(),
-        p_next_of_kin_address_line2: payload.nextOfKinAddress.line2.trim() || null,
-        p_next_of_kin_address_city: payload.nextOfKinAddress.city.trim(),
-        p_next_of_kin_address_region: payload.nextOfKinAddress.region.trim(),
-        p_next_of_kin_address_postal_code: payload.nextOfKinAddress.postalCode.trim() || null,
-        p_next_of_kin_address_country: payload.nextOfKinAddress.country,
+        p_guest_address_line1: payload.guestAddress?.line1?.trim() || null,
+        p_guest_address_line2: payload.guestAddress?.line2?.trim() || null,
+        p_guest_address_city: payload.guestAddress?.city?.trim() || null,
+        p_guest_address_region: payload.guestAddress?.region?.trim() || null,
+        p_guest_address_postal_code: payload.guestAddress?.postalCode?.trim() || null,
+        p_guest_address_country: payload.guestAddress?.country || null,
+        p_next_of_kin_address_line1: payload.nextOfKinAddress?.line1?.trim() || null,
+        p_next_of_kin_address_line2: payload.nextOfKinAddress?.line2?.trim() || null,
+        p_next_of_kin_address_city: payload.nextOfKinAddress?.city?.trim() || null,
+        p_next_of_kin_address_region: payload.nextOfKinAddress?.region?.trim() || null,
+        p_next_of_kin_address_postal_code: payload.nextOfKinAddress?.postalCode?.trim() || null,
+        p_next_of_kin_address_country: payload.nextOfKinAddress?.country || null,
+        p_guest_nationality: payload.guestNationality || null,
+        p_preferred_language: payload.preferredLanguage?.trim() || null,
+        p_arrival_time: payload.arrivalTime || null,
+        p_accessibility_needs: payload.accessibilityNeeds?.trim() || null,
+        p_dietary_requirements: payload.dietaryRequirements?.trim() || null,
       })
       if (error) return sendJson(response, 502, { error: 'Could not save your enquiry. Please try again later.' })
       const savedEnquiry = Array.isArray(data) ? data[0] : null

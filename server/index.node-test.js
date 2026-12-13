@@ -2,7 +2,7 @@ import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 
 process.env.NODE_ENV = 'test'
-const { canViewGuestRecords, createApiServer } = await import('./index.js')
+const { canViewGuestRecords, createApiServer, validateBookingPreferences, validateEnquiry } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -35,6 +35,39 @@ test('guest record access is limited to leadership and authorized reservations s
   assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'housekeeping', permissions: ['reservations.view'] }), false)
   assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'guest_services', permissions: [] }), false)
   assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'guest_services' }), false)
+})
+
+test('booking preferences accept optional details and reject malformed values', () => {
+  assert.equal(validateBookingPreferences({
+    guestNationality: 'NG',
+    preferredLanguage: 'English',
+    arrivalTime: '15:30',
+    accessibilityNeeds: 'Step-free access',
+    dietaryRequirements: 'Vegetarian',
+  }), null)
+  assert.match(validateBookingPreferences({ arrivalTime: '25:61' }), /arrival time/i)
+  assert.match(validateBookingPreferences({ guestNationality: 'ZZ' }), /nationality/i)
+  assert.match(validateBookingPreferences({ dietaryRequirements: 'x'.repeat(501) }), /dietary requirements/i)
+})
+
+test('booking validation requires a primary guest phone and contact requests do not need booking details', () => {
+  assert.match(validateEnquiry({
+    type: 'booking',
+    name: 'Guest Example',
+    email: 'guest@example.com',
+    phone: '',
+    roomSlug: 'garden-room',
+    checkIn: futureDate(8),
+    checkOut: futureDate(9),
+    message: '',
+  }), /primary guest phone/i)
+  assert.equal(validateEnquiry({
+    type: 'contact',
+    name: 'Guest Example',
+    email: 'guest@example.com',
+    phone: '',
+    message: 'Please contact me.',
+  }), null)
 })
 
 test('staff provisioning endpoints fail closed and direct account creation is retired', async () => {
@@ -168,6 +201,11 @@ test('enquiries reject invalid payloads and require configured persistence', asy
       postalCode: '100001',
       country: 'NG',
     },
+    guestNationality: 'NG',
+    preferredLanguage: 'English',
+    arrivalTime: '15:30',
+    accessibilityNeeds: 'Step-free access',
+    dietaryRequirements: 'Vegetarian',
     guestDataConsent: true,
   }
   const missingIdentityResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
@@ -180,14 +218,6 @@ test('enquiries reject invalid payloads and require configured persistence', asy
   })
   assert.equal(missingIdentityResponse.status, 400)
   assert.match((await missingIdentityResponse.json()).error, /identification/i)
-
-  const missingPhoneResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...bookingPayload, phone: '' }),
-  })
-  assert.equal(missingPhoneResponse.status, 400)
-  assert.match((await missingPhoneResponse.json()).error, /primary guest phone/i)
 
   const missingConsentResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
     method: 'POST',
@@ -230,6 +260,19 @@ test('enquiries reject invalid payloads and require configured persistence', asy
     body: JSON.stringify(bookingPayload),
   })
   assert.equal(validResponse.status, 503)
+
+  const contactResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: 'contact',
+      name: 'Guest Example',
+      email: 'guest@example.com',
+      phone: '',
+      message: 'Please contact me.',
+    }),
+  })
+  assert.equal(contactResponse.status, 503)
 })
 
 test('unknown API routes return a JSON 404 response', async () => {
