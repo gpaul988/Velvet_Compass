@@ -34,11 +34,7 @@ npm ci
 npm run dev
 ```
 
-In a second terminal, start the API:
-
-```powershell
-npm run dev:api
-```
+This starts both the Vite frontend and hotel API together. Stop both services with `Ctrl+C`.
 
 The app opens on the **public hotel website**. Use **Hotel team** for employee sign-in or to submit an employee access request; use **My stay** to sign in to a hotel-created guest account. Guests cannot self-register: an account is created only after the hotel accepts their reservation. Secure staff and guest authentication requires Supabase; without it, sign-in is unavailable and the operations workspace stays locked. The public website uses clearly labelled preview room data until a published hotel and inventory are connected.
 
