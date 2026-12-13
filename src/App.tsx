@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type UIEvent } from 'react'
 import {
-  ArrowDownLeft, ArrowRight, ArrowUpRight, Bell, BedDouble, BriefcaseBusiness,
-  CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, CreditCard,
+  ArrowDownLeft, ArrowRight, ArrowUpRight, Bath, Bell, BedDouble, BriefcaseBusiness,
+  CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Coffee, CreditCard,
   Building2, Ellipsis, ExternalLink, Facebook, FileBarChart, Filter, Globe2, Headphones, House,
-  Instagram, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, PhoneCall, Plus, Search, Settings2,
+  Instagram, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, PhoneCall, Plus, Search, Settings2, Shirt,
   Share2, ShieldCheck, Sparkles, Star, Sun, Moon, Users, WalletCards, X, Youtube, Printer,
 } from 'lucide-react'
 import {
@@ -2148,6 +2148,9 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [availability, setAvailability] = useState<PublicAvailability | null>(null)
   const [searching, setSearching] = useState(false)
   const [submittingEnquiry, setSubmittingEnquiry] = useState(false)
+  const extraServicesCarouselRef = useRef<HTMLDivElement>(null)
+  const [extraServicesPage, setExtraServicesPage] = useState(0)
+  const [extraServicesPageCount, setExtraServicesPageCount] = useState(1)
   const [hotelProfile, setHotelProfile] = useState({ name: 'The Velvet House', city: 'Lagos', country: 'Nigeria' })
   const [siteContentUnavailable, setSiteContentUnavailable] = useState(false)
   const [editorialPage, setEditorialPage] = useState<PublicEditorialPage | null>(null)
@@ -2173,6 +2176,26 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     '/contact': 'Contact | The Velvet House',
     '/privacy': 'Privacy | The Velvet House',
   }
+
+  useEffect(() => {
+    const carousel = extraServicesCarouselRef.current
+    if (pathname !== '/rooms' || !carousel) return
+
+    const updatePageCount = () => {
+      const firstCard = carousel.firstElementChild
+      if (!(firstCard instanceof HTMLElement)) return
+      const gap = Number.parseFloat(window.getComputedStyle(carousel).columnGap) || 0
+      const visibleCards = Math.max(1, Math.round(carousel.clientWidth / (firstCard.getBoundingClientRect().width + gap)))
+      const pageCount = Math.max(1, Math.ceil(carousel.children.length / visibleCards))
+      setExtraServicesPageCount(pageCount)
+      setExtraServicesPage((currentPage) => Math.min(currentPage, pageCount - 1))
+    }
+
+    updatePageCount()
+    const resizeObserver = new ResizeObserver(updatePageCount)
+    resizeObserver.observe(carousel)
+    return () => resizeObserver.disconnect()
+  }, [pathname])
 
   useEffect(() => {
     function handlePopState() {
@@ -2270,6 +2293,23 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
 
   function toggleTheme() {
     setTheme((currentTheme) => currentTheme === 'day' ? 'night' : 'day')
+  }
+
+  function scrollExtraServicesTo(page: number) {
+    const carousel = extraServicesCarouselRef.current
+    if (!carousel) return
+    const nextPage = Math.max(0, Math.min(page, extraServicesPageCount - 1))
+    carousel.scrollTo({ left: nextPage * carousel.clientWidth, behavior: 'smooth' })
+    setExtraServicesPage(nextPage)
+  }
+
+  function updateExtraServicesPage(event: UIEvent<HTMLDivElement>) {
+    const carousel = event.currentTarget
+    const maxScroll = carousel.scrollWidth - carousel.clientWidth
+    const page = maxScroll > 0
+      ? Math.round((carousel.scrollLeft / maxScroll) * (extraServicesPageCount - 1))
+      : 0
+    setExtraServicesPage(Math.max(0, Math.min(page, extraServicesPageCount - 1)))
   }
 
   function handleRouteLink(event: MouseEvent<HTMLAnchorElement>) {
@@ -2468,7 +2508,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
               : <div className="public-room-grid">{displayedRooms.map((room) => {
                 const roomFeatures = room.features.slice(0, 4)
                 return <article className="public-room-card" key={room.slug}>
-                  <div className={`public-room-image ${room.image}`} role="group" aria-label={`${room.name} at The Velvet House`}>
+                  <div className="public-room-image" role="group" aria-label={`${room.name} at The Velvet House`}>
+                    <div className={`room-card-photo ${room.image}`} role="img" aria-label={`${room.name} guest room`} />
                     {isRoomPreview
                       ? routeLink('/contact?topic=room-services', 'Enquire', 'room-image-book')
                       : routeLink(`/booking?room=${room.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, 'Book', 'room-image-book')}
@@ -2478,8 +2519,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
                       <div className="room-card-rule" />
                       <div className="room-card-bottom">
                         <ul className="room-card-features" aria-label={`${room.name} features`}>{roomFeatures.map((feature) => {
-                          const FeatureIcon = /guest/i.test(feature) ? Users : /bed/i.test(feature) ? BedDouble : /\bm²\b/i.test(feature) ? House : /view|terrace|garden/i.test(feature) ? MapPin : Check
-                          return <li key={feature} title={feature} aria-label={feature}><FeatureIcon size={17} /></li>
+                          const FeatureIcon = /guest/i.test(feature) ? Users : /bed/i.test(feature) ? BedDouble : /bath/i.test(feature) ? Bath : /breakfast|coffee/i.test(feature) ? Coffee : /towel|linen/i.test(feature) ? Shirt : /m²|area/i.test(feature) ? House : /view|terrace|garden/i.test(feature) ? MapPin : Check
+                          return <li key={feature}><span className="room-feature-icon" title={feature}><FeatureIcon size={17} aria-hidden="true" /><span className="sr-only">{feature}</span></span></li>
                         })}</ul>
                         {routeLink(`/rooms/${room.slug}`, <>Details <ArrowRight size={13} /></>, 'room-card-link')}
                       </div>
@@ -2501,7 +2542,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
               <span><small>FOR INFORMATION</small><a href="tel:+2348028095571">+234 802 809 5571</a></span>
             </div>
           </div>
-          <div className="rooms-extra-cards">
+          <div className="rooms-extra-carousel">
+          <div className="rooms-extra-cards" ref={extraServicesCarouselRef} onScroll={updateExtraServicesPage} role="region" aria-label="Extra hotel services" tabIndex={0}>
             <article className="rooms-extra-card">
               <div className="rooms-extra-card-image room-service-housekeeping" role="img" aria-label="A prepared guest room" />
               <div className="rooms-extra-card-copy">
@@ -2526,6 +2568,22 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
                 <ul><li>Ask about the current menu</li><li>Service times confirmed by the hotel</li></ul>
               </div>
             </article>
+            <article className="rooms-extra-card">
+              <div className="rooms-extra-card-image room-service-secure" role="img" aria-label="A private hotel room" />
+              <div className="rooms-extra-card-copy">
+                <h3>Safe & secure</h3>
+                <strong>On request</strong>
+                <ul><li>Ask about secure storage</li><li>Availability confirmed by the hotel</li></ul>
+              </div>
+            </article>
+          </div>
+          {extraServicesPageCount > 1 && <div className="rooms-extra-carousel-controls" aria-label="Extra services carousel controls">
+            <div className="rooms-extra-carousel-dots">{Array.from({ length: extraServicesPageCount }, (_, index) => <button key={index} type="button" className={index === extraServicesPage ? 'is-active' : ''} aria-label={`Show extra services page ${index + 1}`} aria-pressed={index === extraServicesPage} onClick={() => scrollExtraServicesTo(index)} />)}</div>
+            <div className="rooms-extra-carousel-arrows">
+              <button type="button" aria-label="Previous extra services" disabled={extraServicesPage === 0} onClick={() => scrollExtraServicesTo(extraServicesPage - 1)}><ChevronLeft size={17} /></button>
+              <button type="button" aria-label="Next extra services" disabled={extraServicesPage >= extraServicesPageCount - 1} onClick={() => scrollExtraServicesTo(extraServicesPage + 1)}><ChevronRight size={17} /></button>
+            </div>
+          </div>}
           </div>
         </div>
       </section>
