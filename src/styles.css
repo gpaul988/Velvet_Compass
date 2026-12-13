@@ -1122,3 +1122,126 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+.public-theme-toggle { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 11px; border: 1px solid #d8d4c8; border-radius: 2px 10px 2px 10px; background: transparent; color: #355847; font-size: 11px; font-weight: 650; transition: background .2s, border-color .2s, color .2s, transform .2s; }
+.public-theme-toggle:hover { transform: translateY(-1px); border-color: #b99a69; background: #f0ede4; }
+.public-theme-toggle svg { color: #9a8058; }
+.public-theme-toggle:focus-visible { outline: 3px solid #c39b6170; outline-offset: 3px; }
+.public-site .public-action-button, .public-site .footer-book-link { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 0 18px; border: 1px solid #214a3b; border-radius: 2px 13px 2px 13px; background: linear-gradient(110deg, #214a3b, #183d31); box-shadow: inset 3px 0 #c6a575, 0 5px 13px #173a3017; color: #fff; font-size: 12px; font-weight: 650; text-decoration: none; transition: background .2s, box-shadow .2s, transform .2s; }
+.public-site .public-action-button:hover, .public-site .footer-book-link:hover { transform: translateY(-2px); border-color: #16392e; background: linear-gradient(110deg, #173a30, #102d24); box-shadow: inset 3px 0 #dfc28f, 0 8px 18px #173a3029; color: #fff; }
+.public-site .public-action-button:focus-visible, .public-site .footer-book-link:focus-visible { outline: 3px solid #c39b6170; outline-offset: 3px; }
+
+.about-page { padding: 0; background: #f5f2ea; }
+.about-masthead { min-height: min(690px, 70vw); position: relative; display: flex; align-items: center; overflow: hidden; padding: 72px 11%; color: #fff; background: #263a30; }
+.about-masthead-image, .about-masthead-shade, .about-closing-image, .about-closing-shade { position: absolute; inset: 0; }
+.about-masthead-image { background: url("https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=2200&q=88") center 48% / cover no-repeat; }
+.about-masthead-shade { background: linear-gradient(90deg, #10231fe8 0%, #12251fc4 37%, #12251f48 78%, #12251f20 100%), linear-gradient(0deg, #10251c70, transparent 48%); }
+.about-masthead-copy { max-width: 650px; position: relative; z-index: 1; }
+.about-masthead-copy .public-eyebrow { color: #dfc899; }
+.about-masthead-copy h1, .about-closing-copy h2 { margin: 24px 0 18px; color: #fff; font-family: var(--serif); font-size: clamp(62px, 8vw, 104px); font-weight: 400; letter-spacing: -2.7px; line-height: .95; }
+.about-masthead-copy h1 em, .about-closing-copy h2 em { color: #ddc496; font-weight: 400; }
+.about-masthead-copy > p, .about-closing-copy > p { max-width: 420px; margin: 0 0 24px; color: #e2e4dcdb; font-size: 14px; line-height: 1.8; }
+.about-masthead-caption { position: absolute; right: 8%; bottom: 25px; z-index: 1; color: #f4f1e5b3; font-size: 8px; letter-spacing: 1.4px; }
+.about-introduction { max-width: 1240px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); align-items: center; gap: clamp(48px, 8vw, 112px); margin: 0 auto; padding: 112px 8.5% 106px; }
+.about-introduction-visual { min-height: 430px; position: relative; padding: 0 44px 38px 0; }
+.about-introduction-photo { min-height: 392px; height: 100%; background: #e6e1d5 url("https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1100&q=85") center / cover no-repeat; }
+.about-introduction-detail { width: 40%; height: 44%; position: absolute; right: 0; bottom: 0; border: 8px solid #f5f2ea; background: #ded8c9 url("https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=600&q=80") center / cover no-repeat; }
+.about-image-note { min-height: 62px; position: absolute; left: 0; bottom: -5px; display: inline-flex; align-items: center; gap: 10px; padding: 0 17px; background: #173a30; color: #eadfc8; font-size: 8px; font-weight: 600; letter-spacing: 1.1px; }
+.about-image-note svg { flex: 0 0 auto; color: #d0ad76; }
+.about-introduction-copy { max-width: 500px; }
+.about-introduction-copy h2, .about-section-heading h2, .about-lagos-copy h2 { margin: 18px 0 17px; color: #2d4033; font-family: var(--serif); font-size: clamp(39px, 4.7vw, 59px); font-weight: 400; letter-spacing: -1.2px; line-height: 1.04; }
+.about-introduction-copy h2 em, .about-section-heading h2 em, .about-lagos-copy h2 em { color: #a68150; font-weight: 400; }
+.about-introduction-copy > p, .about-lagos-copy > p { max-width: 470px; color: #747b70; font-size: 12px; line-height: 1.9; }
+.about-signature { display: block; margin-top: 21px; color: #9a7e54; font-family: var(--serif); font-size: 17px; font-style: italic; }
+.about-principles { padding: 92px 8.5% 100px; background: #ebe9e0; }
+.about-section-heading { max-width: 1160px; margin: 0 auto 34px; }
+.about-section-heading h2 { margin-bottom: 0; }
+.about-principles-grid { max-width: 1160px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0 auto; }
+.about-principle-card { min-height: 270px; padding: 23px 23px 25px; border: 1px solid #e1ddd2; background: #f8f6f0; }
+.about-principle-icon { width: 40px; height: 40px; display: grid; place-items: center; margin-bottom: 22px; border: 1px solid #d4c8ae; border-radius: 50%; color: #97774c; }
+.about-principle-index { color: #9a8058; font-size: 8px; font-weight: 700; letter-spacing: 1.2px; }
+.about-principle-card h3 { margin: 11px 0 9px; color: #344639; font-family: var(--serif); font-size: 23px; font-weight: 400; }
+.about-principle-card p { margin: 0; color: #747b70; font-size: 11px; line-height: 1.8; }
+.about-lagos { display: grid; grid-template-columns: 1.08fr .92fr; background: #f7f5ef; }
+.about-lagos-visual { min-height: 510px; background: #41554a url("https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1500&q=85") center / cover no-repeat; }
+.about-lagos-copy { align-self: center; max-width: 590px; padding: 64px clamp(35px, 7vw, 96px); }
+.about-lagos-copy > .public-action-button { margin-top: 13px; }
+.about-values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 25px; padding: 36px max(8.5%, calc((100% - 1160px) / 2)); border-top: 1px solid #e6e2d8; border-bottom: 1px solid #e6e2d8; background: #f0eee7; }
+.about-values > div { display: grid; grid-template-columns: 34px 1fr; align-items: baseline; gap: 6px 11px; }
+.about-values > div > span { grid-row: span 2; color: #a68150; font-family: var(--serif); font-size: 18px; }
+.about-values strong { color: #344639; font-family: var(--serif); font-size: 19px; font-weight: 400; }
+.about-values p { margin: 0; color: #85897e; font-size: 10px; line-height: 1.6; }
+.about-closing { min-height: 430px; position: relative; display: flex; align-items: center; overflow: hidden; padding: 64px 11%; color: #fff; background: #1e332b; }
+.about-closing-image { background: url("https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1900&q=85") center 56% / cover no-repeat; }
+.about-closing-shade { background: linear-gradient(90deg, #10231fe8 0%, #12251fba 46%, #12251f45 100%); }
+.about-closing-copy { max-width: 620px; position: relative; z-index: 1; }
+.about-closing-copy .public-eyebrow { color: #dfc899; }
+.about-closing-copy h2 { margin: 19px 0 12px; font-size: clamp(48px, 6vw, 70px); }
+.about-closing-copy > p { margin-bottom: 19px; }
+
+.public-site { color-scheme: light; }
+.public-site[data-theme="night"] { background: #121b16; color: #e6e9e1; color-scheme: dark; }
+.public-site[data-theme="night"] .hotel-utility-bar { background: #0c1511; }
+.public-site[data-theme="night"] .public-header { border-color: #2d3b31; background: #17221bed; }
+.public-site[data-theme="night"] .public-primary-nav > a, .public-site[data-theme="night"] .public-nav-dropdown > summary { color: #c1c9be; }
+.public-site[data-theme="night"] .public-primary-nav > a:hover, .public-site[data-theme="night"] .public-primary-nav a:hover, .public-site[data-theme="night"] .public-nav-dropdown > summary:hover, .public-site[data-theme="night"] .public-header a[aria-current="page"]:not(.public-book-link) { color: #dfc496; }
+.public-site[data-theme="night"] .public-nav-submenu, .public-site[data-theme="night"] .mobile-public-nav { border-color: #39483d; background: #1b2921; }
+.public-site[data-theme="night"] .public-nav-submenu a, .public-site[data-theme="night"] .mobile-public-nav a, .public-site[data-theme="night"] .mobile-public-nav button { color: #d8ded4; }
+.public-site[data-theme="night"] .public-nav-submenu a:hover, .public-site[data-theme="night"] .public-nav-submenu a[aria-current="page"], .public-site[data-theme="night"] .mobile-public-nav a:hover, .public-site[data-theme="night"] .mobile-public-nav button:hover { background: #293a2e; color: #e5c992; }
+.public-site[data-theme="night"] .public-stay, .public-site[data-theme="night"] .public-manage, .public-site[data-theme="night"] .mobile-public-menu { border-color: #435347; color: #e0e5dc; }
+.public-site[data-theme="night"] .public-theme-toggle { border-color: #455449; color: #e5e3d8; }
+.public-site[data-theme="night"] .public-theme-toggle:hover { background: #29372d; }
+.public-site[data-theme="night"] .public-page, .public-site[data-theme="night"] .editorial-page, .public-site[data-theme="night"] .booking-page, .public-site[data-theme="night"] .about-page, .public-site[data-theme="night"] .public-intro, .public-site[data-theme="night"] .home-welcome, .public-site[data-theme="night"] .home-facilities, .public-site[data-theme="night"] .public-rooms, .public-site[data-theme="night"] .home-discovery { background-color: #121b16; }
+.public-site[data-theme="night"] .home-values, .public-site[data-theme="night"] .home-rooms, .public-site[data-theme="night"] .about-principles, .public-site[data-theme="night"] .about-values { border-color: #2d3b31; background: #19241d; }
+.public-site[data-theme="night"] .home-room-card, .public-site[data-theme="night"] .home-facility-card, .public-site[data-theme="night"] .public-room-card, .public-site[data-theme="night"] .public-editorial-card, .public-site[data-theme="night"] .public-faq-item, .public-site[data-theme="night"] .about-principle-card { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .home-facility-copy h3, .public-site[data-theme="night"] .home-room-copy h3, .public-site[data-theme="night"] .home-room-copy h3 a, .public-site[data-theme="night"] .home-values strong, .public-site[data-theme="night"] .home-section-heading h2, .public-site[data-theme="night"] .home-facilities-heading h2, .public-site[data-theme="night"] .home-welcome-copy h2, .public-site[data-theme="night"] .public-page-heading h1, .public-site[data-theme="night"] .public-page-heading h1 em, .public-site[data-theme="night"] .editorial-content h2, .public-site[data-theme="night"] .room-detail-content h2, .public-site[data-theme="night"] .public-room-text h2 a, .public-site[data-theme="night"] .public-editorial-card h2, .public-site[data-theme="night"] .public-editorial-sections h2, .public-site[data-theme="night"] .public-faq-item summary, .public-site[data-theme="night"] .home-discovery h2, .public-site[data-theme="night"] .about-introduction-copy h2, .public-site[data-theme="night"] .about-section-heading h2, .public-site[data-theme="night"] .about-lagos-copy h2, .public-site[data-theme="night"] .about-principle-card h3, .public-site[data-theme="night"] .about-values strong { color: #e6e9e1; }
+.public-site[data-theme="night"] .home-facilities-heading h2 em, .public-site[data-theme="night"] .home-section-heading h2 em, .public-site[data-theme="night"] .home-welcome-copy h2 em, .public-site[data-theme="night"] .public-page-heading h1 em, .public-site[data-theme="night"] .home-discovery h2 em, .public-site[data-theme="night"] .about-introduction-copy h2 em, .public-site[data-theme="night"] .about-section-heading h2 em, .public-site[data-theme="night"] .about-lagos-copy h2 em { color: #d4b77f; }
+.public-site[data-theme="night"] .home-welcome-copy > p, .public-site[data-theme="night"] .home-facilities-heading > p, .public-site[data-theme="night"] .home-facility-copy p, .public-site[data-theme="night"] .home-section-heading > div:last-child > p, .public-site[data-theme="night"] .home-room-copy > p, .public-site[data-theme="night"] .home-values small, .public-site[data-theme="night"] .public-page-heading > p, .public-site[data-theme="night"] .editorial-content p, .public-site[data-theme="night"] .room-detail-content p, .public-site[data-theme="night"] .room-detail-content li, .public-site[data-theme="night"] .public-editorial-card p, .public-site[data-theme="night"] .public-editorial-sections p, .public-site[data-theme="night"] .public-faq-item > p, .public-site[data-theme="night"] .public-section-heading > p, .public-site[data-theme="night"] .about-introduction-copy > p, .public-site[data-theme="night"] .about-lagos-copy > p, .public-site[data-theme="night"] .about-principle-card p, .public-site[data-theme="night"] .about-values p { color: #b2bdb1; }
+.public-site[data-theme="night"] .home-values, .public-site[data-theme="night"] .about-values, .public-site[data-theme="night"] .home-room-copy > div, .public-site[data-theme="night"] .public-room-text > div, .public-site[data-theme="night"] .editorial-content, .public-site[data-theme="night"] .room-detail-content li, .public-site[data-theme="night"] .public-editorial-sections, .public-site[data-theme="night"] .public-editorial-endnote { border-color: #344438; }
+.public-site[data-theme="night"] .booking-form, .public-site[data-theme="night"] .room-detail-content aside, .public-site[data-theme="night"] .page-empty-state { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .booking-form label, .public-site[data-theme="night"] .booking-form input, .public-site[data-theme="night"] .booking-form select, .public-site[data-theme="night"] .booking-form textarea, .public-site[data-theme="night"] .booking-form-note { border-color: #3a493d; background: #17221b; color: #d9e0d5; }
+.public-site[data-theme="night"] .booking-form input::placeholder, .public-site[data-theme="night"] .booking-form textarea::placeholder { color: #9ba99c; }
+.public-site[data-theme="night"] .page-empty-state h2, .public-site[data-theme="night"] .page-empty-state p, .public-site[data-theme="night"] .room-detail-rate, .public-site[data-theme="night"] .room-detail-content ul, .public-site[data-theme="night"] .public-room-text h2 { color: #e0e5dc; }
+.public-site[data-theme="night"] .availability-note, .public-site[data-theme="night"] .booking-confirmation { border-color: #3a4d3c; background: #1b2b20; color: #c0d0bb; }
+.public-site[data-theme="night"] .page-preview-label { background: #29372d; color: #d1d8ce; }
+.public-site[data-theme="night"] .public-footer { border-color: #29382e; background: #0d1712; }
+.public-site[data-theme="night"] .public-footer-bottom { border-color: #314035; }
+.public-site[data-theme="night"] .footer-book-link { color: #fff; }
+.public-site[data-theme="night"] .public-inline-button, .public-site[data-theme="night"] .page-back-link a, .public-site[data-theme="night"] .home-text-link, .public-site[data-theme="night"] .public-page-card-link, .public-site[data-theme="night"] .public-room-text > div > a { color: #d4b77f; }
+.public-site[data-theme="night"] .booking-search { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .booking-search label { border-color: #3a493d; }
+.public-site[data-theme="night"] .booking-search input, .public-site[data-theme="night"] .booking-search select { color: #d9e0d5; }
+.public-site[data-theme="night"] .booking-search .button-primary { border-color: #c39b61; border-radius: 2px 13px 2px 13px; background: linear-gradient(110deg, #214a3b, #183d31); box-shadow: inset 3px 0 #c6a575, 0 5px 13px #0005; }
+.public-site[data-theme="night"] .booking-search .button-primary:hover { background: linear-gradient(110deg, #173a30, #102d24); }
+.public-site .booking-search .button-primary { border-radius: 2px 13px 2px 13px; box-shadow: inset 3px 0 #c6a575, 0 5px 13px #173a3017; }
+.public-site[data-theme="night"] .about-lagos { background: #151f19; }
+.public-site[data-theme="night"] .about-lagos-copy h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .about-lagos-copy h2 em { color: #d4b77f; }
+.public-site[data-theme="night"] .about-values { border-top-color: #344438; border-bottom-color: #344438; }
+
+@media (max-width: 850px) {
+  .public-header { gap: 12px; }
+  .public-theme-toggle { margin-left: auto; }
+}
+@media (max-width: 640px) {
+  .public-theme-toggle { min-height: 38px; width: 39px; padding: 0; border-radius: 4px; }
+  .public-theme-toggle span { display: none; }
+  .about-masthead { min-height: 570px; padding: 56px 8%; }
+  .about-masthead-copy h1 { font-size: clamp(58px, 15vw, 76px); }
+  .about-masthead-caption { right: 7%; bottom: 18px; left: 7%; font-size: 7px; line-height: 1.6; }
+  .about-introduction { grid-template-columns: 1fr; gap: 34px; padding: 70px 7% 66px; }
+  .about-introduction-visual { min-height: 350px; padding-right: 28px; padding-bottom: 33px; }
+  .about-introduction-photo { min-height: 320px; }
+  .about-introduction-detail { border-width: 6px; }
+  .about-image-note { min-height: 54px; padding: 0 12px; font-size: 7px; }
+  .about-introduction-copy h2, .about-section-heading h2, .about-lagos-copy h2 { font-size: 40px; }
+  .about-principles { padding: 66px 7% 70px; }
+  .about-principles-grid { grid-template-columns: 1fr; gap: 12px; }
+  .about-principle-card { min-height: auto; padding: 20px; }
+  .about-principle-icon { margin-bottom: 15px; }
+  .about-lagos { grid-template-columns: 1fr; }
+  .about-lagos-visual { min-height: 310px; }
+  .about-lagos-copy { padding: 46px 7% 54px; }
+  .about-values { grid-template-columns: 1fr; gap: 20px; padding: 29px 8%; }
+  .about-closing { min-height: 370px; padding: 50px 8%; }
+}

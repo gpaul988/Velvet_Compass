@@ -4,7 +4,7 @@ import {
   CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, CreditCard,
   Building2, Ellipsis, ExternalLink, FileBarChart, Filter, Globe2, Headphones, House,
   LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Search, Settings2,
-  Share2, ShieldCheck, Sparkles, Users, WalletCards, X,
+  Share2, ShieldCheck, Sparkles, Sun, Moon, Users, WalletCards, X,
 } from 'lucide-react'
 import {
   Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
@@ -1776,6 +1776,15 @@ function ActionModal({ action, onClose }: { action: ActionRequest; onClose: () =
 function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; onGuestLogin: () => void }) {
   const [pathname, setPathname] = useState(() => window.location.pathname.replace(/\/$/, '') || '/')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [theme, setTheme] = useState<'day' | 'night'>(() => {
+    try {
+      const savedTheme = window.localStorage.getItem('velvet-compass-theme')
+      if (savedTheme === 'day' || savedTheme === 'night') return savedTheme
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day'
+    } catch {
+      return 'day'
+    }
+  })
   const [actionRequest, setActionRequest] = useState<ActionRequest | null>(null)
   const [rooms, setRooms] = useState<PublicRoom[]>(previewPublicRooms)
   const [roomDataMode, setRoomDataMode] = useState<'live' | 'preview' | 'offline'>('preview')
@@ -1817,6 +1826,14 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('velvet-compass-theme', theme)
+    } catch {
+      // Keep the selected theme for this visit when browser storage is unavailable.
+    }
+  }, [theme])
 
   useEffect(() => {
     let active = true
@@ -1893,6 +1910,10 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     window.history.pushState(null, '', `${normalizedPath}${search ? `?${search}` : ''}`)
     setPathname(normalizedPath)
     setMobileMenuOpen(false)
+  }
+
+  function toggleTheme() {
+    setTheme((currentTheme) => currentTheme === 'day' ? 'night' : 'day')
   }
 
   function handleRouteLink(event: MouseEvent<HTMLAnchorElement>) {
@@ -2013,9 +2034,9 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     ? rooms.filter((room) => availability.rooms.some((result) => result.slug === room.slug && result.available))
     : rooms
 
-  return <div className="public-site">
+  return <div className="public-site" data-theme={theme}>
     <div className="hotel-utility-bar"><span>{hotelProfile.name.toUpperCase()} <i /> {hotelProfile.city.toUpperCase()}, {hotelProfile.country.toUpperCase()}</span><span>A quieter kind of luxury <i /> Thoughtful stays, beautifully run</span>{siteContentUnavailable && <span className="hotel-api-warning">Hotel profile unavailable · preview details shown</span>}</div>
-    <header className="public-header"><a className="public-brand" href="/" onClick={handleRouteLink} aria-label="The Velvet House home"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav className="public-primary-nav" aria-label="Main navigation">{routeLink('/about', 'About')}<details className="public-nav-dropdown"><summary>Rooms & suites <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/rooms', 'All rooms & suites')}{rooms.map((room) => routeLink(`/rooms/${room.slug}`, room.name))}</div></details>{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & wellness')}<details className="public-nav-dropdown"><summary>Pages <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}</div></details>{routeLink('/contact', 'Contact')}</nav><div className="public-header-actions">{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}<button className="public-stay" onClick={onGuestLogin}>My stay</button><button className="public-manage" onClick={onStaffLogin}>Hotel team</button></div><button className="mobile-public-menu" aria-expanded={mobileMenuOpen} aria-controls="mobile-public-nav" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <><X size={17} /> Close</> : <><Menu size={17} /> Menu</>}</button>{mobileMenuOpen && <nav className="mobile-public-nav" id="mobile-public-nav" aria-label="Mobile navigation">{routeLink('/about', 'About')}{routeLink('/rooms', 'Rooms & suites')}{rooms.map((room) => routeLink(`/rooms/${room.slug}`, room.name))}{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & wellness')}{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}{routeLink('/contact', 'Contact')}{routeLink('/booking', 'Book your stay')}<button onClick={onGuestLogin}>My stay · Guest sign in</button><button onClick={onStaffLogin}>Hotel team sign in</button></nav>}</header>
+    <header className="public-header"><a className="public-brand" href="/" onClick={handleRouteLink} aria-label="The Velvet House home"><img src={theme === 'night' ? '/brand/velvet-compass-dark.svg' : '/brand/velvet-compass-light.svg'} alt="Velvet Compass" /></a><nav className="public-primary-nav" aria-label="Main navigation">{routeLink('/about', 'About')}<details className="public-nav-dropdown"><summary>Rooms & suites <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/rooms', 'All rooms & suites')}{rooms.map((room) => routeLink(`/rooms/${room.slug}`, room.name))}</div></details>{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & wellness')}<details className="public-nav-dropdown"><summary>Pages <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}</div></details>{routeLink('/contact', 'Contact')}</nav><div className="public-header-actions">{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}<button className="public-stay" onClick={onGuestLogin}>My stay</button><button className="public-manage" onClick={onStaffLogin}>Hotel team</button></div><button className="public-theme-toggle" type="button" onClick={toggleTheme} aria-label={`Switch to ${theme === 'night' ? 'day' : 'night'} mode`} aria-pressed={theme === 'night'} title={`Switch to ${theme === 'night' ? 'day' : 'night'} mode`}>{theme === 'night' ? <Sun size={16} /> : <Moon size={16} />}<span>{theme === 'night' ? 'Day' : 'Night'}</span></button><button className="mobile-public-menu" aria-expanded={mobileMenuOpen} aria-controls="mobile-public-nav" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <><X size={17} /> Close</> : <><Menu size={17} /> Menu</>}</button>{mobileMenuOpen && <nav className="mobile-public-nav" id="mobile-public-nav" aria-label="Mobile navigation">{routeLink('/about', 'About')}{routeLink('/rooms', 'Rooms & suites')}{rooms.map((room) => routeLink(`/rooms/${room.slug}`, room.name))}{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & wellness')}{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}{routeLink('/contact', 'Contact')}{routeLink('/booking', 'Book your stay')}<button onClick={onGuestLogin}>My stay · Guest sign in</button><button onClick={onStaffLogin}>Hotel team sign in</button></nav>}</header>
     {pathname === '/' && <>
       <section className="public-hero"><div className="hero-grain" /><div className="public-hero-copy"><span className="public-eyebrow"><i /> A QUIETER KIND OF LUXURY · LAGOS, NIGERIA</span><h1>Make room<br />for <em>yourself.</em></h1><p>A considered stay in Lagos. Thoughtful details, warm welcomes, and a little more room to breathe.</p>{routeLink('/rooms', <>Discover the rooms <ArrowDownLeft size={16} /></>, 'hero-discover')}</div><div className="hero-caption"><span>THE VELVET HOUSE · LAGOS, NIGERIA</span><span>THOUGHTFUL STAYS, BEAUTIFULLY RUN</span></div><div className="hero-number">01<span> / 03</span></div><a className="hero-scroll-cue" href="#home-welcome" aria-label="Scroll to discover the hotel"><span /> SCROLL TO DISCOVER</a></section>
       <section className="booking-search"><form onSubmit={search}><label><span>CHECK IN</span><input type="date" name="arrival" defaultValue={dateInputValue(1)} min={dateInputValue()} aria-label="Check-in date" required /></label><label><span>CHECK OUT</span><input type="date" name="departure" defaultValue={dateInputValue(4)} min={dateInputValue(1)} aria-label="Check-out date" required /></label><label><span>ADULTS</span><select name="adults" defaultValue="2" aria-label="Number of adults">{Array.from({ length: 10 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'adult' : 'adults'}</option>)}</select></label><label><span>CHILDREN</span><select name="children" defaultValue="0" aria-label="Number of children">{Array.from({ length: 6 }, (_, index) => <option value={index} key={index}>{index} {index === 1 ? 'child' : 'children'}</option>)}</select></label><label><span>ROOMS</span><select name="rooms" defaultValue="1" aria-label="Number of rooms">{Array.from({ length: 5 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'room' : 'rooms'}</option>)}</select></label><button className="button button-primary" type="submit" disabled={searching}>{searching ? 'Checking…' : <>Check availability <ArrowRight size={16} /></>}</button></form></section>
@@ -2044,7 +2065,74 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <div className="public-editorial-endnote"><span>THE VELVET HOUSE · LAGOS</span>{routeLink('/contact', <>Ask the hotel a question <ArrowRight size={15} /></>, 'public-action-button')}</div>
       </>}
     </main>}
-    {pathname === '/about' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> OUR STORY</span><h1>A more considered<br /><em>kind of stay.</em></h1><p>The Velvet House is a Lagos hotel concept centred on thoughtful hospitality and the feeling of being at ease.</p></div><div className="editorial-content"><h2>Hospitality, with feeling.</h2><p>We believe a memorable stay is built from the small things: an unhurried welcome, a room prepared with care, and the confidence that someone is there when you need them.</p><p>Velvet Compass brings the hotel experience and the teams behind it together, so every part of a stay can feel considered.</p>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={15} /></>, 'public-book-link')}</div></main>}
+    {pathname === '/about' && <main className="about-page">
+      <section className="about-masthead">
+        <div className="about-masthead-image" role="img" aria-label="Warm light across a quiet hotel interior" />
+        <div className="about-masthead-shade" />
+        <div className="about-masthead-copy">
+          <span className="public-eyebrow"><i /> OUR STORY · LAGOS, NIGERIA</span>
+          <h1>A little more<br />room to <em>be.</em></h1>
+          <p>Thoughtful hospitality for the moments that make a place feel like yours.</p>
+          {routeLink('/booking', <>Find your stay <ArrowRight size={15} /></>, 'public-book-link')}
+        </div>
+        <span className="about-masthead-caption">THE VELVET HOUSE · A QUIETER KIND OF LUXURY</span>
+      </section>
+
+      <section className="about-introduction">
+        <div className="about-introduction-visual">
+          <div className="about-introduction-photo" role="img" aria-label="A thoughtfully prepared guest room" />
+          <div className="about-introduction-detail" role="img" aria-label="Natural textures and details in a welcoming room" />
+          <span className="about-image-note"><Sparkles size={16} /> MADE FOR THE MOMENTS IN BETWEEN</span>
+        </div>
+        <div className="about-introduction-copy">
+          <span className="public-eyebrow"><i /> THE ART OF BEING HERE</span>
+          <h2>Hospitality should feel<br />like <em>exhaling.</em></h2>
+          <p>A good stay is more than a beautiful room. It is the ease of being welcomed, the comfort of knowing the details have been considered, and the freedom to settle into your own rhythm.</p>
+          <p>That is the feeling we are building at The Velvet House: a thoughtful Lagos retreat shaped around genuine warmth and the simple pleasure of feeling at home.</p>
+          <span className="about-signature">Welcome to The Velvet House</span>
+        </div>
+      </section>
+
+      <section className="about-principles">
+        <div className="about-section-heading">
+          <span className="public-eyebrow"><i /> WHAT MATTERS TO US</span>
+          <h2>Considered in every<br /><em>little detail.</em></h2>
+        </div>
+        <div className="about-principles-grid">
+          <article className="about-principle-card"><span className="about-principle-icon"><Sparkles size={20} /></span><span className="about-principle-index">01 / THE WELCOME</span><h3>Warmth, without fuss.</h3><p>People remember how a place made them feel. We want every hello to feel sincere, every detail to feel considered, and every guest to feel at ease.</p></article>
+          <article className="about-principle-card"><span className="about-principle-icon"><BedDouble size={20} /></span><span className="about-principle-index">02 / THE SPACE</span><h3>Room to find your rhythm.</h3><p>Spaces should make it easier to pause, recharge, and feel like yourself, whether you are here for a night or a little longer.</p></article>
+          <article className="about-principle-card"><span className="about-principle-icon"><ShieldCheck size={20} /></span><span className="about-principle-index">03 / THE CARE</span><h3>Thoughtful, all the way through.</h3><p>From planning a stay to getting help while you are here, good hospitality means making care feel natural and dependable.</p></article>
+        </div>
+      </section>
+
+      <section className="about-lagos">
+        <div className="about-lagos-visual" role="img" aria-label="A calm, light-filled hotel space with natural textures" />
+        <div className="about-lagos-copy">
+          <span className="public-eyebrow"><i /> ROOTED IN LAGOS</span>
+          <h2>A city with its own<br /><em>beautiful rhythm.</em></h2>
+          <p>Lagos is full of movement, colour, and possibility. We imagine The Velvet House as a place to return to its quieter side: a welcoming base where you can take a breath, make your plans, and feel looked after.</p>
+          <p>Our story is still unfolding, and we believe the best way to tell it is through the care guests experience for themselves.</p>
+          {routeLink('/experience', <>Discover the experience <ArrowRight size={15} /></>, 'public-action-button')}
+        </div>
+      </section>
+
+      <section className="about-values">
+        <div><span>01</span><strong>Arrive</strong><p>A warm welcome, at your own pace.</p></div>
+        <div><span>02</span><strong>Unwind</strong><p>A little more space to feel at home.</p></div>
+        <div><span>03</span><strong>Feel cared for</strong><p>Thoughtful help, whenever you need it.</p></div>
+      </section>
+
+      <section className="about-closing">
+        <div className="about-closing-image" role="img" aria-label="An inviting hotel interior at the end of the day" />
+        <div className="about-closing-shade" />
+        <div className="about-closing-copy">
+          <span className="public-eyebrow"><i /> YOUR STORY STARTS HERE</span>
+          <h2>Make room<br />for <em>yourself.</em></h2>
+          <p>We would love to welcome you to The Velvet House.</p>
+          {routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}
+        </div>
+      </section>
+    </main>}
     {pathname === '/restaurant' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> DINING AT THE VELVET HOUSE</span><h1>A table for<br /><em>good moments.</em></h1><p>Discover the place for a slower breakfast, a thoughtful meal, or a drink at the end of the day.</p></div><div className="editorial-gallery-grid"><div className="public-room-two" role="img" aria-label="Warm, elegant dining room" /><div className="public-room-three" role="img" aria-label="Quiet hospitality details" /></div><div className="editorial-content"><h2>Restaurant & bar</h2><p>Restaurant and bar details, menus, opening hours, and reservations have not yet been confirmed by the hotel. We will publish verified information here before launch.</p>{routeLink('/contact', 'Ask the hotel about dining', 'public-book-link')}</div></main>}
     {pathname === '/spa' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WELLNESS & REST</span><h1>Find your<br /><em>stillness.</em></h1><p>Make a little space to pause, reset, and return to what matters.</p></div><div className="editorial-gallery-grid"><div className="public-room-one" role="img" aria-label="Calm retreat interior" /><div className="public-room-two" role="img" aria-label="Softly lit hotel suite" /></div><div className="editorial-content"><h2>Spa & wellness</h2><p>Wellness facilities, treatments, service hours, and booking availability are awaiting confirmation by the hotel. Confirmed offerings will appear here once they are ready to share.</p>{routeLink('/contact', 'Ask the hotel about wellness', 'public-book-link')}</div></main>}
     {pathname === '/gallery' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> A CLOSER LOOK</span><h1>The Velvet House<br /><em>in moments.</em></h1><p>Explore the spaces and details that shape a more thoughtful stay.</p></div><div className="editorial-gallery-grid gallery-grid"><div className="public-room-one" role="img" aria-label="The Garden Room" /><div className="public-room-two" role="img" aria-label="The Terrace Suite" /><div className="public-room-three" role="img" aria-label="The Velvet Residence" /><div className="home-experience-image" role="img" aria-label="Hotel exterior and grounds" /></div>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={15} /></>, 'public-book-link')}</main>}
