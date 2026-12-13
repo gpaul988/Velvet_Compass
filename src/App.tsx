@@ -2443,8 +2443,82 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       <section className="home-experience"><div className="home-experience-image" role="img" aria-label="A calm and welcoming hotel interior" /><div className="home-experience-copy"><span className="public-eyebrow"><i /> THE VELVET HOUSE EXPERIENCE</span><h2>Stay present.<br /><em>Feel at home.</em></h2><p>From the first welcome to the last slow morning, discover a more considered way to stay in Lagos.</p>{routeLink('/experience', <>Explore the experience <ArrowRight size={15} /></>, 'public-book-link')}</div></section>
       <section className="public-quote"><span className="quote-mark">“</span><blockquote>A little more room to breathe, and a lot more thought in every detail.</blockquote><span>THE VELVET HOUSE · LAGOS, NIGERIA</span></section>
     </>}
-    {pathname === '/rooms' && <main className="public-page rooms-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span><h1>Rooms & <em>suites.</em></h1><p>Every room has its own rhythm. Find the space that feels right for your stay.</p></div>{roomDataMode !== 'live' && <div className="availability-note"><ShieldCheck size={16} /> Room details and rates are {roomDataMode === 'offline' ? 'preview content because the hotel API is offline' : 'preview content until live hotel inventory is connected'}.</div>}{availability && <div className="availability-note"><Check size={16} /> {availability.mode === 'live' ? `Live inventory checked for ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}.` : `Search dates: ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}. Live availability is not connected.`}</div>}{roomDataMode === 'live' && rooms.length === 0 ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms are published yet</h2><p>The hotel has not published any room types for this website.</p>{routeLink('/contact', 'Contact the hotel', 'public-book-link')}</div> : availability?.mode === 'live' && availability.liveAvailability && displayedRooms.length === 0 ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms available for those dates</h2><p>Try different dates or contact the hotel team for assistance.</p>{routeLink('/booking', 'Choose different dates', 'public-book-link')}</div> : <div className="public-room-grid">{displayedRooms.map((room) => <article className="public-room-card" key={room.slug}><a className={`public-room-image ${room.image}`} href={`/rooms/${room.slug}`} onClick={handleRouteLink} aria-label={`View ${room.name}`}><span>THE VELVET HOUSE</span></a><div className="public-room-text"><h2>{routeLink(`/rooms/${room.slug}`, room.name)}</h2><p>{room.detail}</p><div><span>{room.price}</span>{routeLink(`/rooms/${room.slug}`, <>View room <ArrowUpRight size={17} /></>)}</div></div></article>)}</div>}</main>}
-    {selectedRoom && <main className="public-page room-detail-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> ROOM DETAILS</span><h1>{selectedRoom.name}</h1><p>{selectedRoom.detail}</p></div><div className={`room-detail-image ${selectedRoom.image}`} role="img" aria-label={`${selectedRoom.name} at The Velvet House`} /><div className="room-detail-content"><div><h2>A considered space to settle in.</h2><p>{selectedRoom.description}</p><ul>{selectedRoom.features.map((feature) => <li key={feature}>{feature}</li>)}</ul></div><aside><span className="room-detail-rate">{selectedRoom.price}</span><p>Rates are indicative and subject to confirmation. Live availability and pricing are not connected in this preview.</p>{routeLink(`/booking?room=${selectedRoom.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, <>Continue to booking <ArrowRight size={16} /></>, 'public-book-link')}</aside></div><div className="page-back-link">{routeLink('/rooms', '← Back to all rooms')}</div></main>}
+    {pathname === '/rooms' && <main className="public-page rooms-page">
+      <section className={`rooms-masthead ${rooms[0]?.image ?? 'public-room-one'}`}>
+        <div className="rooms-masthead-shade" />
+        <div className="rooms-masthead-copy">
+          <span className="rooms-masthead-kicker"><i /> THE VELVET HOUSE · LAGOS</span>
+          <h1>Rooms &<br /><em>suites.</em></h1>
+          <p>Find a considered space to slow down, settle in, and make the stay your own.</p>
+          <a className="rooms-masthead-link" href="#room-collection">Explore the collection <ChevronDown size={16} /></a>
+        </div>
+        <span className="rooms-masthead-index">ROOMS & SUITES <i /> THE VELVET HOUSE</span>
+      </section>
+      <div className="rooms-page-content" id="room-collection">
+        <div className="rooms-introduction">
+          <div><span className="public-eyebrow"><i /> A MORE CONSIDERED STAY</span><h2>Space for your<br /><em>own rhythm.</em></h2></div>
+          <p>Each room has its own character, with thoughtful details designed to make it easier to arrive, unwind, and feel at home.</p>
+        </div>
+        {roomDataMode !== 'live' && <div className="rooms-data-note"><ShieldCheck size={16} /><span>{roomDataMode === 'offline' ? 'Room details and rates are preview content because the hotel API is offline.' : 'Room details and rates are preview content until live hotel inventory is connected.'}</span></div>}
+        {availability && <div className="availability-note"><Check size={16} /> {availability.mode === 'live' ? `Live inventory checked for ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}.` : `Search dates: ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}. Live availability is not connected.`}</div>}
+        {roomDataMode === 'live' && rooms.length === 0
+          ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms are published yet</h2><p>The hotel has not published any room types for this website.</p>{routeLink('/contact', 'Contact the hotel', 'public-book-link')}</div>
+          : availability?.mode === 'live' && availability.liveAvailability && displayedRooms.length === 0
+            ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms available for those dates</h2><p>Try different dates or contact the hotel team for assistance.</p>{routeLink('/booking', 'Choose different dates', 'public-book-link')}</div>
+            : <div className="public-room-grid">{displayedRooms.map((room, index) => <article className="public-room-card" key={room.slug}>
+              <div className={`public-room-image ${room.image}`} role="group" aria-label={`${room.name} at The Velvet House`}>
+                <span className="room-image-index">{String(index + 1).padStart(2, '0')} <i /> THE VELVET HOUSE</span>
+                {routeLink(`/booking?room=${room.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, <>Enquire <ArrowRight size={14} /></>, 'room-image-book')}
+              </div>
+              <div className="public-room-text">
+                <div className="room-card-heading"><span className="room-card-category">ROOM COLLECTION · {String(index + 1).padStart(2, '0')}</span><h2>{routeLink(`/rooms/${room.slug}`, room.name)}</h2></div>
+                <p>{room.description}</p>
+                <div className="room-card-meta"><span><Users size={14} /> Up to {room.maxGuests} guests</span><span>{room.detail.split(' · ').slice(1).join(' · ') || 'Thoughtfully appointed'}</span></div>
+                <div className="room-card-footer"><strong>{room.price}</strong>{routeLink(`/rooms/${room.slug}`, <>Discover room <ArrowRight size={15} /></>, 'room-card-link')}</div>
+              </div>
+            </article>)}</div>}
+        <div className="rooms-page-endnote"><span>NEED A LITTLE HELP CHOOSING?</span><p>Our team would be glad to help you find the right space for your stay.</p>{routeLink('/contact', <>Talk to the hotel <ArrowRight size={15} /></>, 'home-text-link')}</div>
+      </div>
+    </main>}
+    {selectedRoom && <main className="public-page room-detail-page">
+      <section className={`room-detail-masthead ${selectedRoom.image}`}>
+        <div className="rooms-masthead-shade" />
+        <div className="room-detail-masthead-copy">
+          {routeLink('/rooms', <> <ArrowRight size={14} /> Rooms & suites</>, 'room-detail-back')}
+          <span className="rooms-masthead-kicker"><i /> A PRIVATE PLACE TO UNWIND</span>
+          <h1>{selectedRoom.name}</h1>
+          <p>{selectedRoom.detail}</p>
+          <span className="room-detail-masthead-rate">{selectedRoom.price}</span>
+        </div>
+        <span className="rooms-masthead-index">THE VELVET HOUSE <i /> LAGOS, NIGERIA</span>
+      </section>
+      <div className="room-detail-body">
+        <div className="room-detail-overview">
+          <article className="room-story">
+            <span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span>
+            <h2>A considered space<br />to <em>settle in.</em></h2>
+            <p>{selectedRoom.description}</p>
+            <p>Designed for unhurried mornings and restful evenings, this is a place to make your own. For current availability and confirmed rates, send the hotel a booking enquiry.</p>
+            <div className="room-story-signoff">THE VELVET HOUSE <i /> LAGOS</div>
+          </article>
+          <aside className="room-booking-card">
+            <span className="room-booking-kicker">PLAN YOUR STAY</span>
+            <strong>{selectedRoom.price}</strong>
+            <span className="room-booking-caption">Final rates and availability are confirmed by the hotel.</span>
+            <div className="room-booking-rule" />
+            <div className="room-booking-stat"><Users size={16} /><span>Maximum occupancy</span><b>{selectedRoom.maxGuests} guests</b></div>
+            <div className="room-booking-stat"><BedDouble size={16} /><span>Room type</span><b>{selectedRoom.name}</b></div>
+            {routeLink(`/booking?room=${selectedRoom.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, <>Enquire about this room <ArrowRight size={16} /></>, 'public-book-link')}
+            <small>No payment is taken with a booking enquiry.</small>
+          </aside>
+        </div>
+        <section className="room-detail-features">
+          <div className="room-detail-section-heading"><span className="public-eyebrow"><i /> THE DETAILS</span><h2>Thoughtful in<br /><em>every way.</em></h2></div>
+          <ul>{selectedRoom.features.map((feature, index) => <li key={`${feature}-${index}`}><span>{String(index + 1).padStart(2, '0')}</span><strong>{feature}</strong><ArrowUpRight size={15} /></li>)}</ul>
+        </section>
+        <div className="room-detail-bottom-nav">{routeLink('/rooms', <> <ArrowRight size={14} /> Back to all rooms</>, 'room-detail-back room-detail-back-dark')}{routeLink('/contact', <>Ask us about your stay <ArrowRight size={15} /></>, 'home-text-link')}</div>
+      </div>
+    </main>}
     {['/services', '/facilities', '/careers', '/faqs'].includes(pathname) && <main className={`public-page editorial-page public-editorial-route public-${pathname.slice(1)}-page`}>
       {editorialPageLoading && <div className="page-empty-state" role="status"><span className="public-eyebrow"><i /> LOADING HOTEL INFORMATION</span><h2>One moment, please.</h2><p>This page is loading its latest content from the hotel service.</p></div>}
       {editorialPageError && <div className="page-empty-state" role="alert"><CircleHelp size={25} /><h2>We couldn’t load this page</h2><p>The hotel page service is unavailable right now. Please try again.</p><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
