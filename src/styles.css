@@ -1123,10 +1123,12 @@ a { color: inherit; }
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
 
-.public-theme-toggle { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 11px; border: 1px solid #d8d4c8; border-radius: 2px 10px 2px 10px; background: transparent; color: #355847; font-size: 11px; font-weight: 650; transition: background .2s, border-color .2s, color .2s, transform .2s; }
+.public-theme-toggle { width: 44px; height: 44px; flex: 0 0 44px; display: inline-grid; place-items: center; padding: 0; border: 1px solid #d8d4c8; border-radius: 2px 12px 2px 12px; background: transparent; color: #355847; transition: background .2s, border-color .2s, color .2s, transform .2s; }
+.public-theme-toggle span { display: none; }
 .public-theme-toggle:hover { transform: translateY(-1px); border-color: #b99a69; background: #f0ede4; }
 .public-theme-toggle svg { color: #9a8058; }
 .public-theme-toggle:focus-visible { outline: 3px solid #c39b6170; outline-offset: 3px; }
+.public-theme-toggle:active { transform: translateY(0); }
 .public-site .public-action-button, .public-site .footer-book-link { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 0 18px; border: 1px solid #214a3b; border-radius: 2px 13px 2px 13px; background: linear-gradient(110deg, #214a3b, #183d31); box-shadow: inset 3px 0 #c6a575, 0 5px 13px #173a3017; color: #fff; font-size: 12px; font-weight: 650; text-decoration: none; transition: background .2s, box-shadow .2s, transform .2s; }
 .public-site .public-action-button:hover, .public-site .footer-book-link:hover { transform: translateY(-2px); border-color: #16392e; background: linear-gradient(110deg, #173a30, #102d24); box-shadow: inset 3px 0 #dfc28f, 0 8px 18px #173a3029; color: #fff; }
 .public-site .public-action-button:focus-visible, .public-site .footer-book-link:focus-visible { outline: 3px solid #c39b6170; outline-offset: 3px; }
@@ -1224,8 +1226,7 @@ a { color: inherit; }
   .public-theme-toggle { margin-left: auto; }
 }
 @media (max-width: 640px) {
-  .public-theme-toggle { min-height: 38px; width: 39px; padding: 0; border-radius: 4px; }
-  .public-theme-toggle span { display: none; }
+  .public-theme-toggle { width: 44px; height: 44px; flex-basis: 44px; border-radius: 4px 11px 4px 11px; }
   .about-masthead { min-height: 570px; padding: 56px 8%; }
   .about-masthead-copy h1 { font-size: clamp(58px, 15vw, 76px); }
   .about-masthead-caption { right: 7%; bottom: 18px; left: 7%; font-size: 7px; line-height: 1.6; }
