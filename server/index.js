@@ -33,7 +33,6 @@ const publicPages = [
   { label: 'Journal', path: '/news' },
   { label: 'Location', path: '/location' },
   { label: 'Contact', path: '/contact' },
-  { label: 'Guest information', path: '/guest-information' },
   { label: 'Privacy', path: '/privacy' },
 ]
 
@@ -49,7 +48,7 @@ const publicEditorialPages = {
     ],
     cards: [
       { title: 'Before you arrive', description: 'Ask about arrival arrangements, accessibility needs, or a detail that would make your stay more comfortable.', link: '/contact', action: 'Plan ahead' },
-      { title: 'While you are here', description: 'Reach the appropriate hotel team from your verified guest dashboard while your stay is active.', link: '/guest-information', action: 'Guest information' },
+      { title: 'While you are here', description: 'Reach the appropriate hotel team from your verified guest dashboard while your stay is active.', link: '/contact', action: 'Contact the hotel' },
       { title: 'A table or treatment', description: 'Ask the hotel to confirm current dining and wellness services, schedules, and availability.', link: '/contact', action: 'Make an enquiry' },
     ],
   },
@@ -250,6 +249,15 @@ function canAcceptReservations(membership) {
   return ['general_manager', 'managing_director'].includes(membership.access_level)
     || (membership.department === 'guest_services'
       && (membership.access_level === 'department_manager' || (membership.permissions || []).includes('reservations.manage')))
+}
+
+export function canViewGuestRecords(membership) {
+  return ['general_manager', 'managing_director'].includes(membership.access_level)
+    || (membership.department === 'guest_services' && (
+      membership.access_level === 'department_manager'
+      || (membership.permissions || []).includes('reservations.view')
+      || (membership.permissions || []).includes('reservations.manage')
+    ))
 }
 
 async function authorizeHotelStaff(request, targetHotelId, authorize, { allowIncompleteOnboarding = false } = {}) {
@@ -965,13 +973,7 @@ async function handleApiRequest(request, response) {
 
     if (method === 'GET' && url.pathname === '/api/staff/enquiries') {
       const targetHotelId = url.searchParams.get('hotelId') || ''
-      const canViewBookingEnquiries = (membership) => ['general_manager', 'managing_director'].includes(membership.access_level)
-        || (membership.department === 'guest_services' && (
-          membership.access_level === 'department_manager'
-          || (membership.permissions || []).includes('reservations.view')
-          || (membership.permissions || []).includes('reservations.manage')
-        ))
-      const authorization = await authorizeHotelStaff(request, targetHotelId, canViewBookingEnquiries)
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canViewGuestRecords)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
       const { data: enquiries, error } = await supabase.from('public_hotel_enquiries')
         .select('id, guest_name, guest_email, guest_phone, requested_room_type, check_in, check_out, adults, children, requested_rooms, message, status, created_at, identity_document_type, identity_document_number, identity_document_country, identity_document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email')
@@ -995,13 +997,7 @@ async function handleApiRequest(request, response) {
 
     if (method === 'GET' && url.pathname === '/api/staff/guest-identities') {
       const targetHotelId = url.searchParams.get('hotelId') || ''
-      const canViewBookingEnquiries = (membership) => ['general_manager', 'managing_director'].includes(membership.access_level)
-        || (membership.department === 'guest_services' && (
-          membership.access_level === 'department_manager'
-          || (membership.permissions || []).includes('reservations.view')
-          || (membership.permissions || []).includes('reservations.manage')
-        ))
-      const authorization = await authorizeHotelStaff(request, targetHotelId, canViewBookingEnquiries)
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canViewGuestRecords)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
       const { data: records, error } = await supabase.from('guest_identity_records')
         .select('reservation_id, document_type, document_number, document_country, document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email')

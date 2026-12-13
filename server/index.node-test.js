@@ -2,7 +2,7 @@ import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 
 process.env.NODE_ENV = 'test'
-const { createApiServer } = await import('./index.js')
+const { canViewGuestRecords, createApiServer } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -24,6 +24,17 @@ test('health API endpoint reports status and database configuration', async () =
   const response = await fetch(`${baseUrl}/api/health`)
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { status: 'ok', database: false })
+})
+
+test('guest record access is limited to leadership and authorized reservations staff', () => {
+  assert.equal(canViewGuestRecords({ access_level: 'general_manager' }), true)
+  assert.equal(canViewGuestRecords({ access_level: 'managing_director' }), true)
+  assert.equal(canViewGuestRecords({ access_level: 'department_manager', department: 'guest_services' }), true)
+  assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'guest_services', permissions: ['reservations.view'] }), true)
+  assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'guest_services', permissions: ['reservations.manage'] }), true)
+  assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'housekeeping', permissions: ['reservations.view'] }), false)
+  assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'guest_services', permissions: [] }), false)
+  assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'guest_services' }), false)
 })
 
 test('staff provisioning endpoints fail closed and direct account creation is retired', async () => {
@@ -88,6 +99,7 @@ test('site content and preview room routes provide the public menu and rooms', a
   const rooms = await roomsResponse.json()
   assert.equal(siteResponse.status, 200)
   assert.ok(site.navigation.some((item) => item.path === '/restaurant'))
+  assert.ok(!site.navigation.some((item) => item.path === '/guest-information'))
   assert.ok(site.navigation.some((item) => item.path === '/services'))
   assert.ok(!site.navigation.some((item) => item.label === 'Home'))
   assert.equal(roomsResponse.status, 200)
@@ -106,6 +118,7 @@ test('services, facilities, careers, and FAQs have dedicated API page routes', a
     assert.ok(result.page.title)
     assert.ok(result.page.intro)
   })
+  assert.ok(!pages[0].page.cards.some((card) => card.link === '/guest-information'))
   assert.equal(pages[2].page.empty.title, 'No open roles right now')
   assert.ok(pages[3].page.faqs.length >= 5)
 })
