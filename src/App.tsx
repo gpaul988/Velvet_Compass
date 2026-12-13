@@ -13,6 +13,7 @@ import {
 import type { Session } from '@supabase/supabase-js'
 import { channelData, initialReservations, navigation, revenueData, type Reservation, type ReservationStatus } from './data'
 import { guestServiceWindowOpen, isValidDateInput, nextDateInputValue } from './lib/bookingRules'
+import { countries, countryNameForCode } from './lib/countries'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { DepartmentDashboard } from './components/DepartmentDashboard'
 import { SpaWellnessDashboard, type SpaAppointment, type SpaTreatment } from './components/SpaWellnessDashboard'
@@ -32,8 +33,10 @@ type ManagedMember = { user_id: string; department: string | null; subsection: s
 type RoomCategory = { id: string; name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; units: number; available: number; occupied: number }
 type NewRoomInventory = { name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; roomNumbers: string[] }
 type HotelServiceRequest = { id: string; title: string; details: string; status: 'new' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'; department: string; createdAt: string }
-type BookingEnquiry = { id: string; guest_name: string; guest_email: string; guest_phone: string | null; requested_room_type: string | null; check_in: string; check_out: string; adults: number; children: number; requested_rooms: number; message: string; status: string; created_at: string; identity_document_type: string | null; identity_document_number_masked: string; identity_document_country: string | null; identity_document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null }
-type GuestIdentitySummary = { reservation_id: string; document_type: string | null; document_number_masked: string; document_country: string | null; document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null }
+type AddressField = 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'
+type AddressFields<Prefix extends string> = { [Field in AddressField as `${Prefix}_${Field}`]: string | null }
+type BookingEnquiry = { id: string; guest_name: string; guest_email: string; guest_phone: string | null; requested_room_type: string | null; check_in: string; check_out: string; adults: number; children: number; requested_rooms: number; message: string; status: string; created_at: string; identity_document_type: string | null; identity_document_number_masked: string; identity_document_country: string | null; identity_document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null } & AddressFields<'guest_address'> & AddressFields<'next_of_kin_address'>
+type GuestIdentitySummary = { reservation_id: string; document_type: string | null; document_number_masked: string; document_country: string | null; document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null } & AddressFields<'guest_address'> & AddressFields<'next_of_kin_address'>
 type StaffAccountRequest = { id: string; display_name: string; email: string; phone: string; requested_department: string; preferred_position: string; experience_summary: string; status: string; notification_status: string; created_at: string }
 type StaffTask = { id: string; hotel_id: string; department: string; subsection: string | null; title: string; description: string; assigned_to: string; assigned_by: string; due_at: string | null; priority: 'low' | 'normal' | 'high' | 'urgent'; status: 'assigned' | 'acknowledged' | 'completed' | 'verified' | 'cancelled'; created_at: string; completed_at: string | null }
 type TaskAssignee = { userId: string; displayName: string; department: string; subsection: string | null; accessLevel: DepartmentAccess['access_level'] }
@@ -76,6 +79,13 @@ function dateInputValue(daysFromToday = 0) {
   const date = new Date()
   date.setDate(date.getDate() + daysFromToday)
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function formatGuestAddress(fields: (string | null | undefined)[]) {
+  const parts = fields.filter((part): part is string => Boolean(part?.trim()))
+  const country = countryNameForCode(parts.at(-1))
+  if (country) parts[parts.length - 1] = country
+  return parts.join(', ') || 'Not provided'
 }
 
 const iconMap = {
@@ -630,6 +640,18 @@ function App() {
             next_of_kin_relationship: String(formData.get('nextOfKinRelationship') ?? ''),
             next_of_kin_phone: String(formData.get('nextOfKinPhone') ?? ''),
             next_of_kin_email: String(formData.get('nextOfKinEmail') ?? ''),
+            guest_address_line1: null,
+            guest_address_line2: null,
+            guest_address_city: null,
+            guest_address_region: null,
+            guest_address_postal_code: null,
+            guest_address_country: null,
+            next_of_kin_address_line1: null,
+            next_of_kin_address_line2: null,
+            next_of_kin_address_city: null,
+            next_of_kin_address_region: null,
+            next_of_kin_address_postal_code: null,
+            next_of_kin_address_country: null,
           }])
         }
         setModal(null)
@@ -778,6 +800,18 @@ function App() {
           next_of_kin_relationship: enquiry.next_of_kin_relationship,
           next_of_kin_phone: enquiry.next_of_kin_phone,
           next_of_kin_email: enquiry.next_of_kin_email,
+          guest_address_line1: enquiry.guest_address_line1,
+          guest_address_line2: enquiry.guest_address_line2,
+          guest_address_city: enquiry.guest_address_city,
+          guest_address_region: enquiry.guest_address_region,
+          guest_address_postal_code: enquiry.guest_address_postal_code,
+          guest_address_country: enquiry.guest_address_country,
+          next_of_kin_address_line1: enquiry.next_of_kin_address_line1,
+          next_of_kin_address_line2: enquiry.next_of_kin_address_line2,
+          next_of_kin_address_city: enquiry.next_of_kin_address_city,
+          next_of_kin_address_region: enquiry.next_of_kin_address_region,
+          next_of_kin_address_postal_code: enquiry.next_of_kin_address_postal_code,
+          next_of_kin_address_country: enquiry.next_of_kin_address_country,
         }])
       }
       if (result.reservation) setReservations((current) => [result.reservation!, ...current])
@@ -1356,7 +1390,7 @@ function ReservationTable({ reservations, onAccept, onRetryConfirmation, emailSt
   return <div className="table-scroll"><table className="data-table"><thead><tr><th>GUEST</th><th>ROOM</th><th>STAY</th><th>BOOKED VIA</th><th>AMOUNT</th><th>STATUS</th>{hasActions && <th>BOOKING ACTION</th>}</tr></thead><tbody>{reservations.length ? reservations.map((booking) => {
     const emailStatus = booking.recordId ? emailStatuses[booking.recordId] : undefined
     const identity = guestIdentitySummaries.find((item) => item.reservation_id === booking.recordId)
-    return <tr key={booking.id}><td><div className="guest-cell"><span className={`guest-avatar avatar-${booking.color}`}>{booking.initials}</span><span><strong>{booking.guest}</strong><small>{booking.id}</small>{identity && <details className="reservation-identity-details"><summary>Identity & emergency contact</summary><dl><div><dt>Document</dt><dd>{identity.document_type?.replaceAll('_', ' ') || 'Not provided'} · {identity.document_number_masked || 'Not provided'}</dd></div><div><dt>Issued / expires</dt><dd>{identity.document_country || 'Not provided'} · {identity.document_expiry || 'Not provided'}</dd></div><div><dt>Next of kin</dt><dd>{identity.next_of_kin_name || 'Not provided'}{identity.next_of_kin_relationship ? ` · ${identity.next_of_kin_relationship}` : ''}</dd></div><div><dt>Emergency contact</dt><dd>{identity.next_of_kin_phone || 'Not provided'}{identity.next_of_kin_email ? ` · ${identity.next_of_kin_email}` : ''}</dd></div></dl></details>}</span></div></td><td>{booking.room}</td><td>{booking.dates}</td><td><span className="source-label">{booking.source}</span></td><td className="amount-cell">{booking.amount ? `₦${booking.amount.toLocaleString()}` : '—'}</td><td><span className={`status-pill status-${statusClass[booking.status]}`}><i />{booking.status}</span></td>{hasActions && <td>{booking.status === 'Pending' && onAccept
+    return <tr key={booking.id}><td><div className="guest-cell"><span className={`guest-avatar avatar-${booking.color}`}>{booking.initials}</span><span><strong>{booking.guest}</strong><small>{booking.id}</small>{identity && <details className="reservation-identity-details"><summary>Identity & emergency contact</summary><dl><div><dt>Document</dt><dd>{identity.document_type?.replaceAll('_', ' ') || 'Not provided'} · {identity.document_number_masked || 'Not provided'}</dd></div><div><dt>Issued / expires</dt><dd>{countryNameForCode(identity.document_country) || 'Not provided'} · {identity.document_expiry || 'Not provided'}</dd></div><div><dt>Home address</dt><dd>{formatGuestAddress([identity.guest_address_line1, identity.guest_address_line2, identity.guest_address_city, identity.guest_address_region, identity.guest_address_postal_code, identity.guest_address_country])}</dd></div><div><dt>Next of kin</dt><dd>{identity.next_of_kin_name || 'Not provided'}{identity.next_of_kin_relationship ? ` · ${identity.next_of_kin_relationship}` : ''}</dd></div><div><dt>Emergency contact</dt><dd>{identity.next_of_kin_phone || 'Not provided'}{identity.next_of_kin_email ? ` · ${identity.next_of_kin_email}` : ''}</dd></div><div><dt>Emergency contact address</dt><dd>{formatGuestAddress([identity.next_of_kin_address_line1, identity.next_of_kin_address_line2, identity.next_of_kin_address_city, identity.next_of_kin_address_region, identity.next_of_kin_address_postal_code, identity.next_of_kin_address_country])}</dd></div></dl></details>}</span></div></td><td>{booking.room}</td><td>{booking.dates}</td><td><span className="source-label">{booking.source}</span></td><td className="amount-cell">{booking.amount ? `₦${booking.amount.toLocaleString()}` : '—'}</td><td><span className={`status-pill status-${statusClass[booking.status]}`}><i />{booking.status}</span></td>{hasActions && <td>{booking.status === 'Pending' && onAccept
       ? <button className="text-link booking-row-action" disabled={actionId === booking.recordId || !booking.recordId} onClick={() => onAccept(booking)}>{actionId === booking.recordId ? 'Accepting…' : 'Accept & confirm'} <ArrowRight size={13} /></button>
       : emailStatus === 'failed' && onRetryConfirmation
         ? <button className="text-link booking-row-action" disabled={actionId === booking.recordId} onClick={() => onRetryConfirmation(booking)}>{actionId === booking.recordId ? 'Sending…' : 'Retry guest email'} <ArrowRight size={13} /></button>
@@ -1389,7 +1423,7 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, l
   }
   return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Review online booking requests, accept hotel reservations, and send each guest a secure confirmation." action={<button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button>} /><div className="summary-strip"><span><strong>{reservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{reservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{reservations.filter((item) => item.status === 'Pending').length + enquiries.length} need attention</span></div>
     {actionError && <div className="inline-error" role="alert">{actionError}</div>}
-    {enquiries.length > 0 && <section className="panel booking-enquiries-panel"><div className="section-title-row"><div><h2>Online booking enquiries</h2><p>Accepting a request assigns available room inventory and sends the guest a unique confirmation and sign-in link.</p></div><span className="soft-count">{enquiries.length} awaiting review</span></div><div className="booking-enquiry-list">{enquiries.map((enquiry) => <article className="booking-enquiry-card" key={enquiry.id}><div className="booking-enquiry-main"><span className="guest-avatar avatar-blue">{enquiry.guest_name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')}</span><div><strong>{enquiry.guest_name}</strong><small>{enquiry.guest_email}{enquiry.guest_phone ? ` · ${enquiry.guest_phone}` : ''}</small><p>{enquiry.requested_room_type || 'Room request'} · {enquiry.check_in} to {enquiry.check_out} · {enquiry.requested_rooms} {enquiry.requested_rooms === 1 ? 'room' : 'rooms'} · {enquiry.adults} adults{enquiry.children ? `, ${enquiry.children} children` : ''}</p>{enquiry.message && <small className="booking-enquiry-message">{enquiry.message}</small>}</div></div><button className="button button-primary" disabled={!canAccept || actionId === enquiry.id} onClick={() => onAcceptEnquiry(enquiry)}>{actionId === enquiry.id ? 'Accepting & emailing…' : 'Accept booking'} <ArrowRight size={14} /></button><details className="booking-enquiry-private"><summary>Guest identity & emergency contact</summary><dl><div><dt>Document type</dt><dd>{enquiry.identity_document_type?.replaceAll('_', ' ') || 'Not provided'}</dd></div><div><dt>Document number</dt><dd>{enquiry.identity_document_number_masked || 'Not provided'}</dd></div><div><dt>Issuing country</dt><dd>{enquiry.identity_document_country || 'Not provided'}</dd></div><div><dt>Expiry date</dt><dd>{enquiry.identity_document_expiry || 'Not provided'}</dd></div><div><dt>Next of kin</dt><dd>{enquiry.next_of_kin_name || 'Not provided'}{enquiry.next_of_kin_relationship ? ` · ${enquiry.next_of_kin_relationship}` : ''}</dd></div><div><dt>Emergency contact</dt><dd>{enquiry.next_of_kin_phone || 'Not provided'}{enquiry.next_of_kin_email ? ` · ${enquiry.next_of_kin_email}` : ''}</dd></div></dl></details></article>)}</div></section>}
+    {enquiries.length > 0 && <section className="panel booking-enquiries-panel"><div className="section-title-row"><div><h2>Online booking enquiries</h2><p>Accepting a request assigns available room inventory and sends the guest a unique confirmation and sign-in link.</p></div><span className="soft-count">{enquiries.length} awaiting review</span></div><div className="booking-enquiry-list">{enquiries.map((enquiry) => <article className="booking-enquiry-card" key={enquiry.id}><div className="booking-enquiry-main"><span className="guest-avatar avatar-blue">{enquiry.guest_name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')}</span><div><strong>{enquiry.guest_name}</strong><small>{enquiry.guest_email}{enquiry.guest_phone ? ` · ${enquiry.guest_phone}` : ''}</small><p>{enquiry.requested_room_type || 'Room request'} · {enquiry.check_in} to {enquiry.check_out} · {enquiry.requested_rooms} {enquiry.requested_rooms === 1 ? 'room' : 'rooms'} · {enquiry.adults} adults{enquiry.children ? `, ${enquiry.children} children` : ''}</p>{enquiry.message && <small className="booking-enquiry-message">{enquiry.message}</small>}</div></div><button className="button button-primary" disabled={!canAccept || actionId === enquiry.id} onClick={() => onAcceptEnquiry(enquiry)}>{actionId === enquiry.id ? 'Accepting & emailing…' : 'Accept booking'} <ArrowRight size={14} /></button><details className="booking-enquiry-private"><summary>Guest identity & emergency contact</summary><dl><div><dt>Home address</dt><dd>{formatGuestAddress([enquiry.guest_address_line1, enquiry.guest_address_line2, enquiry.guest_address_city, enquiry.guest_address_region, enquiry.guest_address_postal_code, enquiry.guest_address_country])}</dd></div><div><dt>Document type</dt><dd>{enquiry.identity_document_type?.replaceAll('_', ' ') || 'Not provided'}</dd></div><div><dt>Document number</dt><dd>{enquiry.identity_document_number_masked || 'Not provided'}</dd></div><div><dt>Issuing country</dt><dd>{countryNameForCode(enquiry.identity_document_country) || 'Not provided'}</dd></div><div><dt>Expiry date</dt><dd>{enquiry.identity_document_expiry || 'Not provided'}</dd></div><div><dt>Next of kin</dt><dd>{enquiry.next_of_kin_name || 'Not provided'}{enquiry.next_of_kin_relationship ? ` · ${enquiry.next_of_kin_relationship}` : ''}</dd></div><div><dt>Emergency contact</dt><dd>{enquiry.next_of_kin_phone || 'Not provided'}{enquiry.next_of_kin_email ? ` · ${enquiry.next_of_kin_email}` : ''}</dd></div><div><dt>Emergency contact address</dt><dd>{formatGuestAddress([enquiry.next_of_kin_address_line1, enquiry.next_of_kin_address_line2, enquiry.next_of_kin_address_city, enquiry.next_of_kin_address_region, enquiry.next_of_kin_address_postal_code, enquiry.next_of_kin_address_country])}</dd></div></dl></details></article>)}</div></section>}
     <section className="panel bookings-panel full-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div><button className="button button-outline" onClick={() => requestAction('Reservation filters', 'Search by guest, room or booking ID using the search field. Advanced status and channel filters are not connected in this preview.', 'Connect the reservations API before relying on advanced operational filters.') }><Filter size={15} /> Filters</button><button className="button button-outline" onClick={() => requestAction('Reservation calendar', 'The list is not yet linked to an interactive availability calendar.', 'Connect the live inventory calendar to view dates and room availability.') }><CalendarDays size={15} /> Dec 2026 <ChevronDown size={14} /></button></div><ReservationTable reservations={reservations} onAccept={liveMode && canAccept ? onAcceptReservation : undefined} onRetryConfirmation={liveMode && canAccept ? onRetryConfirmation : undefined} emailStatuses={emailStatuses} guestIdentitySummaries={guestIdentitySummaries} actionId={actionId} />  {!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{reservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</section></>
 }
 
@@ -2290,6 +2324,22 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           nextOfKinPhone: String(formData.get('nextOfKinPhone') ?? ''),
           nextOfKinEmail: String(formData.get('nextOfKinEmail') ?? ''),
           guestDataConsent: formData.get('guestDataConsent') === 'on',
+          guestAddress: {
+            line1: String(formData.get('guest_address_line1') ?? ''),
+            line2: String(formData.get('guest_address_line2') ?? ''),
+            city: String(formData.get('guest_address_city') ?? ''),
+            region: String(formData.get('guest_address_region') ?? ''),
+            postalCode: String(formData.get('guest_address_postal_code') ?? ''),
+            country: String(formData.get('guest_address_country') ?? '').toUpperCase(),
+          },
+          nextOfKinAddress: {
+            line1: String(formData.get('next_of_kin_address_line1') ?? ''),
+            line2: String(formData.get('next_of_kin_address_line2') ?? ''),
+            city: String(formData.get('next_of_kin_address_city') ?? ''),
+            region: String(formData.get('next_of_kin_address_region') ?? ''),
+            postalCode: String(formData.get('next_of_kin_address_postal_code') ?? ''),
+            country: String(formData.get('next_of_kin_address_country') ?? '').toUpperCase(),
+          },
         }),
       })
       const result = await response.json() as { received?: boolean; enquiryId?: string; error?: string }
@@ -2471,22 +2521,40 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
           <label>Phone number<input name="phone" type="tel" autoComplete="tel" inputMode="tel" minLength={5} maxLength={40} placeholder="+234 800 000 0000" required /></label>
         </div>
-        <div className="guest-booking-section"><span className="guest-booking-section-title">03 · IDENTIFICATION</span>
+        <div className="guest-booking-section"><span className="guest-booking-section-title">03 · HOME ADDRESS</span>
+          <p className="booking-section-description">Enter the guest’s current residential address. Address details are available only to authorized hotel employees handling reservations.</p>
+          <label>Street address<input name="guest_address_line1" autoComplete="address-line1" minLength={3} maxLength={160} required /></label>
+          <label>Apartment, unit, etc. <span className="booking-field-optional">Optional</span><input name="guest_address_line2" autoComplete="address-line2" maxLength={120} /></label>
+          <label>City / town<input name="guest_address_city" autoComplete="address-level2" minLength={2} maxLength={100} required /></label>
+          <label>State / province / region<input name="guest_address_region" autoComplete="address-level1" minLength={2} maxLength={100} required /></label>
+          <label>Postal / ZIP code <span className="booking-field-optional">If applicable</span><input name="guest_address_postal_code" autoComplete="postal-code" maxLength={20} /></label>
+          <label>Country<select name="guest_address_country" autoComplete="country" defaultValue="" required><option value="" disabled>Select country</option>{countries.map(({ code, name }) => <option value={code} key={code}>{name}</option>)}</select></label>
+        </div>
+        <div className="guest-booking-section"><span className="guest-booking-section-title">04 · IDENTIFICATION</span>
           <p className="booking-section-description">Provide valid identification details for verification at check-in. Do not upload or email document images.</p>
           <label>Document type<select name="identityDocumentType" defaultValue="" required><option value="" disabled>Select document type</option><option value="passport">Passport</option><option value="national_id">National identity card</option><option value="drivers_license">Driver’s licence</option><option value="residence_permit">Residence permit</option></select></label>
           <label>Document number<input name="identityDocumentNumber" autoComplete="off" maxLength={64} required /></label>
-          <label>Issuing country<input name="identityDocumentCountry" autoComplete="country-name" maxLength={80} required /></label>
+          <label>Issuing country<select name="identityDocumentCountry" autoComplete="country" defaultValue="" required><option value="" disabled>Select country</option>{countries.map(({ code, name }) => <option value={code} key={code}>{name}</option>)}</select></label>
           <label>Expiry date<input type="date" name="identityDocumentExpiry" min={nextDateInputValue(departure)} required /></label>
         </div>
-        <div className="guest-booking-section"><span className="guest-booking-section-title">04 · NEXT OF KIN</span>
+        <div className="guest-booking-section"><span className="guest-booking-section-title">05 · EMERGENCY CONTACT</span>
           <p className="booking-section-description">Provide a trusted emergency contact. Their information is used only for reservation and guest-safety needs.</p>
           <label>Full name<input name="nextOfKinName" autoComplete="off" maxLength={120} required /></label>
           <label>Relationship<input name="nextOfKinRelationship" autoComplete="off" maxLength={80} required /></label>
           <label>Phone number<input name="nextOfKinPhone" type="tel" autoComplete="off" inputMode="tel" minLength={5} maxLength={40} placeholder="+234 800 000 0000" required /></label>
           <label>Email address<input name="nextOfKinEmail" type="email" autoComplete="off" maxLength={254} required /></label>
         </div>
+        <div className="guest-booking-section"><span className="guest-booking-section-title">06 · EMERGENCY CONTACT ADDRESS</span>
+          <p className="booking-section-description">Provide the emergency contact’s current address so the hotel can identify and reach them if required.</p>
+          <label>Street address<input name="next_of_kin_address_line1" autoComplete="off" minLength={3} maxLength={160} required /></label>
+          <label>Apartment, unit, etc. <span className="booking-field-optional">Optional</span><input name="next_of_kin_address_line2" autoComplete="off" maxLength={120} /></label>
+          <label>City / town<input name="next_of_kin_address_city" autoComplete="off" minLength={2} maxLength={100} required /></label>
+          <label>State / province / region<input name="next_of_kin_address_region" autoComplete="off" minLength={2} maxLength={100} required /></label>
+          <label>Postal / ZIP code <span className="booking-field-optional">If applicable</span><input name="next_of_kin_address_postal_code" autoComplete="off" maxLength={20} /></label>
+          <label>Country<select name="next_of_kin_address_country" autoComplete="off" defaultValue="" required><option value="" disabled>Select country</option>{countries.map(({ code, name }) => <option value={code} key={code}>{name}</option>)}</select></label>
+        </div>
         <label className="booking-message-field">Special requests or notes <span className="booking-field-optional">Optional</span><textarea name="message" rows={4} maxLength={2000} placeholder="Share arrival details, accessibility needs, or other requests. Leave blank if none." /></label>
-        <label className="guest-data-consent"><input type="checkbox" name="guestDataConsent" required /> I confirm these details are accurate and authorize the hotel to use my identification and next-of-kin information to review and administer this reservation.</label>
+        <label className="guest-data-consent"><input type="checkbox" name="guestDataConsent" required /> I confirm these details are accurate and authorize the hotel to use my contact, address, identification, and emergency-contact information to review and administer this reservation. Access is restricted to authorized hotel employees.</label>
         <div className="booking-form-note"><ShieldCheck size={16} /> Submitting this form sends a booking request, not a confirmed stay or payment. The hotel creates your guest account only after accepting the reservation and emails you a secure, unique sign-in link. Sensitive details are restricted to authorized reservation staff.</div>
         <button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending secure booking request…' : <>Send booking request <ArrowRight size={16} /></>}</button>
       </form>

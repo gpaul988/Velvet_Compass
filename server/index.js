@@ -11,6 +11,7 @@ const projectDirectory = resolve(serverDirectory, '..')
 const MAX_BODY_BYTES = 16 * 1024
 const RATE_LIMIT_WINDOW_MS = 60_000
 const RATE_LIMIT_MAX_REQUESTS = 8
+const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' })
 const previewRooms = [
   { slug: 'garden-room', name: 'The Garden Room', detail: 'A softer landing · 2 guests · 34 m²', price: 'From ₦185,000 / night', image: 'public-room-one', description: 'A calm, light-filled retreat with considered details and a private view of the garden.', features: ['34 m²', 'Up to 2 guests', 'King bed', 'Garden view'], maxGuests: 2, baseRate: 185000 },
   { slug: 'terrace-suite', name: 'The Terrace Suite', detail: 'Room to linger · 2 guests · 58 m²', price: 'From ₦320,000 / night', image: 'public-room-two', description: 'A generous suite with a private terrace, made for slow mornings and unhurried evenings.', features: ['58 m²', 'Up to 2 guests', 'King bed', 'Private terrace'], maxGuests: 2, baseRate: 320000 },
@@ -211,6 +212,8 @@ function validateEnquiry(payload) {
     const nextOfKinRelationship = payload.nextOfKinRelationship
     const nextOfKinPhone = payload.nextOfKinPhone
     const nextOfKinEmail = payload.nextOfKinEmail
+    const guestAddress = payload.guestAddress
+    const nextOfKinAddress = payload.nextOfKinAddress
     if (payload.guestDataConsent !== true) return 'Confirm how your guest information may be used before sending your booking request.'
     if (!['passport', 'national_id', 'drivers_license', 'residence_permit'].includes(identityType)) return 'Choose a valid identification document type.'
     if (typeof identityNumber !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 -]{4,63}$/.test(identityNumber.trim())) return 'Enter a valid identification number.'
@@ -220,6 +223,19 @@ function validateEnquiry(payload) {
     if (typeof nextOfKinRelationship !== 'string' || nextOfKinRelationship.trim().length < 2 || nextOfKinRelationship.trim().length > 80) return 'Enter your relationship to your next of kin.'
     if (typeof nextOfKinPhone !== 'string' || !isValidPhoneNumber(nextOfKinPhone)) return 'Enter a valid next-of-kin phone number.'
     if (typeof nextOfKinEmail !== 'string' || nextOfKinEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextOfKinEmail.trim())) return 'Enter a valid next-of-kin email address.'
+    for (const [label, address] of [['guest', guestAddress], ['next-of-kin', nextOfKinAddress]]) {
+      if (!address || typeof address !== 'object' || Array.isArray(address)) return `Enter the ${label} address.`
+      if (typeof address.line1 !== 'string' || address.line1.trim().length < 3 || address.line1.trim().length > 160) return `Enter a valid ${label} street address.`
+      if (typeof address.line2 !== 'string' || address.line2.length > 120) return `The ${label} apartment or unit must be 120 characters or fewer.`
+      if (typeof address.city !== 'string' || address.city.trim().length < 2 || address.city.trim().length > 100) return `Enter a valid ${label} city or town.`
+      if (typeof address.region !== 'string' || address.region.trim().length < 2 || address.region.trim().length > 100) return `Enter a valid ${label} state, province, or region.`
+      if (typeof address.postalCode !== 'string' || address.postalCode.length > 20) return `The ${label} postal code must be 20 characters or fewer.`
+      if (typeof address.country !== 'string'
+        || !/^[A-Z]{2}$/.test(address.country)
+        || ['Unknown Region', address.country].includes(countryDisplayNames.of(address.country) || '')) {
+        return `Select a valid country for the ${label} address.`
+      }
+    }
   }
   return null
 }
@@ -986,7 +1002,7 @@ async function handleApiRequest(request, response) {
       const authorization = await authorizeHotelStaff(request, targetHotelId, canViewGuestRecords)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
       const { data: enquiries, error } = await supabase.from('public_hotel_enquiries')
-        .select('id, guest_name, guest_email, guest_phone, requested_room_type, check_in, check_out, adults, children, requested_rooms, message, status, created_at, identity_document_type, identity_document_number, identity_document_country, identity_document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email')
+        .select('id, guest_name, guest_email, guest_phone, requested_room_type, check_in, check_out, adults, children, requested_rooms, message, status, created_at, identity_document_type, identity_document_number, identity_document_country, identity_document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email, guest_address_line1, guest_address_line2, guest_address_city, guest_address_region, guest_address_postal_code, guest_address_country, next_of_kin_address_line1, next_of_kin_address_line2, next_of_kin_address_city, next_of_kin_address_region, next_of_kin_address_postal_code, next_of_kin_address_country')
         .eq('hotel_id', targetHotelId)
         .eq('enquiry_type', 'booking')
         .in('status', ['new', 'reviewing', 'responded'])
@@ -1010,7 +1026,7 @@ async function handleApiRequest(request, response) {
       const authorization = await authorizeHotelStaff(request, targetHotelId, canViewGuestRecords)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
       const { data: records, error } = await supabase.from('guest_identity_records')
-        .select('reservation_id, document_type, document_number, document_country, document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email')
+        .select('reservation_id, document_type, document_number, document_country, document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email, guest_address_line1, guest_address_line2, guest_address_city, guest_address_region, guest_address_postal_code, guest_address_country, next_of_kin_address_line1, next_of_kin_address_line2, next_of_kin_address_city, next_of_kin_address_region, next_of_kin_address_postal_code, next_of_kin_address_country')
         .eq('hotel_id', targetHotelId)
         .order('created_at', { ascending: false })
         .limit(500)
@@ -1354,6 +1370,18 @@ async function handleApiRequest(request, response) {
         p_next_of_kin_phone: payload.nextOfKinPhone?.trim() || null,
         p_next_of_kin_email: payload.nextOfKinEmail?.trim().toLowerCase() || null,
         p_guest_data_consent: payload.guestDataConsent === true,
+        p_guest_address_line1: payload.guestAddress.line1.trim(),
+        p_guest_address_line2: payload.guestAddress.line2.trim() || null,
+        p_guest_address_city: payload.guestAddress.city.trim(),
+        p_guest_address_region: payload.guestAddress.region.trim(),
+        p_guest_address_postal_code: payload.guestAddress.postalCode.trim() || null,
+        p_guest_address_country: payload.guestAddress.country,
+        p_next_of_kin_address_line1: payload.nextOfKinAddress.line1.trim(),
+        p_next_of_kin_address_line2: payload.nextOfKinAddress.line2.trim() || null,
+        p_next_of_kin_address_city: payload.nextOfKinAddress.city.trim(),
+        p_next_of_kin_address_region: payload.nextOfKinAddress.region.trim(),
+        p_next_of_kin_address_postal_code: payload.nextOfKinAddress.postalCode.trim() || null,
+        p_next_of_kin_address_country: payload.nextOfKinAddress.country,
       })
       if (error) return sendJson(response, 502, { error: 'Could not save your enquiry. Please try again later.' })
       const savedEnquiry = Array.isArray(data) ? data[0] : null

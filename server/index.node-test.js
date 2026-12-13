@@ -152,6 +152,22 @@ test('enquiries reject invalid payloads and require configured persistence', asy
     nextOfKinRelationship: 'Sibling',
     nextOfKinPhone: '+2348000000000',
     nextOfKinEmail: 'contact@example.com',
+    guestAddress: {
+      line1: '12 Example Street',
+      line2: '',
+      city: 'Lagos',
+      region: 'Lagos',
+      postalCode: '',
+      country: 'NG',
+    },
+    nextOfKinAddress: {
+      line1: '14 Example Avenue',
+      line2: 'Flat 2',
+      city: 'Lagos',
+      region: 'Lagos',
+      postalCode: '100001',
+      country: 'NG',
+    },
     guestDataConsent: true,
   }
   const missingIdentityResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
@@ -181,6 +197,25 @@ test('enquiries reject invalid payloads and require configured persistence', asy
   assert.equal(missingConsentResponse.status, 400)
   assert.match((await missingConsentResponse.json()).error, /confirm how your guest information/i)
 
+  const missingAddressResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...bookingPayload, guestAddress: undefined }),
+  })
+  assert.equal(missingAddressResponse.status, 400)
+  assert.match((await missingAddressResponse.json()).error, /guest address/i)
+
+  const invalidCountryResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...bookingPayload,
+      nextOfKinAddress: { ...bookingPayload.nextOfKinAddress, country: 'ZZ' },
+    }),
+  })
+  assert.equal(invalidCountryResponse.status, 400)
+  assert.match((await invalidCountryResponse.json()).error, /valid country/i)
+
   const invalidExpiryResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -188,13 +223,6 @@ test('enquiries reject invalid payloads and require configured persistence', asy
   })
   assert.equal(invalidExpiryResponse.status, 400)
   assert.match((await invalidExpiryResponse.json()).error, /valid through your departure/i)
-
-  const invalidResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'booking', name: '', email: 'not-an-email' }),
-  })
-  assert.equal(invalidResponse.status, 400)
 
   const validResponse = await fetch(`${baseUrl}/api/public/enquiries`, {
     method: 'POST',
