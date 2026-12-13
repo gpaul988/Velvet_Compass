@@ -111,12 +111,17 @@ function loadEnvironmentFile(filePath) {
   }
 }
 
-loadEnvironmentFile(resolve(projectDirectory, '.env'))
-loadEnvironmentFile(resolve(projectDirectory, '.env.local'))
+if (process.env.NODE_ENV !== 'test') {
+  loadEnvironmentFile(resolve(projectDirectory, '.env'))
+  loadEnvironmentFile(resolve(projectDirectory, '.env.local'))
+}
 
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 const hotelId = process.env.PUBLIC_HOTEL_ID
+const resendApiKey = process.env.RESEND_API_KEY
+const emailFrom = process.env.HOTEL_EMAIL_FROM
+const publicSiteUrl = (process.env.PUBLIC_SITE_URL || 'http://localhost:5173').replace(/\/+$/, '')
 const supabase = supabaseUrl && serviceRoleKey
   ? createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
@@ -201,6 +206,207 @@ function allowRequest(request) {
   return current.count <= RATE_LIMIT_MAX_REQUESTS
 }
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character])
+}
+
+function isHotelHrMember(membership, permission = 'hr.accounts.create') {
+  return membership.department === 'human_resources'
+    && (membership.access_level === 'department_manager' || (membership.permissions || []).includes(permission))
+}
+
+function canManageHotelAccounts(membership) {
+  return membership.access_level === 'general_manager' || isHotelHrMember(membership)
+}
+
+function canAcceptReservations(membership) {
+  return ['general_manager', 'managing_director'].includes(membership.access_level)
+    || (membership.department === 'guest_services'
+      && (membership.access_level === 'department_manager' || (membership.permissions || []).includes('reservations.manage')))
+}
+
+async function authorizeHotelStaff(request, targetHotelId, authorize) {
+  if (!supabase) return { error: 'Hotel staff services are not configured.', status: 503 }
+  const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+  if (!token) return { error: 'Sign in to a hotel staff account to continue.', status: 401 }
+  const { data: { user }, error: authError } = await supabase.auth.getUser(token)
+  if (authError || !user) return { error: 'Your staff session is invalid or has expired.', status: 401 }
+  const { data: membership, error: membershipError } = await supabase
+    .from('hotel_members')
+    .select('hotel_id, user_id, access_level, department, subsection, permissions, active')
+    .eq('hotel_id', targetHotelId)
+    .eq('user_id', user.id)
+    .eq('active', true)
+    .maybeSingle()
+  if (membershipError) return { error: 'Could not verify hotel staff permissions.', status: 502 }
+  if (!membership || !authorize(membership)) return { error: 'You do not have permission to perform this action.', status: 403 }
+  return { user, membership }
+}
+
+function emailConfigurationError() {
+  return !resendApiKey || !emailFrom
+    ? 'Transactional email is not configured. Set RESEND_API_KEY and HOTEL_EMAIL_FROM before sending invitations or booking confirmations.'
+    : null
+}
+
+async function sendEmail({ to, subject, html, text, idempotencyKey }) {
+  const configurationError = emailConfigurationError()
+  if (configurationError) throw new Error(configurationError)
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${resendApiKey}`,
+      'Content-Type': 'application/json',
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    },
+    body: JSON.stringify({ from: emailFrom, to: [to], subject, html, text }),
+  })
+  if (!response.ok) throw new Error(`Transactional email delivery failed with status ${response.status}.`)
+}
+
+async function sendStaffInvitation({ email, displayName, department, hotelName, actionLink }) {
+  const safeName = escapeHtml(displayName)
+  const safeHotelName = escapeHtml(hotelName)
+  const safeDepartment = escapeHtml(department)
+  const safeLink = escapeHtml(actionLink)
+  await sendEmail({
+    to: email,
+    subject: `Your ${safeHotelName} team account`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>Welcome to ${safeHotelName}</h1><p>Hello ${safeName},</p><p>Your hotel team account is ready for <strong>${safeDepartment}</strong>.</p><p><a href="${safeLink}" style="display:inline-block;padding:14px 22px;background:#21483b;color:#fff;text-decoration:none;border-radius:6px">Activate your secure account</a></p><p>This one-time link is personal to you. Do not forward it. If it expires, use the password reset option on the hotel team sign-in page.</p></div>`,
+    text: `Welcome to ${hotelName}, ${displayName}. Your team account is ready for ${department}. Activate your secure account: ${actionLink}. This one-time link is personal to you. If it expires, use password reset on the hotel team sign-in page.`,
+  })
+}
+
+async function sendBookingConfirmation(outboxId) {
+  const { data: outbox, error: outboxError } = await supabase
+    .from('booking_confirmation_outbox')
+    .select('*')
+    .eq('id', outboxId)
+    .maybeSingle()
+  if (outboxError || !outbox) throw new Error('Booking confirmation could not be loaded.')
+  if (outbox.status === 'sent') return { status: 'sent' }
+
+  const reservationIds = Array.isArray(outbox.reservation_ids) && outbox.reservation_ids.length
+    ? outbox.reservation_ids
+    : [outbox.reservation_id]
+  const [{ data: reservations, error: reservationsError }, { data: hotel, error: hotelError }] = await Promise.all([
+    supabase.from('reservations')
+      .select('id, confirmation_code, check_in, check_out, total_amount, currency, room_id')
+      .in('id', reservationIds),
+    supabase.from('hotels').select('name').eq('id', outbox.hotel_id).single(),
+  ])
+  if (reservationsError || hotelError || !reservations?.length || !hotel) throw new Error('Booking confirmation details could not be loaded.')
+
+  const roomIds = [...new Set(reservations.map((reservation) => reservation.room_id))]
+  const { data: rooms, error: roomsError } = await supabase
+    .from('rooms')
+    .select('id, room_number, room_type_id')
+    .in('id', roomIds)
+  if (roomsError) throw new Error('Reserved room details could not be loaded.')
+  const roomTypeIds = [...new Set((rooms || []).map((room) => room.room_type_id))]
+  const { data: roomTypes, error: roomTypesError } = roomTypeIds.length
+    ? await supabase.from('room_types').select('id, name').in('id', roomTypeIds)
+    : { data: [], error: null }
+  if (roomTypesError) throw new Error('Room category details could not be loaded.')
+  const roomMap = new Map((rooms || []).map((room) => [
+    room.id,
+    `${roomTypes?.find((type) => type.id === room.room_type_id)?.name || 'Room'} ${room.room_number}`,
+  ]))
+
+  let linkData
+  let linkError
+  const redirectTo = `${publicSiteUrl}/`
+  const { data: signupLink, error: signupError } = await supabase.auth.admin.generateLink({
+    type: 'signup',
+    email: outbox.guest_email,
+    options: {
+      data: { display_name: outbox.guest_name, account_type: 'guest' },
+      redirectTo,
+    },
+  })
+  if (!signupError) {
+    linkData = signupLink
+  } else if (signupError.code === 'email_exists' || signupError.code === 'user_already_exists'
+    || /already (registered|exists)/i.test(signupError.message)) {
+    const existingLink = await supabase.auth.admin.generateLink({
+      type: 'magiclink',
+      email: outbox.guest_email,
+      options: { redirectTo },
+    })
+    linkData = existingLink.data
+    linkError = existingLink.error
+  } else {
+    linkError = signupError
+  }
+  const actionLink = linkData?.properties?.action_link
+  const guestId = linkData?.user?.id
+  if (linkError || !actionLink || !guestId) {
+    throw new Error('A secure guest sign-in link could not be created.')
+  }
+
+  const { error: linkReservationError } = await supabase
+    .from('reservations')
+    .update({ guest_id: guestId })
+    .in('id', reservationIds)
+  if (linkReservationError) throw new Error('The guest account could not be linked to the confirmed booking.')
+
+  const safeName = escapeHtml(outbox.guest_name)
+  const safeHotelName = escapeHtml(hotel.name)
+  const safeLink = escapeHtml(actionLink)
+  const bookingRows = reservations.map((reservation) => {
+    const roomName = roomMap.get(reservation.room_id) || 'Reserved room'
+    const currency = String(reservation.currency || 'NGN').trim()
+    const amount = new Intl.NumberFormat('en', { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(reservation.total_amount))
+    return `<tr><td style="padding:10px;border-bottom:1px solid #e8e5de">${escapeHtml(roomName)}</td><td style="padding:10px;border-bottom:1px solid #e8e5de">${escapeHtml(reservation.confirmation_code)}</td><td style="padding:10px;border-bottom:1px solid #e8e5de">${escapeHtml(reservation.check_in)} – ${escapeHtml(reservation.check_out)}</td><td style="padding:10px;border-bottom:1px solid #e8e5de">${escapeHtml(amount)}</td></tr>`
+  }).join('')
+  const plainRows = reservations.map((reservation) => `${roomMap.get(reservation.room_id) || 'Reserved room'} · ${reservation.confirmation_code} · ${reservation.check_in} to ${reservation.check_out} · ${reservation.total_amount} ${String(reservation.currency || 'NGN').trim()}`)
+  const firstReservation = reservations[0]
+  await sendEmail({
+    to: outbox.guest_email,
+    subject: `Booking confirmed · ${hotel.name} · ${firstReservation.confirmation_code}`,
+    idempotencyKey: `booking-confirmation-${outbox.id}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:680px;margin:auto;color:#26382f"><p style="letter-spacing:.14em;color:#927348;font-size:12px">VELVET COMPASS · BOOKING CONFIRMATION</p><h1>Your stay is confirmed.</h1><p>Hello ${safeName},</p><p>${safeHotelName} has accepted your booking. Keep this email for your records.</p><table style="width:100%;border-collapse:collapse;text-align:left"><thead><tr><th style="padding:10px">Room</th><th style="padding:10px">Confirmation</th><th style="padding:10px">Stay dates</th><th style="padding:10px">Amount</th></tr></thead><tbody>${bookingRows}</tbody></table><h2>Your private guest access</h2><p>Sign in with <strong>${escapeHtml(outbox.guest_email)}</strong>. This personal one-time link opens your guest account; do not forward it.</p><p><a href="${safeLink}" style="display:inline-block;padding:14px 22px;background:#21483b;color:#fff;text-decoration:none;border-radius:6px">Open your guest account securely</a></p><p>After sign-in, you can review this booking and use guest services during your active stay. For account recovery, request a password reset from the guest sign-in page.</p></div>`,
+    text: `Your stay at ${hotel.name} is confirmed, ${outbox.guest_name}.\n\n${plainRows.join('\n')}\n\nSign in with ${outbox.guest_email} using your personal one-time link: ${actionLink}\n\nThis link is private; do not forward it. Your guest services access is available during your active stay.`,
+  })
+
+  const { error: markSentError } = await supabase
+    .from('booking_confirmation_outbox')
+    .update({ status: 'sent', attempts: outbox.attempts + 1, last_error: null, sent_at: new Date().toISOString() })
+    .eq('id', outbox.id)
+  if (markSentError) throw new Error('The confirmation email was sent, but its delivery record could not be updated.')
+  return { status: 'sent' }
+}
+
+async function processBookingConfirmation(outboxId) {
+  try {
+    return await sendBookingConfirmation(outboxId)
+  } catch (error) {
+    const { data: outbox } = await supabase
+      .from('booking_confirmation_outbox')
+      .select('attempts')
+      .eq('id', outboxId)
+      .maybeSingle()
+    const message = error instanceof Error ? error.message : 'Booking confirmation delivery failed.'
+    const { error: updateError } = await supabase
+      .from('booking_confirmation_outbox')
+      .update({
+        status: 'failed',
+        attempts: (outbox?.attempts || 0) + 1,
+        last_error: message.slice(0, 500),
+      })
+      .eq('id', outboxId)
+      .neq('status', 'sent')
+    if (updateError) console.error('Could not record a booking confirmation delivery failure.')
+    return { status: 'failed', error: message }
+  }
+}
+
 function slugify(value) {
   return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 }
@@ -239,6 +445,299 @@ async function handleApiRequest(request, response) {
 
     if (method === 'GET' && url.pathname === '/api/health') {
       return sendJson(response, 200, { status: 'ok', database: Boolean(supabase && hotelId) })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/staff/departments') {
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const [{ data: departments, error: departmentsError }, { data: sections, error: sectionsError }] = await Promise.all([
+        supabase.from('hotel_departments').select('code, name, description, sort_order').eq('hotel_id', targetHotelId).order('sort_order'),
+        supabase.from('hotel_department_sections').select('department_code, code, name').eq('hotel_id', targetHotelId),
+      ])
+      if (departmentsError || sectionsError) return sendJson(response, 502, { error: 'Could not load the hotel department directory.' })
+      return sendJson(response, 200, { departments: departments || [], sections: sections || [] })
+    }
+
+    if (method === 'POST' && url.pathname === '/api/staff/accounts') {
+      let payload
+      try {
+        payload = await readJsonBody(request)
+      } catch (error) {
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the account request.' })
+      }
+      const targetHotelId = typeof payload.hotelId === 'string' ? payload.hotelId : ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      if (emailConfigurationError()) return sendJson(response, 503, { error: emailConfigurationError() })
+
+      const displayName = typeof payload.displayName === 'string' ? payload.displayName.trim() : ''
+      const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
+      const phone = typeof payload.phone === 'string' ? payload.phone.trim() : ''
+      const department = typeof payload.department === 'string' ? payload.department : ''
+      const accessLevel = typeof payload.accessLevel === 'string' ? payload.accessLevel : 'department_staff'
+      const subsection = typeof payload.subsection === 'string' && payload.subsection ? payload.subsection : null
+      const permissions = Array.isArray(payload.permissions)
+        ? payload.permissions.filter((permission) => typeof permission === 'string').map((permission) => permission.trim()).filter(Boolean).slice(0, 30)
+        : []
+      if (displayName.length < 2 || displayName.length > 120) return sendJson(response, 400, { error: 'Enter an employee name between 2 and 120 characters.' })
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(response, 400, { error: 'Enter a valid employee email address.' })
+      if (phone.length > 40) return sendJson(response, 400, { error: 'Phone number must be 40 characters or fewer.' })
+      if (!['general_manager', 'managing_director', 'department_manager', 'subsection_manager', 'department_staff'].includes(accessLevel)) {
+        return sendJson(response, 400, { error: 'Choose a valid employee access level.' })
+      }
+      if (accessLevel === 'general_manager') return sendJson(response, 400, { error: 'General Manager assignment requires trusted administrator provisioning.' })
+      if (accessLevel === 'managing_director' && authorization.membership.access_level !== 'general_manager') {
+        return sendJson(response, 403, { error: 'Only the General Manager can provision a Managing Director account.' })
+      }
+      const { data: departmentRecord, error: departmentError } = accessLevel === 'managing_director'
+        ? { data: { name: 'Hotel leadership' }, error: null }
+        : await supabase.from('hotel_departments')
+          .select('name')
+          .eq('hotel_id', targetHotelId)
+          .eq('code', department)
+          .maybeSingle()
+      if (departmentError || !departmentRecord) return sendJson(response, 400, { error: 'Choose a department in this hotel.' })
+      let sectionRecord = null
+      if (accessLevel !== 'managing_director' && accessLevel !== 'general_manager' && accessLevel !== 'department_manager') {
+        if (!subsection) return sendJson(response, 400, { error: 'Choose a department subsection for this employee.' })
+        const { data, error } = await supabase.from('hotel_department_sections')
+          .select('code')
+          .eq('hotel_id', targetHotelId)
+          .eq('department_code', department)
+          .eq('code', subsection)
+          .maybeSingle()
+        if (error || !data) return sendJson(response, 400, { error: 'Choose a valid subsection in the selected department.' })
+        sectionRecord = data
+      }
+      const isLeadershipRole = accessLevel === 'managing_director'
+      const membershipDepartment = isLeadershipRole ? null : department
+      const membershipSubsection = isLeadershipRole || accessLevel === 'department_manager' ? null : subsection
+      const legacyRoles = {
+        housekeeping: 'housekeeping',
+        guest_services: 'front_desk',
+        event_planning: 'supervisor',
+        sales_marketing: 'supervisor',
+        food_preparation: 'kitchen',
+        food_beverage: 'bar',
+        purchasing: 'supervisor',
+        accounts: 'finance',
+        security: 'supervisor',
+        information_technology: 'supervisor',
+        maintenance: 'maintenance',
+        human_resources: 'hr',
+        spa_wellness: 'supervisor',
+      }
+      const legacyRole = isLeadershipRole ? 'manager' : accessLevel === 'department_manager' ? 'manager'
+        : accessLevel === 'subsection_manager' ? 'supervisor' : legacyRoles[department]
+      if (!legacyRole) return sendJson(response, 400, { error: 'The selected department cannot be provisioned.' })
+
+      const { data: hotel, error: hotelError } = await supabase.from('hotels').select('name').eq('id', targetHotelId).single()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not load the hotel account details.' })
+      const { data: invitation, error: invitationError } = await supabase.auth.admin.generateLink({
+        type: 'invite',
+        email,
+        options: {
+          data: { display_name: displayName, account_type: 'staff' },
+          redirectTo: `${publicSiteUrl}/`,
+        },
+      })
+      if (invitationError || !invitation?.user?.id || !invitation.properties?.action_link) {
+        const duplicate = invitationError?.code === 'email_exists'
+          || invitationError?.code === 'user_already_exists'
+          || /already (registered|exists)/i.test(invitationError?.message || '')
+        return sendJson(response, duplicate ? 409 : 502, {
+          error: duplicate
+            ? 'An account already uses this email. Ask the employee to sign in or request an access update.'
+            : 'Could not create a secure employee invitation.',
+        })
+      }
+
+      const { error: membershipError } = await supabase.from('hotel_members').insert({
+        hotel_id: targetHotelId,
+        user_id: invitation.user.id,
+        role: legacyRole,
+        department: membershipDepartment,
+        subsection: membershipSubsection,
+        access_level: accessLevel,
+        permissions,
+        invited_by: authorization.user.id,
+      })
+      if (membershipError) {
+        await supabase.auth.admin.deleteUser(invitation.user.id)
+        return sendJson(response, 409, { error: 'The employee account could not be assigned to this department. Check for an existing hotel membership.' })
+      }
+      try {
+        await sendStaffInvitation({
+          email,
+          displayName,
+          department: isLeadershipRole ? 'hotel leadership' : departmentRecord.name,
+          hotelName: hotel.name,
+          actionLink: invitation.properties.action_link,
+        })
+      } catch {
+        const { error: rollbackMembershipError } = await supabase.from('hotel_members')
+          .delete().eq('hotel_id', targetHotelId).eq('user_id', invitation.user.id)
+        const { error: rollbackUserError } = await supabase.auth.admin.deleteUser(invitation.user.id)
+        if (rollbackMembershipError || rollbackUserError) {
+          console.error('Could not roll back an employee invitation after email delivery failed.')
+        }
+        return sendJson(response, 502, { error: 'The employee account was not activated because the invitation email could not be delivered. Verify email configuration and try again.' })
+      }
+      return sendJson(response, 201, {
+        invited: true,
+        displayName,
+        email,
+        department: membershipDepartment,
+        subsection: sectionRecord?.code || membershipSubsection,
+        accessLevel,
+      })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/staff/tasks/assignees') {
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      const canAssignTasks = (membership) => ['general_manager', 'managing_director'].includes(membership.access_level)
+        || isHotelHrMember(membership, 'staff.tasks.manage')
+        || ['department_manager', 'subsection_manager'].includes(membership.access_level)
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canAssignTasks)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const actor = authorization.membership
+      let query = supabase.from('hotel_members')
+        .select('user_id, department, subsection, access_level')
+        .eq('hotel_id', targetHotelId)
+        .eq('active', true)
+        .neq('access_level', 'general_manager')
+        .neq('access_level', 'managing_director')
+      const broadAccess = ['general_manager', 'managing_director'].includes(actor.access_level)
+        || isHotelHrMember(actor, 'staff.tasks.manage')
+      if (!broadAccess) {
+        query = query.eq('department', actor.department).eq('access_level', 'department_staff')
+        if (actor.access_level === 'subsection_manager') query = query.eq('subsection', actor.subsection)
+      }
+      const { data: members, error: membersError } = await query
+      if (membersError) return sendJson(response, 502, { error: 'Could not load eligible task assignees.' })
+      const userIds = (members || []).map((member) => member.user_id)
+      const { data: profiles, error: profilesError } = userIds.length
+        ? await supabase.from('profiles').select('id, display_name').in('id', userIds)
+        : { data: [], error: null }
+      if (profilesError) return sendJson(response, 502, { error: 'Could not load employee names.' })
+      const names = new Map((profiles || []).map((profile) => [profile.id, profile.display_name]))
+      return sendJson(response, 200, {
+        assignees: (members || []).filter((member) => member.user_id !== actor.user_id).map((member) => ({
+          userId: member.user_id,
+          displayName: names.get(member.user_id) || 'Hotel team member',
+          department: member.department,
+          subsection: member.subsection,
+          accessLevel: member.access_level,
+        })),
+      })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/staff/enquiries') {
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      const canViewBookingEnquiries = (membership) => ['general_manager', 'managing_director'].includes(membership.access_level)
+        || (membership.department === 'guest_services' && (
+          membership.access_level === 'department_manager'
+          || (membership.permissions || []).includes('reservations.view')
+          || (membership.permissions || []).includes('reservations.manage')
+        ))
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canViewBookingEnquiries)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const { data: enquiries, error } = await supabase.from('public_hotel_enquiries')
+        .select('id, guest_name, guest_email, guest_phone, requested_room_type, check_in, check_out, adults, children, requested_rooms, message, status, created_at')
+        .eq('hotel_id', targetHotelId)
+        .eq('enquiry_type', 'booking')
+        .in('status', ['new', 'reviewing', 'responded'])
+        .order('created_at', { ascending: true })
+        .limit(100)
+      if (error) return sendJson(response, 502, { error: 'Could not load booking enquiries.' })
+      return sendJson(response, 200, { enquiries: enquiries || [] })
+    }
+
+    const enquiryAcceptId = url.pathname.match(/^\/api\/staff\/enquiries\/([0-9a-f-]{36})\/accept$/i)?.[1]
+    if (method === 'POST' && enquiryAcceptId) {
+      if (emailConfigurationError()) return sendJson(response, 503, { error: emailConfigurationError() })
+      const { data: enquiry, error: enquiryError } = await supabase
+        .from('public_hotel_enquiries')
+        .select('id, hotel_id')
+        .eq('id', enquiryAcceptId)
+        .maybeSingle()
+      if (enquiryError || !enquiry) return sendJson(response, 404, { error: 'Booking enquiry not found.' })
+      const authorization = await authorizeHotelStaff(request, enquiry.hotel_id, canAcceptReservations)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const { data: reservationId, error: acceptanceError } = await supabase.rpc('accept_public_hotel_enquiry', {
+        p_enquiry_id: enquiry.id,
+        p_actor_id: authorization.user.id,
+      })
+      if (acceptanceError) return sendJson(response, acceptanceError.code === '42501' ? 403 : 409, { error: acceptanceError.message })
+      const { data: outbox, error: outboxError } = await supabase.from('booking_confirmation_outbox')
+        .select('id')
+        .eq('public_enquiry_id', enquiry.id)
+        .single()
+      if (outboxError) return sendJson(response, 202, { accepted: true, reservationId, confirmationEmail: 'pending' })
+      const emailResult = await processBookingConfirmation(outbox.id)
+      const { data: reservation, error: reservationError } = await supabase.from('reservations')
+        .select('id, confirmation_code, guest_name, check_in, check_out, total_amount, currency, source, room_id')
+        .eq('id', reservationId)
+        .single()
+      if (reservationError) return sendJson(response, 202, { accepted: true, reservationId, confirmationEmail: emailResult.status })
+      const { data: room } = await supabase.from('rooms').select('room_number, room_type_id').eq('id', reservation.room_id).maybeSingle()
+      const { data: roomType } = room
+        ? await supabase.from('room_types').select('name').eq('id', room.room_type_id).maybeSingle()
+        : { data: null }
+      return sendJson(response, emailResult.status === 'sent' ? 200 : 202, {
+        accepted: true,
+        reservation: {
+          recordId: reservation.id,
+          id: reservation.confirmation_code,
+          guest: reservation.guest_name,
+          initials: reservation.guest_name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join(''),
+          room: room ? `${roomType?.name || 'Room'} ${room.room_number}` : 'Room',
+          arrival: reservation.check_in,
+          departure: reservation.check_out,
+          dates: `${reservation.check_in} — ${reservation.check_out}`,
+          amount: Number(reservation.total_amount),
+          source: reservation.source.replaceAll('_', ' '),
+          status: 'Confirmed',
+          color: 'green',
+        },
+        confirmationEmail: emailResult.status,
+        emailError: emailResult.error,
+      })
+    }
+
+    const reservationAction = url.pathname.match(/^\/api\/staff\/reservations\/([0-9a-f-]{36})\/(accept|confirmation-email)$/i)
+    if (method === 'POST' && reservationAction) {
+      if (emailConfigurationError()) return sendJson(response, 503, { error: emailConfigurationError() })
+      const [, reservationId, action] = reservationAction
+      const { data: reservation, error: reservationError } = await supabase
+        .from('reservations')
+        .select('id, hotel_id, guest_email')
+        .eq('id', reservationId)
+        .maybeSingle()
+      if (reservationError || !reservation) return sendJson(response, 404, { error: 'Reservation not found.' })
+      const authorization = await authorizeHotelStaff(request, reservation.hotel_id, canAcceptReservations)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      if (!reservation.guest_email) return sendJson(response, 409, { error: 'A guest email is required before confirming this reservation.' })
+
+      if (action === 'accept') {
+        const { error: acceptanceError } = await supabase.rpc('accept_hotel_reservation', {
+          p_reservation_id: reservation.id,
+          p_actor_id: authorization.user.id,
+        })
+        if (acceptanceError) return sendJson(response, acceptanceError.code === '42501' ? 403 : 409, { error: acceptanceError.message })
+      }
+      const { data: outbox, error: outboxError } = await supabase.from('booking_confirmation_outbox')
+        .select('id')
+        .eq('reservation_id', reservation.id)
+        .single()
+      if (outboxError) return sendJson(response, 409, { error: action === 'accept' ? 'The booking was accepted but its confirmation record is missing.' : 'No booking confirmation is waiting to be sent.' })
+      const emailResult = await processBookingConfirmation(outbox.id)
+      return sendJson(response, emailResult.status === 'sent' ? 200 : 202, {
+        accepted: action === 'accept',
+        confirmationEmail: emailResult.status,
+        emailError: emailResult.error,
+      })
     }
 
     if (method === 'GET' && url.pathname === '/api/public/site-content') {

@@ -25,13 +25,16 @@ type RoomOption = { id: string; label: string; baseRate: number }
 type ActionRequest = { title: string; detail: string; nextStep: string }
 type PublicRoom = { id?: string; slug: string; name: string; detail: string; price: string; image: string; description: string; features: string[]; maxGuests: number; baseRate: number }
 type PublicAvailability = { mode: 'live' | 'preview' | 'offline'; liveAvailability: boolean; rooms: { slug: string; availableRooms: number; available: boolean }[] }
-type DepartmentAccess = { access_level: 'general_manager' | 'department_manager' | 'subsection_manager' | 'department_staff'; department: string | null; subsection: string | null; permissions: string[] }
+type DepartmentAccess = { access_level: 'general_manager' | 'managing_director' | 'department_manager' | 'subsection_manager' | 'department_staff'; department: string | null; subsection: string | null; permissions: string[] }
 type HotelDepartment = { code: string; name: string; description: string; sort_order: number }
 type HotelDepartmentSection = { department_code: string; code: string; name: string }
 type ManagedMember = { user_id: string; department: string | null; subsection: string | null; access_level: DepartmentAccess['access_level']; permissions: string[]; display_name: string }
 type RoomCategory = { id: string; name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; units: number; available: number; occupied: number }
 type NewRoomInventory = { name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; roomNumbers: string[] }
 type HotelServiceRequest = { id: string; title: string; details: string; status: 'new' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'; department: string; createdAt: string }
+type BookingEnquiry = { id: string; guest_name: string; guest_email: string; guest_phone: string | null; requested_room_type: string | null; check_in: string; check_out: string; adults: number; children: number; requested_rooms: number; message: string; status: string; created_at: string }
+type StaffTask = { id: string; hotel_id: string; department: string; subsection: string | null; title: string; description: string; assigned_to: string; assigned_by: string; due_at: string | null; priority: 'low' | 'normal' | 'high' | 'urgent'; status: 'assigned' | 'acknowledged' | 'completed' | 'verified' | 'cancelled'; created_at: string; completed_at: string | null }
+type TaskAssignee = { userId: string; displayName: string; department: string; subsection: string | null; accessLevel: DepartmentAccess['access_level'] }
 type PublicEditorialPage = {
   slug: string
   eyebrow: string
@@ -130,6 +133,7 @@ function App() {
   const [roomCategories, setRoomCategories] = useState<RoomCategory[]>([])
   const [departmentAccess, setDepartmentAccess] = useState<DepartmentAccess | null>(null)
   const [serviceRequests, setServiceRequests] = useState<HotelServiceRequest[]>([])
+  const [bookingEnquiries, setBookingEnquiries] = useState<BookingEnquiry[]>([])
   const [spaTreatments, setSpaTreatments] = useState<SpaTreatment[]>([])
   const [spaAppointments, setSpaAppointments] = useState<SpaAppointment[]>([])
   const [spaDashboardLoading, setSpaDashboardLoading] = useState(false)
@@ -138,6 +142,9 @@ function App() {
   const [roomInventoryError, setRoomInventoryError] = useState('')
   const [dataError, setDataError] = useState('')
   const [savingReservation, setSavingReservation] = useState(false)
+  const [reservationActionId, setReservationActionId] = useState('')
+  const [reservationActionError, setReservationActionError] = useState('')
+  const [confirmationEmailStatuses, setConfirmationEmailStatuses] = useState<Record<string, 'sent' | 'failed' | 'pending'>>({})
   const [reservations, setReservations] = useState<Reservation[]>(() => {
     try {
       return readDemoReservations()
@@ -189,6 +196,7 @@ function App() {
         setRoomCategories([])
         setDepartmentAccess(null)
         setServiceRequests([])
+        setBookingEnquiries([])
         setSpaTreatments([])
         setSpaAppointments([])
         setSpaDashboardError('')
@@ -259,14 +267,31 @@ function App() {
           return
         }
         const isGeneralManager = membership.access_level === 'general_manager'
+        const isManagingDirector = membership.access_level === 'managing_director'
         const isSpaDepartment = membership.department === 'spa_wellness'
         let liveBookings: Reservation[] = []
         let liveRoomOptions: RoomOption[] = []
         let liveRoomCategories: RoomCategory[] = []
         let liveServiceRequests: HotelServiceRequest[] = []
+        let liveBookingEnquiries: BookingEnquiry[] = []
         let liveSpaTreatments: SpaTreatment[] = []
         let liveSpaAppointments: SpaAppointment[] = []
         let roomNames = new Map<string, string>()
+
+        const canViewBookingEnquiries = isGeneralManager || isManagingDirector
+          || (membership.department === 'guest_services' && (
+            membership.access_level === 'department_manager'
+            || (membership.permissions ?? []).includes('reservations.view')
+            || (membership.permissions ?? []).includes('reservations.manage')
+          ))
+        if (canViewBookingEnquiries) {
+          const enquiryResponse = await fetch(`/api/staff/enquiries?hotelId=${encodeURIComponent(membership.hotel_id)}`, {
+            headers: { Authorization: `Bearer ${session!.access_token}` },
+          })
+          const enquiryResult = await enquiryResponse.json() as { enquiries?: BookingEnquiry[]; error?: string }
+          if (!enquiryResponse.ok) throw new Error(enquiryResult.error || 'Could not load booking enquiries.')
+          liveBookingEnquiries = enquiryResult.enquiries ?? []
+        }
 
         if (isGeneralManager) {
           const [{ data: bookingRows, error: bookingError }, { data: roomRows, error: roomError }, { data: typeRows, error: typeError }, { data: requestRows, error: requestError }] = await Promise.all([
@@ -424,11 +449,12 @@ function App() {
             permissions: membership.permissions ?? [],
           })
           setActivePage(
-            isGeneralManager ? 'Overview' : 'Department dashboard',
+            isGeneralManager ? 'Overview' : isManagingDirector ? 'Tasks' : 'Department dashboard',
           )
           setRoomOptions(liveRoomOptions)
           setRoomCategories(liveRoomCategories)
           setServiceRequests(liveServiceRequests)
+          setBookingEnquiries(liveBookingEnquiries)
           setSpaTreatments(liveSpaTreatments)
           setSpaAppointments(liveSpaAppointments)
           setSpaDashboardLoading(false)
@@ -457,27 +483,30 @@ function App() {
   }, [query, reservations])
 
   const isGeneralManager = departmentAccess?.access_level === 'general_manager'
+  const isManagingDirector = departmentAccess?.access_level === 'managing_director'
   const isSpaWellnessMember = departmentAccess?.department === 'spa_wellness'
   const isWorkspaceAdmin = !isSupabaseConfigured || isGeneralManager
-  const activeDepartmentName = isSpaWellnessMember
+  const activeDepartmentName = isManagingDirector ? 'Hotel leadership' : isSpaWellnessMember
     ? 'Spa & Wellness'
     : departmentDashboardProfiles[departmentAccess?.department ?? '']?.department ?? 'Department'
   const staffInitials = (session?.user.email?.split('@')[0] ?? 'VC').slice(0, 2).toUpperCase()
   function canAccessPage(label: string) {
     if (!isSupabaseConfigured) return label !== 'Department dashboard'
     if (isGeneralManager) return label !== 'Department dashboard'
+    if (isManagingDirector) return label === 'Tasks'
     const department = departmentAccess?.department
     const accessLevel = departmentAccess?.access_level
     const permissions = departmentAccess?.permissions ?? []
     const departmentManager = accessLevel === 'department_manager'
     if (label === 'Department dashboard') return Boolean(department)
+    if (label === 'Tasks') return Boolean(departmentAccess)
     if (label === 'Settings' || label === 'Departments' || label === 'Overview') return false
     if (department === 'spa_wellness') return false
     if (label === 'Reservations') return department === 'guest_services' && (departmentManager || permissions.includes('reservations.view') || permissions.includes('reservations.manage'))
     if (label === 'Rooms & rates') return ['guest_services', 'housekeeping', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('rooms.view'))
     if (label === 'Guest experience') return ['guest_services', 'housekeeping', 'food_preparation', 'food_beverage', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage'))
     if (label === 'CRM & pipeline') return department === 'sales_marketing' && (departmentManager || permissions.includes('leads.view') || permissions.includes('leads.manage'))
-    if (label === 'People & HR') return department === 'human_resources' && (departmentManager || permissions.includes('hr.records.view') || permissions.includes('hr.records.manage'))
+    if (label === 'People & HR') return department === 'human_resources' && (departmentManager || permissions.includes('hr.records.view') || permissions.includes('hr.records.manage') || permissions.includes('hr.accounts.create'))
     if (label === 'Finance') return department === 'accounts' && (departmentManager || permissions.includes('accounts.transactions.view') || permissions.includes('accounts.transactions.manage'))
     if (label === 'Channels') return department === 'sales_marketing' && (departmentManager || permissions.includes('channels.view') || permissions.includes('channels.manage'))
     if (label === 'Reports') return permissions.includes('reports.hotel.view') && department !== 'spa_wellness'
@@ -637,6 +666,85 @@ function App() {
     setServiceRequests((current) => current.map((request) => request.id === requestId ? { ...request, status } : request))
   }
 
+  async function acceptReservation(reservation: Reservation) {
+    if (!supabase || !session || !reservation.recordId || !canAccessPage('Reservations')) {
+      throw new Error('You do not have permission to accept this reservation.')
+    }
+    setReservationActionId(reservation.recordId)
+    setReservationActionError('')
+    try {
+      const response = await fetch(`/api/staff/reservations/${encodeURIComponent(reservation.recordId)}/accept`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+      const result = await response.json() as { accepted?: boolean; confirmationEmail?: 'sent' | 'failed' | 'pending'; emailError?: string; error?: string }
+      if (!response.ok && response.status !== 202) throw new Error(result.error || 'The reservation could not be accepted.')
+      if (!result.accepted) throw new Error(result.error || 'The reservation was not accepted.')
+      setReservations((current) => current.map((item) => item.recordId === reservation.recordId ? { ...item, status: 'Confirmed' } : item))
+      setConfirmationEmailStatuses((current) => ({ ...current, [reservation.recordId!]: result.confirmationEmail ?? 'pending' }))
+      if (result.confirmationEmail !== 'sent') setReservationActionError(result.emailError || 'The booking was accepted. Its guest email is waiting to be sent; use the retry action below.')
+    } catch (error) {
+      setReservationActionError(error instanceof Error ? error.message : 'The reservation could not be accepted.')
+    } finally {
+      setReservationActionId('')
+    }
+  }
+
+  async function acceptBookingEnquiry(enquiry: BookingEnquiry) {
+    if (!supabase || !session || !canAccessPage('Reservations')) {
+      throw new Error('You do not have permission to accept this booking enquiry.')
+    }
+    setReservationActionId(enquiry.id)
+    setReservationActionError('')
+    try {
+      const response = await fetch(`/api/staff/enquiries/${encodeURIComponent(enquiry.id)}/accept`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+      const result = await response.json() as {
+        accepted?: boolean
+        confirmationEmail?: 'sent' | 'failed' | 'pending'
+        emailError?: string
+        error?: string
+        reservation?: Reservation
+      }
+      if (!response.ok && response.status !== 202) throw new Error(result.error || 'The booking enquiry could not be accepted.')
+      if (!result.accepted) throw new Error(result.error || 'The booking enquiry was not accepted.')
+      setBookingEnquiries((current) => current.filter((item) => item.id !== enquiry.id))
+      if (result.reservation) setReservations((current) => [result.reservation!, ...current])
+      if (result.reservation?.recordId) {
+        setConfirmationEmailStatuses((current) => ({ ...current, [result.reservation!.recordId!]: result.confirmationEmail ?? 'pending' }))
+      }
+      if (result.confirmationEmail !== 'sent') setReservationActionError(result.emailError || 'The booking was accepted. Its guest email is waiting to be sent.')
+    } catch (error) {
+      setReservationActionError(error instanceof Error ? error.message : 'The booking enquiry could not be accepted.')
+    } finally {
+      setReservationActionId('')
+    }
+  }
+
+  async function retryBookingConfirmation(reservation: Reservation) {
+    if (!supabase || !session || !reservation.recordId || !canAccessPage('Reservations')) {
+      throw new Error('You do not have permission to retry this booking email.')
+    }
+    setReservationActionId(reservation.recordId)
+    setReservationActionError('')
+    try {
+      const response = await fetch(`/api/staff/reservations/${encodeURIComponent(reservation.recordId)}/confirmation-email`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+      const result = await response.json() as { confirmationEmail?: 'sent' | 'failed' | 'pending'; emailError?: string; error?: string }
+      if (!response.ok && response.status !== 202) throw new Error(result.error || 'The confirmation email could not be retried.')
+      setConfirmationEmailStatuses((current) => ({ ...current, [reservation.recordId!]: result.confirmationEmail ?? 'pending' }))
+      if (result.confirmationEmail !== 'sent') setReservationActionError(result.emailError || 'The confirmation email is still pending.')
+    } catch (error) {
+      setReservationActionError(error instanceof Error ? error.message : 'The confirmation email could not be retried.')
+    } finally {
+      setReservationActionId('')
+    }
+  }
+
   if (publicSite) {
     return <PublicSite
       onStaffLogin={() => { setAuthPortal('staff'); setPublicSite(false) }}
@@ -725,15 +833,16 @@ function App() {
         {dataError && !isSpaWellnessMember && <div className="inline-error" role="alert">{dataError}<button onClick={() => setDataError('')} aria-label="Dismiss error"><X size={14} /></button></div>}
         <div className="page-content">
           {activePage === 'Overview' && canAccessPage('Overview') && <Overview reservations={filteredReservations} onCreate={() => setModal('reservation')} onViewAll={() => setActivePage('Reservations')} />}
-          {activePage === 'Department dashboard' && departmentAccess?.department && !isGeneralManager && (isSpaWellnessMember
+          {activePage === 'Department dashboard' && departmentAccess?.department && !isGeneralManager && !isManagingDirector && (isSpaWellnessMember
             ? <SpaWellnessDashboard treatments={spaTreatments} appointments={spaAppointments} loading={spaDashboardLoading} canView={departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('spa.dashboard.view')} error={spaDashboardError} />
             : <DepartmentDashboard department={departmentAccess.department} />)}
+          {activePage === 'Tasks' && canAccessPage('Tasks') && activeHotelId && departmentAccess && <TasksPage hotelId={activeHotelId} access={departmentAccess} session={session} />}
           {activePage === 'Departments' && canAccessPage('Departments') && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
-          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} />}
+          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} enquiries={bookingEnquiries} canAccept={Boolean(session)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
           {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={isGeneralManager} onCreateRoom={createRoomInventory} saving={savingRoomInventory} error={roomInventoryError} />}
           {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage requests={isSupabaseConfigured ? serviceRequests : undefined} canManage={isGeneralManager || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage')} onUpdate={updateServiceRequest} />}
           {activePage === 'CRM & pipeline' && canAccessPage('CRM & pipeline') && <CrmPage />}
-          {activePage === 'People & HR' && canAccessPage('People & HR') && <PeoplePage />}
+          {activePage === 'People & HR' && canAccessPage('People & HR') && activeHotelId && <PeoplePage hotelId={activeHotelId} access={departmentAccess!} session={session} />}
           {activePage === 'Finance' && canAccessPage('Finance') && <FinancePage />}
           {activePage === 'Channels' && canAccessPage('Channels') && <ChannelsPage />}
           {activePage === 'Reports' && canAccessPage('Reports') && <ReportsPage />}
@@ -836,14 +945,20 @@ function GuestReservationList({ reservations }: { reservations: Reservation[] })
 }
 
 function AuthScreen({ portal, onSignedIn, onBack }: { portal: AuthPortal; onSignedIn: (session: Session) => void; onBack: () => void }) {
+  return portal === 'guest'
+    ? <GuestAuthScreen onSignedIn={onSignedIn} onBack={onBack} />
+    : <EmployeeAuthScreen onSignedIn={onSignedIn} onBack={onBack} />
+}
+
+function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session) => void; onBack: () => void }) {
   const [signup, setSignup] = useState(false)
+  const [resetMode, setResetMode] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const isGuest = portal === 'guest'
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -855,12 +970,16 @@ function AuthScreen({ portal, onSignedIn, onBack }: { portal: AuthPortal; onSign
     setError('')
     setNotice('')
     try {
-      if (signup) {
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email,
-          password,
-          options: { data: { display_name: displayName.trim(), account_type: portal } },
-        })
+    if (resetMode) {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/` })
+      if (resetError) throw resetError
+      setNotice('If a guest account exists for this email, a secure password-reset link is on its way.')
+    } else if (signup) {
+      const { data, error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { display_name: displayName.trim(), account_type: 'guest' } },
+      })
         if (signUpError) throw signUpError
         if (data.session) onSignedIn(data.session)
         else setNotice('Check your email to confirm your account, then sign in.')
@@ -876,7 +995,44 @@ function AuthScreen({ portal, onSignedIn, onBack }: { portal: AuthPortal; onSign
     }
   }
 
-  return <main className="auth-page"><div className="auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">{isGuest ? 'YOUR STAY, THOUGHTFULLY CONNECTED' : 'A THOUGHTFUL WAY TO RUN HOSPITALITY'}</div><h1>{signup ? 'Create your account.' : 'Welcome back.'}</h1><p className="auth-intro">{signup ? isGuest ? 'Create a guest account to access reservations linked to your email.' : 'Create your account, then ask a hotel owner to grant workspace access.' : isGuest ? 'Sign in to view bookings linked to your guest account.' : 'Sign in to your hotel team workspace.'}</p>{!supabase && <div className="auth-notice" role="status">Login is not connected yet. Configure Supabase to enable secure accounts; these fields will not authenticate in preview mode.</div>}<form onSubmit={submit}>{signup && <label>Your name<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" required /></label>}<label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label><label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={signup ? 'new-password' : 'current-password'} minLength={8} required /></label>{error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}<button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase}>{busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in securely'} <ArrowRight size={15} /></button></form><div className="auth-switch">{signup ? 'Already have an account?' : 'New to Velvet Compass?'} <button onClick={() => { setSignup(!signup); setError(''); setNotice('') }}>{signup ? 'Sign in' : 'Create an account'}</button></div><div className="auth-security"><ShieldCheck size={14} /> {isGuest ? 'Your account only shows reservations linked to your verified login.' : 'Hotel data is protected by hotel-scoped security policies.'}</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button></div></main>
+  return <main className="auth-page"><div className="auth-card guest-auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">YOUR STAY, THOUGHTFULLY CONNECTED</div><h1>{resetMode ? 'Reset your password.' : signup ? 'Create your guest account.' : 'Welcome back.'}</h1><p className="auth-intro">{resetMode ? 'We’ll send a private reset link if a guest account matches your email.' : signup ? 'Create your own guest profile to see reservations connected to your verified email.' : 'Sign in to view your confirmed bookings and access stay services.'}</p>{!supabase && <div className="auth-notice" role="status">Guest access is unavailable until this hotel connects its secure account service.</div>}<form onSubmit={submit}>{signup && <label>Full name<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" maxLength={120} required /></label>}<label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required /></label>{!resetMode && <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={signup ? 'new-password' : 'current-password'} minLength={8} required /></label>}{!signup && !resetMode && <button className="auth-inline-link" type="button" onClick={() => { setResetMode(true); setError(''); setNotice('') }}>Forgot your password?</button>}{error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}<button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase}>{busy ? 'Please wait…' : resetMode ? 'Send secure reset link' : signup ? 'Create guest account' : 'Sign in to my stay'} <ArrowRight size={15} /></button></form><div className="auth-switch">{resetMode ? 'Remembered your password?' : signup ? 'Already have a guest account?' : 'New to the hotel?'} <button onClick={() => { setResetMode(false); setSignup(resetMode ? false : !signup); setError(''); setNotice('') }}>{resetMode || signup ? 'Sign in' : 'Create a guest account'}</button></div><div className="auth-security"><ShieldCheck size={14} /> Guest records are linked to your verified email and active reservation.</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button></div></main>
+}
+
+function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session) => void; onBack: () => void }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [resetMode, setResetMode] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase) {
+      setError('Secure employee sign-in is unavailable because this hotel has not connected its authentication service.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      if (resetMode) {
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/` })
+        if (resetError) throw resetError
+        setNotice('If an employee account exists for this email, a secure password-reset link is on its way.')
+      } else {
+        const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password })
+        if (signInError) throw signInError
+        if (data.session) onSignedIn(data.session)
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Employee sign-in failed. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <main className="auth-page"><div className="auth-card employee-auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">PRIVATE HOTEL TEAM ACCESS</div><h1>{resetMode ? 'Recover your access.' : 'Employee sign-in.'}</h1><p className="auth-intro">{resetMode ? 'Request a secure password-reset link for your employee account.' : 'Sign in to your assigned department workspace.'}</p><div className="auth-notice employee-invite-notice" role="note">Employee accounts are created by the hotel General Manager or Human Resources. New employees should use the secure invitation sent to their work email.</div>{!supabase && <div className="auth-notice" role="status">Employee sign-in is unavailable until this hotel connects its secure account service.</div>}<form onSubmit={submit}><label>Work email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" maxLength={254} required /></label>{!resetMode && <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>}{!resetMode && <button className="auth-inline-link" type="button" onClick={() => { setResetMode(true); setError(''); setNotice('') }}>Forgot your password?</button>}{error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}<button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase}>{busy ? 'Please wait…' : resetMode ? 'Send secure reset link' : 'Sign in to team workspace'} <ArrowRight size={15} /></button></form>{resetMode && <div className="auth-switch">Remembered your password? <button onClick={() => { setResetMode(false); setError(''); setNotice('') }}>Return to sign in</button></div>}<div className="auth-security"><ShieldCheck size={14} /> Staff access is assigned by hotel leadership and limited to your role.</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button></div></main>
 }
 
 function AccessPendingScreen({ email, message, onSignOut }: { email: string; message: string; onSignOut: () => void }) {
@@ -928,18 +1084,50 @@ function MetricCard({ title, value, change, icon, detail, calm = false }: { titl
   return <article className="metric-card"><div className="metric-top"><span>{title}</span><span className="metric-icon">{icon}</span></div><div className="metric-value">{value}</div><div className="metric-bottom"><span className={calm ? 'metric-note' : 'metric-change'}>{change}</span><span>{detail}</span></div></article>
 }
 
-function ReservationTable({ reservations }: { reservations: Reservation[] }) {
-  return <div className="table-scroll"><table className="data-table"><thead><tr><th>GUEST</th><th>ROOM</th><th>STAY</th><th>BOOKED VIA</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody>{reservations.length ? reservations.map((booking) => <tr key={booking.id}><td><div className="guest-cell"><span className={`guest-avatar avatar-${booking.color}`}>{booking.initials}</span><span><strong>{booking.guest}</strong><small>{booking.id}</small></span></div></td><td>{booking.room}</td><td>{booking.dates}</td><td><span className="source-label">{booking.source}</span></td><td className="amount-cell">{booking.amount ? `₦${booking.amount.toLocaleString()}` : '—'}</td><td><span className={`status-pill status-${statusClass[booking.status]}`}><i />{booking.status}</span></td></tr>) : <tr><td colSpan={6} className="empty-table">No reservations match your search.</td></tr>}</tbody></table></div>
+function ReservationTable({ reservations, onAccept, onRetryConfirmation, emailStatuses = {}, actionId = '' }: {
+  reservations: Reservation[]
+  onAccept?: (reservation: Reservation) => void
+  onRetryConfirmation?: (reservation: Reservation) => void
+  emailStatuses?: Record<string, 'sent' | 'failed' | 'pending'>
+  actionId?: string
+}) {
+  const hasActions = Boolean(onAccept || onRetryConfirmation)
+  return <div className="table-scroll"><table className="data-table"><thead><tr><th>GUEST</th><th>ROOM</th><th>STAY</th><th>BOOKED VIA</th><th>AMOUNT</th><th>STATUS</th>{hasActions && <th>BOOKING ACTION</th>}</tr></thead><tbody>{reservations.length ? reservations.map((booking) => {
+    const emailStatus = booking.recordId ? emailStatuses[booking.recordId] : undefined
+    return <tr key={booking.id}><td><div className="guest-cell"><span className={`guest-avatar avatar-${booking.color}`}>{booking.initials}</span><span><strong>{booking.guest}</strong><small>{booking.id}</small></span></div></td><td>{booking.room}</td><td>{booking.dates}</td><td><span className="source-label">{booking.source}</span></td><td className="amount-cell">{booking.amount ? `₦${booking.amount.toLocaleString()}` : '—'}</td><td><span className={`status-pill status-${statusClass[booking.status]}`}><i />{booking.status}</span></td>{hasActions && <td>{booking.status === 'Pending' && onAccept
+      ? <button className="text-link booking-row-action" disabled={actionId === booking.recordId || !booking.recordId} onClick={() => onAccept(booking)}>{actionId === booking.recordId ? 'Accepting…' : 'Accept & confirm'} <ArrowRight size={13} /></button>
+      : emailStatus === 'failed' && onRetryConfirmation
+        ? <button className="text-link booking-row-action" disabled={actionId === booking.recordId} onClick={() => onRetryConfirmation(booking)}>{actionId === booking.recordId ? 'Sending…' : 'Retry guest email'} <ArrowRight size={13} /></button>
+        : emailStatus === 'sent' ? <span className="booking-email-sent"><Check size={13} /> Email sent</span> : <span className="muted-cell">{emailStatus === 'pending' ? 'Email pending' : '—'}</span>}</td>}</tr>
+  }) : <tr><td colSpan={hasActions ? 7 : 6} className="empty-table">No reservations match your search.</td></tr>}</tbody></table></div>
 }
 
-function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, liveMode }: { reservations: Reservation[]; query: string; setQuery: (value: string) => void; onCreate: () => void; onUpdate: (next: Reservation[]) => void; liveMode: boolean }) {
+function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, liveMode, enquiries, canAccept, onAcceptReservation, onAcceptEnquiry, onRetryConfirmation, emailStatuses, actionId, actionError }: {
+  reservations: Reservation[]
+  query: string
+  setQuery: (value: string) => void
+  onCreate: () => void
+  onUpdate: (next: Reservation[]) => void
+  liveMode: boolean
+  enquiries: BookingEnquiry[]
+  canAccept: boolean
+  onAcceptReservation: (booking: Reservation) => void
+  onAcceptEnquiry: (enquiry: BookingEnquiry) => void
+  onRetryConfirmation: (booking: Reservation) => void
+  emailStatuses: Record<string, 'sent' | 'failed' | 'pending'>
+  actionId: string
+  actionError: string
+}) {
   function nextStatus(status: ReservationStatus): ReservationStatus {
     if (status === 'Pending') return 'Confirmed'
     if (status === 'Confirmed') return 'Checked in'
     if (status === 'Checked in') return 'Checked out'
     return 'Confirmed'
   }
-  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Every guest, every channel, all in one considered view." action={<button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button>} /><div className="summary-strip"><span><strong>{reservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{reservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{reservations.filter((item) => item.status === 'Pending').length} need attention</span></div><section className="panel bookings-panel full-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div><button className="button button-outline" onClick={() => requestAction('Reservation filters', 'Search by guest, room or booking ID using the search field. Advanced status and channel filters are not connected in this preview.', 'Connect the reservations API before relying on advanced operational filters.') }><Filter size={15} /> Filters</button><button className="button button-outline" onClick={() => requestAction('Reservation calendar', 'The list is not yet linked to an interactive availability calendar.', 'Connect the live inventory calendar to view dates and room availability.') }><CalendarDays size={15} /> Dec 2026 <ChevronDown size={14} /></button></div><ReservationTable reservations={reservations} />  {!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{reservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</section></>
+  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Review online booking requests, accept hotel reservations, and send each guest a secure confirmation." action={<button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button>} /><div className="summary-strip"><span><strong>{reservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{reservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{reservations.filter((item) => item.status === 'Pending').length + enquiries.length} need attention</span></div>
+    {actionError && <div className="inline-error" role="alert">{actionError}</div>}
+    {enquiries.length > 0 && <section className="panel booking-enquiries-panel"><div className="section-title-row"><div><h2>Online booking enquiries</h2><p>Accepting a request assigns available room inventory and sends the guest a unique confirmation and sign-in link.</p></div><span className="soft-count">{enquiries.length} awaiting review</span></div><div className="booking-enquiry-list">{enquiries.map((enquiry) => <article className="booking-enquiry-card" key={enquiry.id}><div className="booking-enquiry-main"><span className="guest-avatar avatar-blue">{enquiry.guest_name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')}</span><div><strong>{enquiry.guest_name}</strong><small>{enquiry.guest_email}{enquiry.guest_phone ? ` · ${enquiry.guest_phone}` : ''}</small><p>{enquiry.requested_room_type || 'Room request'} · {enquiry.check_in} to {enquiry.check_out} · {enquiry.requested_rooms} {enquiry.requested_rooms === 1 ? 'room' : 'rooms'} · {enquiry.adults} adults{enquiry.children ? `, ${enquiry.children} children` : ''}</p>{enquiry.message && <small className="booking-enquiry-message">{enquiry.message}</small>}</div></div><button className="button button-primary" disabled={!canAccept || actionId === enquiry.id} onClick={() => onAcceptEnquiry(enquiry)}>{actionId === enquiry.id ? 'Accepting & emailing…' : 'Accept booking'} <ArrowRight size={14} /></button></article>)}</div></section>}
+    <section className="panel bookings-panel full-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div><button className="button button-outline" onClick={() => requestAction('Reservation filters', 'Search by guest, room or booking ID using the search field. Advanced status and channel filters are not connected in this preview.', 'Connect the reservations API before relying on advanced operational filters.') }><Filter size={15} /> Filters</button><button className="button button-outline" onClick={() => requestAction('Reservation calendar', 'The list is not yet linked to an interactive availability calendar.', 'Connect the live inventory calendar to view dates and room availability.') }><CalendarDays size={15} /> Dec 2026 <ChevronDown size={14} /></button></div><ReservationTable reservations={reservations} onAccept={liveMode && canAccept ? onAcceptReservation : undefined} onRetryConfirmation={liveMode && canAccept ? onRetryConfirmation : undefined} emailStatuses={emailStatuses} actionId={actionId} />  {!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{reservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</section></>
 }
 
 function RoomsPage({ roomCategories, canCreate, onCreateRoom, saving, error }: {
@@ -1176,6 +1364,167 @@ function DepartmentsPage({ hotelId, access }: { hotelId: string; access: Departm
   </>
 }
 
+function TasksPage({ hotelId, access, session }: { hotelId: string; access: DepartmentAccess; session: Session | null }) {
+  const [tasks, setTasks] = useState<StaffTask[]>([])
+  const [assignees, setAssignees] = useState<TaskAssignee[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [updatingId, setUpdatingId] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const canCreateTasks = access.access_level === 'general_manager'
+    || access.access_level === 'managing_director'
+    || access.access_level === 'department_manager'
+    || access.access_level === 'subsection_manager'
+    || (access.department === 'human_resources' && access.permissions.includes('staff.tasks.manage'))
+  const canManageTeamTasks = access.access_level === 'general_manager'
+    || access.access_level === 'managing_director'
+    || access.access_level === 'department_manager'
+    || access.access_level === 'subsection_manager'
+    || (access.department === 'human_resources' && access.permissions.includes('staff.tasks.manage'))
+
+  async function loadTasks() {
+    if (!supabase || !session) {
+      setLoading(false)
+      return
+    }
+    setError('')
+    const { data, error: taskError } = await supabase.from('staff_tasks')
+      .select('*')
+      .eq('hotel_id', hotelId)
+      .order('created_at', { ascending: false })
+    if (taskError) throw taskError
+    setTasks(data ?? [])
+  }
+
+  useEffect(() => {
+    let active = true
+    async function load() {
+      try {
+        await loadTasks()
+        if (canCreateTasks && session) {
+          const response = await fetch(`/api/staff/tasks/assignees?hotelId=${encodeURIComponent(hotelId)}`, {
+            headers: { Authorization: `Bearer ${session.access_token}` },
+          })
+          const result = await response.json() as { assignees?: TaskAssignee[]; error?: string }
+          if (!response.ok) throw new Error(result.error || 'Could not load eligible task assignees.')
+          if (active) setAssignees(result.assignees ?? [])
+        }
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Tasks could not be loaded.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void load()
+    return () => { active = false }
+  }, [hotelId, session, access.access_level, access.department, access.subsection, canCreateTasks])
+
+  async function createTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !session || !canCreateTasks) return
+    const formData = new FormData(event.currentTarget)
+    const assignee = assignees.find((person) => person.userId === String(formData.get('assignedTo')))
+    if (!assignee) {
+      setError('Choose an eligible employee for this assignment.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const dueValue = String(formData.get('dueAt') ?? '')
+      const { error: insertError } = await supabase.from('staff_tasks').insert({
+        hotel_id: hotelId,
+        department: assignee.department,
+        subsection: assignee.subsection,
+        title: String(formData.get('title') ?? '').trim(),
+        description: String(formData.get('description') ?? '').trim(),
+        assigned_to: assignee.userId,
+        assigned_by: session.user.id,
+        due_at: dueValue ? new Date(dueValue).toISOString() : null,
+        priority: String(formData.get('priority') ?? 'normal'),
+      })
+      if (insertError) throw insertError
+      event.currentTarget.reset()
+      setNotice(`Task assigned to ${assignee.displayName}.`)
+      await loadTasks()
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'The task could not be assigned.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function updateTaskStatus(task: StaffTask, status: StaffTask['status']) {
+    if (!supabase) return
+    setUpdatingId(task.id)
+    setError('')
+    setNotice('')
+    try {
+      const { error: updateError } = await supabase.from('staff_tasks')
+        .update({ status })
+        .eq('hotel_id', hotelId)
+        .eq('id', task.id)
+      if (updateError) throw updateError
+      setNotice(status === 'verified' ? 'Task completion confirmed.' : status === 'completed' ? 'Task marked complete and sent for confirmation.' : 'Task acknowledged.')
+      await loadTasks()
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : 'Task status could not be updated.')
+    } finally {
+      setUpdatingId('')
+    }
+  }
+
+  const visibleTasks = tasks.filter((task) => task.status !== 'cancelled')
+  const taskStatusLabel: Record<StaffTask['status'], string> = {
+    assigned: 'Assigned',
+    acknowledged: 'Acknowledged',
+    completed: 'Awaiting confirmation',
+    verified: 'Confirmed complete',
+    cancelled: 'Cancelled',
+  }
+
+  return <>
+    <PageHeading eyebrow="CLEAR WORK, CLEAR OWNERSHIP" title="Team tasks" description="Assign work to the right people and track acknowledgement through completion and manager confirmation." />
+    <div className="task-access-banner"><ShieldCheck size={17} /><span>{access.access_level === 'general_manager' || access.access_level === 'managing_director' || access.department === 'human_resources' ? 'Hotel leadership and Human Resources may assign work to department managers and supervisors.' : 'Department managers and supervisors may assign tasks to employees in their own team or subsection.'} Employees can acknowledge and complete their own tasks; authorized leaders confirm completed work.</span></div>
+    {error && <div className="inline-error" role="alert">{error}</div>}
+    {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
+    {canCreateTasks && <section className="panel department-admin-panel task-create-panel"><div className="section-title-row"><div><h2>Assign a task</h2><p>Eligible assignees are filtered by your hotel role and department authority.</p></div><span className="soft-count">{assignees.length} eligible team members</span></div>
+      {assignees.length === 0 ? <div className="empty-state"><Users size={20} /><strong>No eligible employees found</strong><span>Ask Human Resources or the General Manager to create department accounts before assigning work.</span></div> : <form className="department-access-form task-create-form" onSubmit={(event) => void createTask(event)}>
+        <label>Task title<input name="title" minLength={2} maxLength={160} required /></label>
+        <label>Assign to<select name="assignedTo" required defaultValue=""><option value="" disabled>Select an employee</option>{assignees.map((person) => <option value={person.userId} key={person.userId}>{person.displayName} · {departmentDashboardProfiles[person.department]?.department ?? person.department} · {person.accessLevel.replaceAll('_', ' ')}</option>)}</select></label>
+        <label>Priority<select name="priority" defaultValue="normal"><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
+        <label>Due date<input name="dueAt" type="datetime-local" /></label>
+        <label className="department-permissions-field">Task details<textarea name="description" rows={3} maxLength={2000} placeholder="Add clear instructions and expected outcomes." /></label>
+        <div className="department-form-actions"><button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Assigning task…' : 'Assign task'} <ArrowRight size={14} /></button></div>
+      </form>}
+    </section>}
+    <section className="panel staff-task-list-panel"><div className="section-title-row"><div><h2>{access.department ? `${departmentDashboardProfiles[access.department]?.department ?? 'Department'} tasks` : 'Hotel task register'}</h2><p>Task details and actions are limited by your hotel membership.</p></div><span className="soft-count">{visibleTasks.length} active tasks</span></div>
+      {loading ? <div className="page-empty-state" role="status"><p>Loading assigned tasks…</p></div> : visibleTasks.length === 0 ? <div className="empty-state"><ClipboardList size={21} /><strong>No tasks need attention</strong><span>Tasks assigned to you or your authorized team will appear here.</span></div> : <div className="staff-task-list">{visibleTasks.map((task) => {
+        const isAssignee = task.assigned_to === session?.user.id
+        const canConfirm = canManageTeamTasks && task.status === 'completed'
+          && (access.access_level === 'general_manager' || access.access_level === 'managing_director'
+            || (access.department === 'human_resources' && access.access_level === 'department_manager')
+            || task.department === access.department)
+          && (access.access_level !== 'subsection_manager' || task.subsection === access.subsection)
+        const nextEmployeeStatus = isAssignee && task.status === 'assigned'
+          ? 'acknowledged'
+          : isAssignee && task.status === 'acknowledged' ? 'completed' : null
+        return <article className="staff-task-card" key={task.id}>
+          <div className={`staff-task-priority priority-${task.priority}`} />
+          <div className="staff-task-main"><div className="staff-task-heading"><h3>{task.title}</h3><span className={`staff-task-status task-status-${task.status}`}>{taskStatusLabel[task.status]}</span></div>
+            <p>{task.description || 'No additional instructions.'}</p>
+            <div className="staff-task-meta"><span>{departmentDashboardProfiles[task.department]?.department ?? task.department}{task.subsection ? ` · ${task.subsection.replaceAll('_', ' ')}` : ''}</span><span>{task.due_at ? `Due ${new Date(task.due_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'No due date'}</span><span>{isAssignee ? 'Assigned to you' : assignees.find((person) => person.userId === task.assigned_to)?.displayName || 'Assigned team member'}</span></div>
+          </div>
+          {nextEmployeeStatus && <button className="button button-outline" disabled={updatingId === task.id} onClick={() => void updateTaskStatus(task, nextEmployeeStatus)}>{updatingId === task.id ? 'Updating…' : nextEmployeeStatus === 'acknowledged' ? 'Acknowledge' : 'Mark complete'} <Check size={14} /></button>}
+          {canConfirm && <button className="button button-primary" disabled={updatingId === task.id} onClick={() => void updateTaskStatus(task, 'verified')}>{updatingId === task.id ? 'Confirming…' : 'Confirm task'} <Check size={14} /></button>}
+        </article>
+      })}</div>}
+    </section>
+  </>
+}
+
 const previewServiceRequests: HotelServiceRequest[] = [
   { id: 'preview-1', title: 'Breakfast for two · 8:00 AM', details: 'Room service request · sample data', status: 'new', department: 'food_preparation', createdAt: new Date().toISOString() },
   { id: 'preview-2', title: 'Late checkout · 2:00 PM', details: 'Guest relations request · sample data', status: 'in_progress', department: 'guest_services', createdAt: new Date().toISOString() },
@@ -1247,15 +1596,112 @@ function CrmPage() {
   return <><PageHeading eyebrow="RELATIONSHIPS, NOT JUST RESERVATIONS" title="CRM & pipeline" description="Turn a first hello into a stay worth remembering." action={<button className="button button-primary" onClick={() => requestAction('Add a lead', 'Lead capture and CRM records are not connected in this preview.', 'Connect a secure CRM data source and configure consent before importing or contacting leads.') }><Plus size={16} /> Add a lead</button>} /><div className="metrics-grid compact-metrics"><MetricCard title="Open opportunities" value="24" change="+5 this week" icon={<Users size={17} />} detail="across all stages" /><MetricCard title="Pipeline value" value="₦18.6m" change="+14.2%" icon={<WalletCards size={17} />} detail="weighted opportunity" /><MetricCard title="Conversion rate" value="32.8%" change="+4.6%" icon={<ArrowUpRight size={17} />} detail="lead to reservation" /></div><div className="section-title-row"><div><h2>Your sales pipeline</h2><p>Thoughtful follow-up, at just the right time.</p></div><button className="button button-outline" onClick={() => requestAction('Pipeline owners', 'Owner assignment is not enabled for these sample opportunities.', 'Invite staff and configure CRM permissions to assign live leads.') }><Filter size={15} /> All owners</button></div><div className="pipeline-grid">{['New lead', 'Contacted', 'Proposal sent', 'Won'].map((stage) => <div className="pipeline-column" key={stage}><div className="pipeline-heading"><span><i className={`pipeline-dot ${stage === 'New lead' ? 'dot-new' : stage === 'Contacted' ? 'dot-contacted' : stage === 'Proposal sent' ? 'dot-proposal' : 'dot-won'}`} />{stage}</span><span>{leads.filter((lead) => lead.stage === stage).length}</span></div>{leads.filter((lead) => lead.stage === stage).map((lead) => <article className="lead-card" key={lead.name}><div className="lead-card-top"><span className={`guest-avatar avatar-${lead.tone === 'lead-new' ? 'blue' : lead.tone === 'lead-contacted' ? 'plum' : 'green'}`}>{lead.initials}</span><button className="subtle-icon" aria-label={`${lead.name} actions`} onClick={() => requestAction(`${lead.name} actions`, 'Lead editing and communication history are not connected in this preview.', 'Connect CRM records and messaging providers to manage this relationship.') }><Ellipsis size={17} /></button></div><strong>{lead.name}</strong><p>{lead.interest}</p><div className="lead-source">{lead.source}</div><div className="lead-card-bottom"><span>{lead.value}</span><span className="lead-owner">GP</span></div></article>)}{stage === 'New lead' && <button className="add-lead-card" onClick={() => requestAction('Add opportunity', 'Opportunity creation is not connected to a live CRM in this preview.', 'Configure pipeline stages, owners and consent handling before creating live opportunities.') }><Plus size={15} /> Add opportunity</button>}</div>)}</div><div className="consent-note"><ShieldCheck size={17} /><span>Contact preferences and unsubscribe choices are respected across every communication channel.</span></div></>
 }
 
-const staff = [
-  { initials: 'MK', name: 'Mariam Kale', role: 'Front desk · Supervisor', shift: '07:00 — 15:00', status: 'On shift', color: 'plum' },
-  { initials: 'KN', name: 'Kelechi Nwosu', role: 'Guest experience', shift: '08:00 — 16:00', status: 'On shift', color: 'green' },
-  { initials: 'TO', name: 'Tunde Obafemi', role: 'Kitchen · Head chef', shift: '06:00 — 14:00', status: 'On shift', color: 'amber' },
-  { initials: 'EA', name: 'Efe Aghenta', role: 'Housekeeping', shift: '09:00 — 17:00', status: 'Starts soon', color: 'blue' },
-]
+function PeoplePage({ hotelId, access, session }: { hotelId: string; access: DepartmentAccess; session: Session | null }) {
+  const [departments, setDepartments] = useState<HotelDepartment[]>([])
+  const [sections, setSections] = useState<HotelDepartmentSection[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [department, setDepartment] = useState('')
+  const [subsection, setSubsection] = useState('')
+  const [level, setLevel] = useState<DepartmentAccess['access_level']>('department_staff')
+  const canCreateAccounts = access.access_level === 'general_manager'
+    || (access.department === 'human_resources' && (
+      access.access_level === 'department_manager' || access.permissions.includes('hr.accounts.create')
+    ))
 
-function PeoplePage() {
-  return <><PageHeading eyebrow="THE PEOPLE WHO MAKE THE PLACE" title="People & culture" description="Schedules, attendance and the care that keeps a great team together." action={<button className="button button-primary" onClick={() => requestAction('Invite a teammate', 'Team invitations are not connected in this preview.', 'Configure hotel roles and access policies before inviting staff to a live workspace.') }><Plus size={16} /> Invite a teammate</button>} /><div className="metrics-grid compact-metrics"><MetricCard title="On shift today" value="7 / 9" change="2 start later" icon={<BriefcaseBusiness size={17} />} detail="team members" /><MetricCard title="Hours this week" value="246.5" change="92% planned" icon={<CalendarDays size={17} />} detail="across all departments" /><MetricCard title="Time off requests" value="2" change="Needs review" icon={<ClipboardList size={17} />} detail="awaiting approval" /></div><div className="section-title-row"><div><h2>Today’s team</h2><p>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} · 3 departments on duty</p></div><button className="button button-outline" onClick={() => requestAction('Team schedule', 'Shift scheduling is represented by sample data and is not editable here.', 'Configure staff availability, shifts and labor rules in the HR workspace.') }><CalendarDays size={15} /> View schedule</button></div><section className="panel team-panel"><div className="team-columns"><span>TEAM MEMBER</span><span>DEPARTMENT & ROLE</span><span>SHIFT</span><span>STATUS</span><span /></div>{staff.map((member) => <div className="team-row" key={member.name}><div className="guest-cell"><span className={`guest-avatar avatar-${member.color}`}>{member.initials}</span><strong>{member.name}</strong></div><span>{member.role}</span><span>{member.shift}</span><span className={`team-status ${member.status === 'On shift' ? 'on-shift' : ''}`}><i />{member.status}</span><button className="subtle-icon" aria-label={`Manage ${member.name}`} onClick={() => requestAction(`Manage ${member.name}`, 'This staff profile contains sample data and cannot be edited in the preview.', 'Configure role-based staff profiles and HR permissions before storing employee records.') }><Ellipsis size={18} /></button></div>)}</section><div className="privacy-note"><ShieldCheck size={17} /><p><strong>People data, handled with care.</strong> HR records are restricted to authorized hotel managers. Sensitive compensation data is never exposed in guest or staff self-service views.</p></div></>
+  useEffect(() => {
+    let active = true
+    async function loadDepartmentOptions() {
+      if (!session || !canCreateAccounts) {
+        setLoading(false)
+        return
+      }
+      try {
+        const response = await fetch(`/api/staff/departments?hotelId=${encodeURIComponent(hotelId)}`, {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        })
+        const result = await response.json() as { departments?: HotelDepartment[]; sections?: HotelDepartmentSection[]; error?: string }
+        if (!response.ok) throw new Error(result.error || 'Could not load employee departments.')
+        if (!active) return
+        setDepartments(result.departments ?? [])
+        setSections(result.sections ?? [])
+        setDepartment(result.departments?.[0]?.code ?? '')
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load employee departments.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void loadDepartmentOptions()
+    return () => { active = false }
+  }, [hotelId, session, canCreateAccounts])
+
+  async function createEmployee(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!session || !canCreateAccounts) return
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch('/api/staff/accounts', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          hotelId,
+          displayName: String(formData.get('displayName') ?? '').trim(),
+          email: String(formData.get('email') ?? '').trim(),
+          phone: String(formData.get('phone') ?? '').trim(),
+          department,
+          subsection: level === 'department_manager' ? null : subsection,
+          accessLevel: level,
+          permissions: String(formData.get('permissions') ?? '').split(/[\n,]+/).map((value) => value.trim()).filter(Boolean),
+        }),
+      })
+      const result = await response.json() as { invited?: boolean; displayName?: string; email?: string; error?: string }
+      if (!response.ok) throw new Error(result.error || 'The employee account could not be created.')
+      form.reset()
+      setSubsection('')
+      setLevel('department_staff')
+      setNotice(`A secure account invitation was sent to ${result.displayName || result.email}.`)
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'The employee account could not be created.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const selectedDepartment = departments.find((item) => item.code === department)
+
+  return <>
+    <PageHeading eyebrow="THE PEOPLE WHO MAKE THE PLACE" title="People & culture" description="Create invited employee accounts and assign least-privilege access to the right hotel department." />
+    {canCreateAccounts
+      ? <section className="panel department-admin-panel employee-account-panel">
+        <div className="section-title-row"><div><h2>Create an employee account</h2><p>Only the General Manager and authorized Human Resources staff can provision hotel team accounts.</p></div><span className="soft-count">{access.access_level === 'general_manager' ? 'General Manager' : 'Human Resources'}</span></div>
+        <div className="employee-account-security"><ShieldCheck size={17} /><span>Employees receive a personal, expiring account-activation link by email. Passwords are never created or sent by hotel staff.</span></div>
+        {error && <div className="inline-error" role="alert">{error}</div>}
+        {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
+        {loading ? <div className="page-empty-state" role="status"><p>Loading hotel departments…</p></div> : <form className="department-access-form employee-account-form" onSubmit={(event) => void createEmployee(event)}>
+          <label>Employee full name<input name="displayName" autoComplete="name" minLength={2} maxLength={120} required /></label>
+          <label>Work email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
+          <label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label>
+          <label>Department<select name="department" value={department} disabled={level === 'managing_director'} onChange={(event) => { setDepartment(event.target.value); setSubsection('') }} required={level !== 'managing_director'}><option value="">Select a department</option>{departments.map((item) => <option value={item.code} key={item.code}>{item.name}</option>)}</select></label>
+          <label>Access level<select name="accessLevel" value={level} onChange={(event) => { const next = event.target.value as DepartmentAccess['access_level']; setLevel(next); setSubsection('') }}><option value="department_staff">Department employee</option><option value="subsection_manager">Supervisor</option><option value="department_manager">Department manager</option>{access.access_level === 'general_manager' && <option value="managing_director">Managing Director</option>}</select></label>
+          {level !== 'managing_director' && level !== 'department_manager' && <label>Department subsection<select name="subsection" value={subsection} onChange={(event) => setSubsection(event.target.value)} required><option value="">Select a subsection</option>{sections.filter((item) => item.department_code === department).map((item) => <option value={item.code} key={item.code}>{item.name}</option>)}</select></label>}
+          <label className="department-permissions-field">Additional permission codes<textarea name="permissions" rows={2} placeholder="Optional; one permission code per line" /></label>
+          <div className="field-note department-permissions-note">{selectedDepartment ? `${selectedDepartment.name}: ${selectedDepartment.description}` : 'Managing Director accounts are hotel-scoped and do not belong to a department.'} Department managers can assign and verify tasks for their team. Supervisors are scoped to their subsection.</div>
+          <div className="department-form-actions"><button type="submit" className="button button-primary" disabled={saving || !session || !departments.length}>{saving ? 'Creating secure invitation…' : 'Create account & send invitation'} <ArrowRight size={14} /></button></div>
+        </form>}
+      </section>
+      : <div className="privacy-note"><ShieldCheck size={17} /><p><strong>Employee account creation is restricted.</strong> Only the General Manager or authorized Human Resources staff can create hotel team accounts.</p></div>}
+    <div className="privacy-note"><ShieldCheck size={17} /><p><strong>People data, handled with care.</strong> Employee access is assigned by role, department, and—where applicable—subsection. Account invitations use one-time links rather than shared passwords.</p></div>
+  </>
 }
 
 function FinancePage() {

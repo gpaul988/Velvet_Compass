@@ -46,6 +46,7 @@ export const channelData = [
 export const navigation = [
   { label: 'Overview', icon: 'overview' },
   { label: 'Department dashboard', icon: 'overview' },
+  { label: 'Tasks', icon: 'briefcase' },
   { label: 'Departments', icon: 'building' },
   { label: 'Reservations', icon: 'calendar' },
   { label: 'Rooms & rates', icon: 'bed' },

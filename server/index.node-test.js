@@ -1,7 +1,8 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { createApiServer } from './index.js'
 
+process.env.NODE_ENV = 'test'
+const { createApiServer } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -23,6 +24,22 @@ test('health API endpoint reports status and database configuration', async () =
   const response = await fetch(`${baseUrl}/api/health`)
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { status: 'ok', database: false })
+})
+
+test('staff provisioning endpoints fail closed without hotel configuration', async () => {
+  const [departments, assignees, enquiries, accounts] = await Promise.all([
+    fetch(`${baseUrl}/api/staff/departments?hotelId=00000000-0000-0000-0000-000000000001`),
+    fetch(`${baseUrl}/api/staff/tasks/assignees?hotelId=00000000-0000-0000-0000-000000000001`),
+    fetch(`${baseUrl}/api/staff/enquiries?hotelId=00000000-0000-0000-0000-000000000001`),
+    fetch(`${baseUrl}/api/staff/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hotelId: '00000000-0000-0000-0000-000000000001' }),
+    }),
+  ])
+  for (const response of [departments, assignees, enquiries, accounts]) {
+    assert.equal(response.status, 503)
+  }
 })
 
 test('site content and preview room routes provide the public menu and rooms', async () => {
