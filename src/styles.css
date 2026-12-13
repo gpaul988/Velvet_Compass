@@ -1284,9 +1284,11 @@ a { color: inherit; }
 .public-site[data-theme="night"] .about-values { border-top-color: #344438; border-bottom-color: #344438; }
 
 @media (max-width: 850px) {
-  .public-header { gap: 12px;   }
+  .public-header { gap: 12px; }
+  .public-theme-toggle { margin-left: auto; }
+}
 
-  .public-page.rooms-page, .public-page.room-detail-page { max-width: none; padding: 0 0 88px; }
+.public-page.rooms-page, .public-page.room-detail-page { max-width: none; padding: 0 0 88px; }
   .rooms-masthead, .room-detail-masthead { min-height: 610px; position: relative; display: flex; align-items: center; overflow: hidden; background-position: center; background-size: cover; color: #fff; }
   .rooms-masthead-shade { position: absolute; inset: 0; background: linear-gradient(90deg, #111b16e8 0%, #111b16a6 43%, #111b1640 100%), linear-gradient(0deg, #111b1660, transparent 35%); }
   .rooms-masthead-copy, .room-detail-masthead-copy { width: min(1265px, 85%); position: relative; z-index: 1; margin: 0 auto; padding: 55px 0 62px; }
@@ -1366,18 +1368,18 @@ a { color: inherit; }
   .room-detail-features li > svg { color: #a68150; }
   .room-detail-bottom-nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 28px 0 0; }
   .room-detail-back-dark { margin: 0; color: #315b48; }
-  .public-site[data-theme="night"] .rooms-page-content, .public-site[data-theme="night"] .room-detail-body { color: #e6e9e1; }
-  .public-site[data-theme="night"] .rooms-introduction h2, .public-site[data-theme="night"] .room-story h2, .public-site[data-theme="night"] .room-detail-section-heading h2 { color: #e6e9e1; }
-  .public-site[data-theme="night"] .rooms-introduction h2 em, .public-site[data-theme="night"] .room-story h2 em, .public-site[data-theme="night"] .room-detail-section-heading h2 em { color: #d4b77f; }
-  .public-site[data-theme="night"] .rooms-introduction > p, .public-site[data-theme="night"] .public-room-text > p, .public-site[data-theme="night"] .room-card-meta, .public-site[data-theme="night"] .rooms-page-endnote > p, .public-site[data-theme="night"] .room-story p { color: #b2bdb1; }
-  .public-site[data-theme="night"] .public-room-card, .public-site[data-theme="night"] .room-booking-card { border-color: #344438; background: #1c2921; }
-  .public-site[data-theme="night"] .public-room-text h2, .public-site[data-theme="night"] .public-room-text h2 a, .public-site[data-theme="night"] .room-booking-card > strong { color: #e6e9e1; }
-  .public-site[data-theme="night"] .public-room-text > .room-card-meta, .public-site[data-theme="night"] .public-room-text > .room-card-footer, .public-site[data-theme="night"] .room-booking-rule, .public-site[data-theme="night"] .room-booking-stat, .public-site[data-theme="night"] .room-detail-features, .public-site[data-theme="night"] .room-detail-features li, .public-site[data-theme="night"] .rooms-page-endnote { border-color: #344438; }
-  .public-site[data-theme="night"] .room-booking-caption, .public-site[data-theme="night"] .room-booking-card > small { color: #b2bdb1; }
-  .public-site[data-theme="night"] .room-booking-stat b, .public-site[data-theme="night"] .room-detail-features li > strong { color: #dce3d8; }
-  .public-site[data-theme="night"] .rooms-data-note { border-color: #51452f; background: #29251d; color: #dfc995; }
+.public-site[data-theme="night"] .rooms-page-content, .public-site[data-theme="night"] .room-detail-body { color: #e6e9e1; }
+.public-site[data-theme="night"] .rooms-introduction h2, .public-site[data-theme="night"] .room-story h2, .public-site[data-theme="night"] .room-detail-section-heading h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .rooms-introduction h2 em, .public-site[data-theme="night"] .room-story h2 em, .public-site[data-theme="night"] .room-detail-section-heading h2 em { color: #d4b77f; }
+.public-site[data-theme="night"] .rooms-introduction > p, .public-site[data-theme="night"] .public-room-text > p, .public-site[data-theme="night"] .room-card-meta, .public-site[data-theme="night"] .rooms-page-endnote > p, .public-site[data-theme="night"] .room-story p { color: #b2bdb1; }
+.public-site[data-theme="night"] .public-room-card, .public-site[data-theme="night"] .room-booking-card { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .public-room-text h2, .public-site[data-theme="night"] .public-room-text h2 a, .public-site[data-theme="night"] .room-booking-card > strong { color: #e6e9e1; }
+.public-site[data-theme="night"] .public-room-text > .room-card-meta, .public-site[data-theme="night"] .public-room-text > .room-card-footer, .public-site[data-theme="night"] .room-booking-rule, .public-site[data-theme="night"] .room-booking-stat, .public-site[data-theme="night"] .room-detail-features, .public-site[data-theme="night"] .room-detail-features li, .public-site[data-theme="night"] .rooms-page-endnote { border-color: #344438; }
+.public-site[data-theme="night"] .room-booking-caption, .public-site[data-theme="night"] .room-booking-card > small { color: #b2bdb1; }
+.public-site[data-theme="night"] .room-booking-stat b, .public-site[data-theme="night"] .room-detail-features li > strong { color: #dce3d8; }
+.public-site[data-theme="night"] .rooms-data-note { border-color: #51452f; background: #29251d; color: #dfc995; }
 
-  @media (max-width: 850px) {
+@media (max-width: 850px) {
     .rooms-masthead { min-height: 540px; }
     .rooms-masthead-copy, .room-detail-masthead-copy { width: 86%; }
     .rooms-page-content { padding: 58px 6% 0; }
@@ -1419,8 +1421,6 @@ a { color: inherit; }
     .room-detail-features ul { grid-template-columns: 1fr; }
     .room-detail-bottom-nav { align-items: flex-start; flex-direction: column; padding-top: 23px; }
   }
-  .public-theme-toggle { margin-left: auto; }
-}
 @media (max-width: 640px) {
   .public-theme-toggle { width: 44px; height: 44px; flex-basis: 44px; border-radius: 4px 11px 4px 11px; }
   .guest-booking-form { gap: 12px; padding: 18px; }
