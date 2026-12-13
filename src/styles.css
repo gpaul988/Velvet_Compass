@@ -1514,17 +1514,49 @@ body { font-size: 108%; }
 .rooms-page .room-card-meta svg { color: #a68150; }
 .rooms-page .public-room-text > .room-card-footer { min-height: 50px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 0 0; border-top: 1px solid #ebe7de; }
 .rooms-page .room-card-footer strong { font-size: 10px; line-height: 1.4; }
+.rooms-page .room-card-footer > div { display: flex; align-items: center; gap: 13px; }
 .rooms-page .room-card-link { flex: 0 0 auto; }
+.rooms-page .room-card-book { min-width: 62px; display: inline-flex; align-items: center; justify-content: center; padding: 9px 13px; border: 1px solid #315b48; background: #315b48; color: #fff; font-size: 9px; letter-spacing: .5px; text-decoration: none; transition: background .2s ease, color .2s ease; }
+.rooms-page .room-card-book:hover { background: #244739; }
+.rooms-page .room-card-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; margin: 0 0 16px; padding: 0; list-style: none; }
+.rooms-page .room-card-features li { min-width: 0; display: flex; align-items: center; gap: 6px; color: #687267; font-size: 9px; line-height: 1.45; }
+.rooms-page .room-card-features svg { flex: 0 0 auto; color: #a68150; }
+.rooms-service-section { margin-top: 74px; padding: 43px 40px 38px; background: #eeece4; }
+.rooms-service-heading { max-width: 700px; margin: 0 auto 29px; text-align: center; }
+.rooms-service-heading h2 { margin: 13px 0 9px; color: #344639; font-family: var(--serif); font-size: clamp(32px, 3.5vw, 43px); font-weight: 400; letter-spacing: -.5px; }
+.rooms-service-heading h2 em { color: #a68150; font-weight: 400; }
+.rooms-service-heading > p { max-width: 540px; margin: 0 auto; color: #747b70; font-size: 11px; line-height: 1.8; }
+.rooms-service-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
+.rooms-service-card { min-width: 0; display: flex; flex-direction: column; padding: 20px 17px 17px; border: 1px solid #e2dfd5; background: #f8f6f0; }
+.rooms-service-icon { width: 36px; height: 36px; display: grid; place-items: center; margin-bottom: 17px; border: 1px solid #d9cbb1; color: #99784d; }
+.rooms-service-card h3 { margin: 0 0 8px; color: #344639; font-family: var(--serif); font-size: 19px; font-weight: 400; }
+.rooms-service-card p { min-height: 57px; margin: 0 0 16px; color: #7d8278; font-size: 10px; line-height: 1.7; }
+.rooms-service-link { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; margin-top: auto; padding-top: 12px; border-top: 1px solid #e5e1d7; color: #315b48; font-size: 9px; text-decoration: none; }
+.rooms-service-link:hover { color: #a17b47; }
 .rooms-page-endnote { margin-top: 42px; padding-top: 22px; }
+.rooms-masthead.public-room-one, .room-detail-masthead.public-room-one { background-image: url("https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=2000&q=88"); }
+.rooms-masthead.public-room-two, .room-detail-masthead.public-room-two { background-image: url("https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=2000&q=88"); }
+.rooms-masthead.public-room-three, .room-detail-masthead.public-room-three { background-image: url("https://images.unsplash.com/photo-1616594039964-ae9021a400a0?auto=format&fit=crop&w=2000&q=88"); }
 .public-site[data-theme="night"] .rooms-page .public-room-card { border-color: #344438; background: #1c2921; }
 .public-site[data-theme="night"] .rooms-page .room-card-meta span + span,
 .public-site[data-theme="night"] .rooms-page .public-room-text > .room-card-meta,
 .public-site[data-theme="night"] .rooms-page .public-room-text > .room-card-footer { border-color: #344438; }
+.public-site[data-theme="night"] .rooms-page .room-card-features li, .public-site[data-theme="night"] .rooms-service-heading > p,
+.public-site[data-theme="night"] .rooms-service-card p { color: #b2bdb1; }
+.public-site[data-theme="night"] .rooms-page .room-card-book { border-color: #c8a874; background: #c8a874; color: #17241b; }
+.public-site[data-theme="night"] .rooms-service-section { background: #19241d; }
+.public-site[data-theme="night"] .rooms-service-heading h2, .public-site[data-theme="night"] .rooms-service-card h3 { color: #e6e9e1; }
+.public-site[data-theme="night"] .rooms-service-heading h2 em { color: #d4b77f; }
+.public-site[data-theme="night"] .rooms-service-card { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .rooms-service-icon { border-color: #51452f; color: #d4b77f; }
+.public-site[data-theme="night"] .rooms-service-link { border-color: #344438; color: #d4b77f; }
 
 @media (max-width: 900px) {
   .rooms-page-content { padding-right: 28px; padding-left: 28px; }
   .rooms-page .public-room-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   .rooms-page .public-room-text { min-height: 220px; }
+  .rooms-service-section { padding-right: 25px; padding-left: 25px; }
+  .rooms-service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
   .public-page.rooms-page { padding-bottom: 54px; }
@@ -1540,5 +1572,15 @@ body { font-size: 108%; }
   .rooms-page .public-room-image { aspect-ratio: 1.45 / 1; }
   .rooms-page .public-room-text { min-height: 0; padding: 18px; }
   .rooms-page .public-room-text > p { min-height: 0; }
+  .rooms-page .room-card-features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rooms-service-section { margin-top: 48px; padding: 31px 17px 22px; }
+  .rooms-service-heading { margin-bottom: 21px; text-align: left; }
+  .rooms-service-heading h2 { font-size: 31px; }
+  .rooms-service-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .rooms-service-card { min-height: 0; display: grid; grid-template-columns: 39px minmax(0, 1fr); column-gap: 13px; padding: 15px; }
+  .rooms-service-icon { grid-row: span 3; margin: 0; }
+  .rooms-service-card h3 { margin: 0 0 4px; }
+  .rooms-service-card p { min-height: 0; margin-bottom: 10px; }
+  .rooms-service-link { padding-top: 8px; }
   .rooms-page-endnote { align-items: flex-start; flex-direction: column; gap: 9px; margin-top: 30px; }
 }
