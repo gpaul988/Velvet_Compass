@@ -4,7 +4,7 @@ import {
   CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList, CreditCard,
   Building2, Ellipsis, ExternalLink, Facebook, FileBarChart, Filter, Globe2, Headphones, House,
   Instagram, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, PhoneCall, Plus, Search, Settings2,
-  Share2, ShieldCheck, Sparkles, Sun, Moon, Users, WalletCards, X, Youtube, Printer,
+  Share2, ShieldCheck, Sparkles, Star, Sun, Moon, Users, WalletCards, X, Youtube, Printer,
 } from 'lucide-react'
 import {
   Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
@@ -2452,72 +2452,107 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       <section className="rooms-masthead">
         <div className="rooms-masthead-shade" />
         <div className="rooms-masthead-copy">
-          <span className="rooms-masthead-kicker">THE VELVET HOUSE · LAGOS</span>
+          <div className="rooms-masthead-rating" aria-label="Luxury hotel">
+            {Array.from({ length: 5 }, (_, index) => <Star key={index} size={13} fill="currentColor" aria-hidden="true" />)}
+          </div>
+          <span className="rooms-masthead-kicker">THE VELVET COMPASS · LAGOS</span>
           <h1>Rooms & Suites</h1>
         </div>
       </section>
-      <div className="rooms-page-content" id="room-collection">
-        {isRoomPreview && <div className="rooms-data-note"><ShieldCheck size={16} /><span>{roomDataMode === 'live' ? 'No live room types are published yet. These sample rooms demonstrate the page layout only; names, features, rates, and availability are not confirmed or bookable.' : roomDataMode === 'offline' ? 'Room details and rates are preview content because the hotel API is offline.' : 'Room details and rates are preview content until live hotel inventory is connected.'}</span></div>}
-        {!isRoomPreview && availability && <div className="availability-note"><Check size={16} /> {availability.mode === 'live' ? `Live inventory checked for ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}.` : `Search dates: ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}. Live availability is not connected.`}</div>}
-        {!isRoomPreview && availability?.mode === 'live' && availability.liveAvailability && displayedRooms.length === 0
-            ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms available for those dates</h2><p>Try different dates or contact the hotel team for assistance.</p>{routeLink('/booking', 'Choose different dates', 'public-book-link')}</div>
-            : <div className="public-room-grid">{displayedRooms.map((room) => {
-              const roomFeatures = room.features.slice(0, 4)
-              return <article className="public-room-card" key={room.slug}>
-              <div className={`public-room-image ${room.image}`} role="group" aria-label={`${room.name} at The Velvet House`}>
-                {isRoomPreview
-                  ? routeLink('/contact?topic=room-services', <>Enquire <ArrowRight size={14} /></>, 'room-image-book')
-                  : routeLink(`/booking?room=${room.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, <>Book <ArrowRight size={14} /></>, 'room-image-book')}
-              </div>
-              <div className="public-room-text">
-                <span className="room-card-price">{room.price}</span>
-                <h2>{routeLink(`/rooms/${room.slug}`, room.name)}</h2>
-                <div className="room-card-rule" />
-                <div className="room-card-bottom">
-                  <ul className="room-card-features" aria-label={`${room.name} features`}>{roomFeatures.map((feature) => {
-                    const FeatureIcon = /guest/i.test(feature) ? Users : /bed/i.test(feature) ? BedDouble : /\bm²\b/i.test(feature) ? House : /view|terrace|garden/i.test(feature) ? MapPin : Check
-                    return <li key={feature} title={feature} aria-label={feature}><FeatureIcon size={16} /></li>
-                  })}</ul>
-                  {routeLink(`/rooms/${room.slug}`, <>Details <ArrowRight size={14} /></>, 'room-card-link')}
-                </div>
-              </div>
-            </article>
-            })}</div>}
-        <section className="rooms-extra-services" aria-labelledby="rooms-extra-heading">
+      <section className="rooms-listing-section" id="room-collection">
+        <div className="rooms-page-content">
+          {isRoomPreview && <p className="rooms-data-note"><ShieldCheck size={14} /><span>{roomDataMode === 'live' ? 'Sample room preview · live room types are not published; names, rates and availability are unconfirmed.' : roomDataMode === 'offline' ? 'Sample room preview · live room details and rates are temporarily unavailable.' : 'Sample room preview · live room details and rates are not connected yet.'}</span></p>}
+          {!isRoomPreview && availability && <div className="availability-note"><Check size={16} /> {availability.mode === 'live' ? `Live inventory checked for ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}.` : `Search dates: ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}. Live availability is not connected.`}</div>}
+          {!isRoomPreview && availability?.mode === 'live' && availability.liveAvailability && displayedRooms.length === 0
+              ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms available for those dates</h2><p>Try different dates or contact the hotel team for assistance.</p>{routeLink('/booking', 'Choose different dates', 'public-book-link')}</div>
+              : <div className="public-room-grid">{displayedRooms.map((room) => {
+                const roomFeatures = room.features.slice(0, 4)
+                return <article className="public-room-card" key={room.slug}>
+                  <div className={`public-room-image ${room.image}`} role="group" aria-label={`${room.name} at The Velvet House`}>
+                    {isRoomPreview
+                      ? routeLink('/contact?topic=room-services', 'Enquire', 'room-image-book')
+                      : routeLink(`/booking?room=${room.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, 'Book', 'room-image-book')}
+                    <div className="room-image-copy">
+                      <span className="room-card-price">{room.price}</span>
+                      <h2>{routeLink(`/rooms/${room.slug}`, room.name)}</h2>
+                      <div className="room-card-rule" />
+                      <div className="room-card-bottom">
+                        <ul className="room-card-features" aria-label={`${room.name} features`}>{roomFeatures.map((feature) => {
+                          const FeatureIcon = /guest/i.test(feature) ? Users : /bed/i.test(feature) ? BedDouble : /\bm²\b/i.test(feature) ? House : /view|terrace|garden/i.test(feature) ? MapPin : Check
+                          return <li key={feature} title={feature} aria-label={feature}><FeatureIcon size={17} /></li>
+                        })}</ul>
+                        {routeLink(`/rooms/${room.slug}`, <>Details <ArrowRight size={13} /></>, 'room-card-link')}
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              })}</div>}
+        </div>
+      </section>
+      <section className="rooms-extra-services" aria-labelledby="rooms-extra-heading">
+        <div className="rooms-extra-inner">
           <div className="rooms-extra-intro">
             <span className="rooms-extra-eyebrow">THOUGHTFUL EXTRAS</span>
-            <h2 id="rooms-extra-heading">Extra <em>services.</em></h2>
-            <p>Make your stay your own with a few considered extras. Ask our team about current options, availability, and pricing.</p>
-            {routeLink('/contact?topic=room-services', <>Enquire about services <ArrowRight size={15} /></>, 'rooms-extra-link')}
+            <h2 id="rooms-extra-heading">Extra Services</h2>
+            <p>Small comforts can make a stay feel entirely your own. Ask our team about current options, availability, and pricing.</p>
+            <p>Service times and any additional costs are confirmed with you before arrangements are made.</p>
+            <div className="rooms-service-contact">
+              <PhoneCall size={20} />
+              <span><small>FOR INFORMATION</small><a href="tel:+2348028095571">+234 802 809 5571</a></span>
+            </div>
           </div>
           <div className="rooms-extra-cards">
             <article className="rooms-extra-card">
-              <div className="rooms-extra-card-image room-service-housekeeping"><span>01 · ON REQUEST</span></div>
+              <div className="rooms-extra-card-image room-service-housekeeping" role="img" aria-label="A prepared guest room" />
               <div className="rooms-extra-card-copy">
-                <h3>Housekeeping</h3>
-                <p>Ask about arrangements for your stay.</p>
-                <small>Details confirmed on enquiry</small>
+                <h3>Room cleaning</h3>
+                <strong>On request</strong>
+                <ul><li>Ask about service times</li><li>Arrangements confirmed by the hotel</li></ul>
               </div>
             </article>
             <article className="rooms-extra-card">
-              <div className="rooms-extra-card-image room-service-refreshments"><span>02 · ON REQUEST</span></div>
+              <div className="rooms-extra-card-image room-service-refreshments" role="img" aria-label="Refreshing drinks" />
               <div className="rooms-extra-card-copy">
-                <h3>Refreshments</h3>
-                <p>Ask about drinks and in-room options.</p>
-                <small>Options confirmed on enquiry</small>
+                <h3>Drinks & refreshments</h3>
+                <strong>On request</strong>
+                <ul><li>Ask about in-room options</li><li>Current selection confirmed by the hotel</li></ul>
               </div>
             </article>
             <article className="rooms-extra-card">
-              <div className="rooms-extra-card-image room-service-breakfast"><span>03 · ON REQUEST</span></div>
+              <div className="rooms-extra-card-image room-service-breakfast" role="img" aria-label="Breakfast served at the hotel" />
               <div className="rooms-extra-card-copy">
-                <h3>Breakfast</h3>
-                <p>Ask about available menus and service times.</p>
-                <small>Availability confirmed on enquiry</small>
+                <h3>Room breakfast</h3>
+                <strong>On request</strong>
+                <ul><li>Ask about the current menu</li><li>Service times confirmed by the hotel</li></ul>
               </div>
             </article>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
+      <section className="rooms-booking-section" aria-labelledby="rooms-booking-heading">
+        <div className="rooms-booking-inner">
+          <div className="rooms-booking-copy">
+            <div className="rooms-booking-rating" aria-label="Luxury hotel">
+              {Array.from({ length: 5 }, (_, index) => <Star key={index} size={13} fill="currentColor" aria-hidden="true" />)}
+            </div>
+            <span className="rooms-booking-eyebrow">THE VELVET COMPASS</span>
+            <p className="rooms-booking-description">A thoughtful stay begins with the right room. Choose your dates and guest details to check what is available.</p>
+            <div className="rooms-booking-contact"><PhoneCall size={20} /><span><small>RESERVATIONS</small><a href="tel:+2348028095571">+234 802 809 5571</a></span></div>
+            <small className="rooms-booking-footnote">Call our team for assistance with your stay.</small>
+          </div>
+          <div className="rooms-booking-panel">
+            <div className="rooms-booking-panel-heading"><span>ROOMS & SUITES</span><h2 id="rooms-booking-heading">Hotel Booking Form</h2></div>
+            <form className="rooms-booking-form" onSubmit={search}>
+              <label><span>CHECK IN</span><input type="date" name="arrival" defaultValue={arrival} min={dateInputValue()} required /></label>
+              <label><span>CHECK OUT</span><input type="date" name="departure" defaultValue={departure} min={nextDateInputValue(arrival)} required /></label>
+              <label><span>ADULTS</span><select name="adults" defaultValue={adultCount}>{Array.from({ length: 10 }, (_, index) => <option value={index + 1} key={index}>{index + 1}</option>)}</select></label>
+              <label><span>CHILDREN</span><select name="children" defaultValue={childCount}>{Array.from({ length: 6 }, (_, index) => <option value={index} key={index}>{index}</option>)}</select></label>
+              <input type="hidden" name="rooms" value={roomCount} />
+              <button type="submit" disabled={searching}>{searching ? 'Checking…' : <>Check availability <ArrowRight size={15} /></>}</button>
+            </form>
+          </div>
+        </div>
+      </section>
     </main>}
     {selectedRoom && <main className="public-page room-detail-page">
       <section className={`room-detail-masthead ${selectedRoom.image}`}>
