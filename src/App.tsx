@@ -2448,7 +2448,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <div className="rooms-masthead-shade" />
         <div className="rooms-masthead-copy">
           <span className="rooms-masthead-kicker"><i /> THE VELVET HOUSE · LAGOS</span>
-          <h1>Rooms &<br /><em>suites.</em></h1>
+          <h1>Rooms & <em>suites.</em></h1>
           <p>Find a considered space to slow down, settle in, and make the stay your own.</p>
           <a className="rooms-masthead-link" href="#room-collection">Explore the collection <ChevronDown size={16} /></a>
         </div>
@@ -2456,8 +2456,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       </section>
       <div className="rooms-page-content" id="room-collection">
         <div className="rooms-introduction">
-          <div><span className="public-eyebrow"><i /> A MORE CONSIDERED STAY</span><h2>Space for your<br /><em>own rhythm.</em></h2></div>
-          <p>Each room has its own character, with thoughtful details designed to make it easier to arrive, unwind, and feel at home.</p>
+          <div><span className="public-eyebrow"><i /> THE VELVET HOUSE COLLECTION</span><h2>Find your <em>space.</em></h2></div>
+          <p>Explore our rooms and suites, each with its own character and thoughtful details for a more considered stay.</p>
         </div>
         {roomDataMode !== 'live' && <div className="rooms-data-note"><ShieldCheck size={16} /><span>{roomDataMode === 'offline' ? 'Room details and rates are preview content because the hotel API is offline.' : 'Room details and rates are preview content until live hotel inventory is connected.'}</span></div>}
         {availability && <div className="availability-note"><Check size={16} /> {availability.mode === 'live' ? `Live inventory checked for ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}.` : `Search dates: ${new Date(`${arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} – ${new Date(`${departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} · ${partySummary}. Live availability is not connected.`}</div>}
@@ -2465,7 +2465,9 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms are published yet</h2><p>The hotel has not published any room types for this website.</p>{routeLink('/contact', 'Contact the hotel', 'public-book-link')}</div>
           : availability?.mode === 'live' && availability.liveAvailability && displayedRooms.length === 0
             ? <div className="page-empty-state"><BedDouble size={25} /><h2>No rooms available for those dates</h2><p>Try different dates or contact the hotel team for assistance.</p>{routeLink('/booking', 'Choose different dates', 'public-book-link')}</div>
-            : <div className="public-room-grid">{displayedRooms.map((room, index) => <article className="public-room-card" key={room.slug}>
+            : <div className="public-room-grid">{displayedRooms.map((room, index) => {
+              const roomArea = room.detail.match(/\b\d+(?:\.\d+)?\s*m²\b/i)?.[0]
+              return <article className="public-room-card" key={room.slug}>
               <div className={`public-room-image ${room.image}`} role="group" aria-label={`${room.name} at The Velvet House`}>
                 <span className="room-image-index">{String(index + 1).padStart(2, '0')} <i /> THE VELVET HOUSE</span>
                 {routeLink(`/booking?room=${room.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, <>Enquire <ArrowRight size={14} /></>, 'room-image-book')}
@@ -2473,10 +2475,11 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
               <div className="public-room-text">
                 <div className="room-card-heading"><span className="room-card-category">ROOM COLLECTION · {String(index + 1).padStart(2, '0')}</span><h2>{routeLink(`/rooms/${room.slug}`, room.name)}</h2></div>
                 <p>{room.description}</p>
-                <div className="room-card-meta"><span><Users size={14} /> Up to {room.maxGuests} guests</span><span>{room.detail.split(' · ').slice(1).join(' · ') || 'Thoughtfully appointed'}</span></div>
+                <div className="room-card-meta"><span><Users size={14} /> Up to {room.maxGuests} guests</span>{roomArea && <span>{roomArea}</span>}</div>
                 <div className="room-card-footer"><strong>{room.price}</strong>{routeLink(`/rooms/${room.slug}`, <>Discover room <ArrowRight size={15} /></>, 'room-card-link')}</div>
               </div>
-            </article>)}</div>}
+            </article>
+            })}</div>}
         <div className="rooms-page-endnote"><span>NEED A LITTLE HELP CHOOSING?</span><p>Our team would be glad to help you find the right space for your stay.</p>{routeLink('/contact', <>Talk to the hotel <ArrowRight size={15} /></>, 'home-text-link')}</div>
       </div>
     </main>}
