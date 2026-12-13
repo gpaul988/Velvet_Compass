@@ -697,6 +697,31 @@ a { color: inherit; }
 .booking-form > button { grid-column: 1 / -1; justify-self: start; border: 0; cursor: pointer; }
 .booking-form > button:disabled { cursor: wait; opacity: .65; }
 .booking-message-field { grid-column: 1 / -1; }
+.booking-search { border-radius: 4px 18px 4px 18px; box-shadow: 0 22px 54px #18291e24; }
+.booking-search label { min-width: 0; }
+.booking-search input:focus-visible, .booking-search select:focus-visible { outline: 2px solid #a68150; outline-offset: 3px; }
+.booking-search .button-primary { transition: transform .2s ease, box-shadow .2s ease, background-color .2s ease; }
+.booking-search .button-primary:hover { transform: translateY(-2px); box-shadow: inset 3px 0 #c6a575, 0 9px 22px #173a3028; }
+.guest-booking-form { position: relative; max-width: 1120px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; overflow: hidden; padding: 26px; border: 1px solid #ded9cc; border-radius: 4px 20px 4px 20px; background: radial-gradient(ellipse at 100% 0, #f1eadc80 0, transparent 37%), #fffefa; box-shadow: 0 24px 70px #18291e12; }
+.guest-booking-form::before { position: absolute; top: 0; right: 0; left: 0; height: 3px; background: linear-gradient(90deg, #315b48, #bd9a67 48%, #315b48); content: ""; }
+.guest-booking-section { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 15px; padding: 21px; border: 1px solid #e8e3d8; border-radius: 3px 14px 3px 14px; background: #fffefa; }
+.guest-booking-section:first-child { grid-column: 1 / -1; }
+.guest-booking-section-title { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid #e9e4d8; color: #8c744f; font-size: 10px; font-weight: 700; letter-spacing: 1.65px; }
+.guest-booking-section-title::before { width: 23px; height: 1px; background: #b49567; content: ""; }
+.guest-booking-section label { min-width: 0; gap: 8px; color: #747263; font-size: 10px; letter-spacing: 1.05px; }
+.guest-booking-section input, .guest-booking-section select { width: 100%; height: 48px; padding: 0 13px; border-color: #dfddd3; border-radius: 3px 11px 3px 11px; background: #fcfbf7; color: #344639; font-size: 14px; font-weight: 400; transition: border-color .2s ease, box-shadow .2s ease, background .2s ease; }
+.guest-booking-section input:focus, .guest-booking-section select:focus, .guest-booking-form textarea:focus { border-color: #a68150; outline: 0; background: #fffefa; box-shadow: 0 0 0 3px #a681501c; }
+.guest-booking-section input:focus-visible, .guest-booking-section select:focus-visible, .guest-booking-form textarea:focus-visible { outline: 2px solid #a68150; outline-offset: 2px; }
+.booking-section-description { grid-column: 1 / -1; margin: -2px 0 0; color: #7d8074; font-size: 12px; line-height: 1.65; }
+.guest-booking-form .booking-message-field { gap: 9px; color: #747263; font-size: 10px; letter-spacing: 1.05px; }
+.guest-booking-form textarea { min-height: 115px; padding: 13px; border-color: #dfddd3; border-radius: 3px 11px 3px 11px; background: #fcfbf7; color: #344639; font-size: 14px; }
+.guest-booking-form .guest-data-consent { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 12px; padding: 15px 17px; border: 1px solid #e8e3d8; border-radius: 3px 12px 3px 12px; background: #f7f5ee; color: #60695e; font-size: 12px; font-weight: 400; letter-spacing: 0; line-height: 1.65; text-transform: none; }
+.guest-booking-form .guest-data-consent input { width: 18px; height: 18px; flex: 0 0 18px; margin: 1px 0 0; accent-color: #315b48; }
+.guest-booking-form .booking-form-note { padding: 15px 17px; border: 1px solid #e8e3d8; border-radius: 3px 12px 3px 12px; background: #f7f5ee; font-size: 12px; }
+.guest-booking-form .booking-form-note svg { color: #8b744f; }
+.guest-booking-form > button { min-height: 56px; justify-self: stretch; justify-content: center; border-radius: 3px 15px 3px 15px; font-size: 13px; letter-spacing: .25px; }
+.guest-booking-form > button:not(:disabled):hover { transform: translateY(-2px); }
+.guest-booking-form > button:focus-visible { outline: 3px solid #a68150; outline-offset: 3px; }
 .page-empty-state { max-width: 747.5px; display: grid; justify-items: center; gap: 12px; margin: 35px auto; padding: 42px 25px; border: 1px solid #e2ded3; background: #fffefa; text-align: center; }
 .page-empty-state > svg { color: #a68150; stroke-width: 1.5; }
 .page-empty-state h2 { margin: 0; color: #344639; font-family: var(--serif); font-size: 28.08px; font-weight: 400; }
@@ -1229,6 +1254,16 @@ a { color: inherit; }
 .public-site[data-theme="night"] .booking-form, .public-site[data-theme="night"] .room-detail-content aside, .public-site[data-theme="night"] .page-empty-state { border-color: #344438; background: #1c2921; }
 .public-site[data-theme="night"] .booking-form label, .public-site[data-theme="night"] .booking-form input, .public-site[data-theme="night"] .booking-form select, .public-site[data-theme="night"] .booking-form textarea, .public-site[data-theme="night"] .booking-form-note { border-color: #3a493d; background: #17221b; color: #d9e0d5; }
 .public-site[data-theme="night"] .booking-form input::placeholder, .public-site[data-theme="night"] .booking-form textarea::placeholder { color: #9ba99c; }
+.public-site[data-theme="night"] .guest-booking-form { border-color: #3a493d; background: radial-gradient(ellipse at 100% 0, #b9955515 0, transparent 37%), #1c2921; box-shadow: 0 24px 70px #0003; }
+.public-site[data-theme="night"] .guest-booking-section { border-color: #3a493d; background: #19251e; }
+.public-site[data-theme="night"] .guest-booking-section-title { border-color: #3a493d; color: #d3b77f; }
+.public-site[data-theme="night"] .guest-booking-section label, .public-site[data-theme="night"] .guest-booking-form .booking-message-field { border-color: transparent; background: transparent; color: #c4cbbf; }
+.public-site[data-theme="night"] .guest-booking-section input, .public-site[data-theme="night"] .guest-booking-section select, .public-site[data-theme="night"] .guest-booking-form textarea { border-color: #46564a; background: #142019; color: #e0e5dc; color-scheme: dark; }
+.public-site[data-theme="night"] .guest-booking-section input:focus, .public-site[data-theme="night"] .guest-booking-section select:focus, .public-site[data-theme="night"] .guest-booking-form textarea:focus { border-color: #c6a575; background: #17241c; box-shadow: 0 0 0 3px #c6a57524; }
+.public-site[data-theme="night"] .booking-section-description { color: #aeb9ac; }
+.public-site[data-theme="night"] .guest-booking-form .guest-data-consent, .public-site[data-theme="night"] .guest-booking-form .booking-form-note { border-color: #3a493d; background: #17221b; color: #c4cbbf; }
+.public-site[data-theme="night"] .guest-booking-form .guest-data-consent input { border-color: #526357; background: #142019; }
+.public-site[data-theme="night"] .guest-booking-form .booking-form-note svg { color: #d3b77f; }
 .public-site[data-theme="night"] .page-empty-state h2, .public-site[data-theme="night"] .page-empty-state p, .public-site[data-theme="night"] .room-detail-rate, .public-site[data-theme="night"] .room-detail-content ul, .public-site[data-theme="night"] .public-room-text h2 { color: #e0e5dc; }
 .public-site[data-theme="night"] .availability-note, .public-site[data-theme="night"] .booking-confirmation { border-color: #3a4d3c; background: #1b2b20; color: #c0d0bb; }
 .public-site[data-theme="night"] .page-preview-label { background: #29372d; color: #d1d8ce; }
@@ -1253,6 +1288,10 @@ a { color: inherit; }
 }
 @media (max-width: 640px) {
   .public-theme-toggle { width: 44px; height: 44px; flex-basis: 44px; border-radius: 4px 11px 4px 11px; }
+  .guest-booking-form { gap: 12px; padding: 18px; }
+  .guest-booking-section { grid-template-columns: minmax(0, 1fr); gap: 13px; padding: 16px; }
+  .guest-booking-section-title, .booking-section-description { grid-column: 1; }
+  .guest-booking-form .guest-data-consent, .guest-booking-form .booking-form-note { padding: 13px; }
   .about-masthead { min-height: 570px; padding: 56px 6.96%; }
   .about-masthead-copy h1 { font-size: clamp(62.64px, 16.2vw, 82.08px); }
   .about-masthead-caption { right: 7%; bottom: 18px; left: 7%; font-size: 7.56px; line-height: 1.6; }
