@@ -8,28 +8,17 @@
     <meta name="description" content="Discover thoughtful stays, considered rooms, and a quieter kind of luxury at The Velvet House in Lagos." />
     <title>The Velvet House | A quieter kind of luxury</title>
     <style>
-      #app-preloader{--preloader-ink:#173a30;--preloader-gold:#a9895e;position:fixed;inset:0;z-index:9999;display:grid;place-items:center;overflow:hidden;background:#f5f2ea;color:var(--preloader-ink);opacity:1;visibility:visible;transition:opacity .65s ease,visibility .65s ease}
-      #app-preloader:before,#app-preloader:after{position:absolute;pointer-events:none;content:""}
-      #app-preloader:before{inset:20px;border:1px solid #173a3017}
-      #app-preloader:after{inset:0;background:radial-gradient(ellipse at 50% 43%,#fffdf9 0,#f8f5eea8 42%,#eee9dc00 76%);opacity:.9}
+      #app-preloader{--preloader-gold:#aa8453;position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#fffefa;color:#173a30;opacity:1;visibility:visible;transition:opacity .55s ease,visibility .55s ease}
       #app-preloader.app-preloader-hidden{pointer-events:none;opacity:0;visibility:hidden}
-      .preloader-frame{position:relative;z-index:1;width:min(440px,calc(100% - 64px));display:grid;justify-items:center;text-align:center}
-      .preloader-overline,.preloader-location{color:#77796e;font:500 9px/1.6 "DM Sans",sans-serif;letter-spacing:2.6px;text-transform:uppercase}
-      .preloader-overline{margin:0 0 34px}
-      .preloader-mark{width:52px;height:52px;position:relative;display:grid;place-items:center;margin-bottom:20px;border:1px solid #a9895e5c;border-radius:50%;color:var(--preloader-gold)}
-      .preloader-mark:before,.preloader-mark:after{position:absolute;content:""}
-      .preloader-mark:before{inset:5px;border:1px solid #a9895e3d;border-radius:50%}
-      .preloader-mark:after{width:1px;height:64px;background:linear-gradient(to bottom,transparent,#a9895e7a 25%,#a9895e7a 75%,transparent);transform:rotate(45deg)}
-      .preloader-mark svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1}
-      .preloader-logo{display:block;width:min(300px,78vw);height:auto}
-      .preloader-tagline{margin:21px 0 0;color:#6b6d62;font:italic 18px/1.4 Georgia,"Times New Roman",serif}
-      .preloader-progress{position:relative;width:min(210px,70vw);height:1px;margin:32px 0 13px;overflow:hidden;background:#173a3020}
-      .preloader-progress:after{position:absolute;inset:0 auto 0 0;width:38%;background:var(--preloader-gold);content:"";animation:preloader-travel 1.7s cubic-bezier(.45,0,.35,1) infinite}
-      .preloader-status{margin:0;color:#77796e;font:500 8px/1.6 "DM Sans",sans-serif;letter-spacing:2px;text-transform:uppercase}
-      .preloader-location{position:absolute;z-index:1;right:40px;bottom:39px;left:40px;text-align:center;font-size:8px;letter-spacing:2px}
-      @keyframes preloader-travel{from{transform:translateX(-110%)}to{transform:translateX(370%)}}
-      @media(max-width:520px){#app-preloader:before{inset:12px}.preloader-overline{margin-bottom:26px}.preloader-location{right:25px;bottom:29px;left:25px;font-size:7px;letter-spacing:1.6px}.preloader-tagline{font-size:16px}}
-      @media(prefers-reduced-motion:reduce){#app-preloader{transition:none}.preloader-progress:after{animation:none;left:0;width:100%;opacity:.55}}
+      .preloader-content{display:grid;justify-items:center;gap:14px;text-align:center}
+      .preloader-loader{position:relative;width:72px;height:72px;display:grid;place-items:center;border:1px solid rgba(0,0,0,.1);border-radius:50%;animation:preloader-rotate 1s linear infinite}
+      .preloader-loader:before{position:absolute;inset:-1px;border:1px solid transparent;border-top:1px solid var(--preloader-gold);border-radius:50%;content:""}
+      .preloader-monogram{color:var(--preloader-gold);font:400 28px/1 "Gilda Display",Georgia,serif;animation:preloader-counter-rotate 1s linear infinite}
+      .preloader-wordmark{margin:5px 0 0;color:#173a30;font:500 9px/1.5 "DM Sans",sans-serif;letter-spacing:2.5px;text-transform:uppercase}
+      .preloader-status{margin:0;color:#77796e;font:400 11px/1.5 "Barlow",sans-serif;letter-spacing:.7px}
+      @keyframes preloader-rotate{to{transform:rotate(360deg)}}
+      @keyframes preloader-counter-rotate{to{transform:rotate(-360deg)}}
+      @media(prefers-reduced-motion:reduce){#app-preloader{transition:none}.preloader-loader,.preloader-monogram{animation:none}}
     </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -37,17 +26,11 @@
   </head>
   <body>
     <div id="app-preloader" role="status" aria-live="polite" aria-label="Loading Velvet Compass">
-      <div class="preloader-frame">
-        <p class="preloader-overline">A considered stay in Lagos</p>
-        <span class="preloader-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M12 2.5 14 10l7.5 2-7.5 2-2 7.5L10 14l-7.5-2L10 10l2-7.5Z"/><circle cx="12" cy="12" r="1.2"/></svg>
-        </span>
-        <img class="preloader-logo" src="/brand/velvet-compass-light.svg" alt="Velvet Compass" />
-        <p class="preloader-tagline">A quieter kind of luxury.</p>
-        <span class="preloader-progress" aria-hidden="true"></span>
-        <p class="preloader-status">Preparing your experience</p>
+      <div class="preloader-content">
+        <span class="preloader-loader" aria-hidden="true"><span class="preloader-monogram">V</span></span>
+        <p class="preloader-wordmark">Velvet Compass</p>
+        <p class="preloader-status">Preparing your stay</p>
       </div>
-      <span class="preloader-location">The Velvet House · Lagos, Nigeria</span>
     </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
