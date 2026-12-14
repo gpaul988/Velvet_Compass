@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type UIEvent } from 'react'
 import {
-  ArrowDownLeft, ArrowRight, ArrowUpRight, Bath, Bell, BedDouble, BriefcaseBusiness,
+  ArrowDownLeft, ArrowRight, ArrowUpRight, Bath, Bell, BedDouble, BriefcaseBusiness, CarFront,
   CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Clock3, Coffee, CreditCard,
   Building2, Ellipsis, ExternalLink, Facebook, FileBarChart, Filter, Globe2, Headphones, House,
-  Instagram, Images, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, PhoneCall, Plus, Search, Settings2, Shirt,
+  Instagram, Images, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, ParkingCircle, PhoneCall, Plus, Search, Settings2, Shirt,
   Share2, ShieldCheck, Sparkles, Star, Sun, Moon, Users, WalletCards, X, Youtube, Printer, Pause, Play,
 } from 'lucide-react'
 import {
@@ -124,6 +124,14 @@ const previewServicePage: ServicePageContent = {
     { eyebrow: 'AT YOUR DOOR', title: 'In-Room Dining', description: 'Ask the Restaurant & Bar team about in-room dining options, service times, and current menus. Availability and any applicable charges are confirmed before ordering.', image: '/images/services/in-room-dining.jpg', link: '/enquiry?topic=room_service', action: 'Ask about In-Room Dining' },
   ],
 }
+const previewFacilityCards: PublicEditorialPage['cards'] = [
+  { title: 'Pick Up & Drop', description: 'Ask our Guest Services team whether airport pick-up or drop-off can be arranged. Availability and charges are confirmed by the hotel.', link: '/enquiry?topic=transfers', action: 'Ask about transfers' },
+  { title: 'Parking Space', description: 'Contact the hotel to confirm current parking arrangements, access, and availability for your visit.', link: '/enquiry?topic=facilities&facility=Parking', action: 'Ask about parking' },
+  { title: 'Room Service', description: 'Ask the Restaurant & Bar team about current in-room dining choices and service times.', link: '/enquiry?topic=room_service', action: 'Explore in-room dining' },
+  { title: 'Swimming Pool', description: 'Contact the team to confirm pool access, opening times, and guest arrangements before you visit.', link: '/enquiry?topic=pool', action: 'Ask about the pool' },
+  { title: 'Fibre Internet', description: 'Ask the hotel to confirm guest Wi-Fi access and connectivity details for your stay.', link: '/enquiry?topic=facilities&facility=Wi-Fi', action: 'Ask about Wi-Fi' },
+  { title: 'Breakfast', description: 'Contact the Restaurant & Bar team to confirm breakfast service, current options, and hours.', link: '/enquiry?topic=restaurant', action: 'Ask about breakfast' },
+]
 const legacyServiceFeatureImages = [
   '/images/rooms/service-breakfast.jpg',
   'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1800&q=85',
@@ -512,8 +520,10 @@ function App() {
           const departmentManager = membership.access_level === 'department_manager'
           const canViewReservations = membership.department === 'guest_services'
             && (departmentManager || permissions.includes('reservations.view') || permissions.includes('reservations.manage'))
-          const canViewRooms = ['guest_services', 'housekeeping', 'maintenance'].includes(membership.department)
+          const canViewRooms = membership.department === 'information_technology'
+            || (['guest_services', 'housekeeping', 'maintenance'].includes(membership.department)
             && (departmentManager || permissions.includes('rooms.view'))
+            )
           const canViewRequests = departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage')
 
           if (canViewRooms) {
@@ -639,28 +649,16 @@ function App() {
 
   const isGeneralManager = departmentAccess?.access_level === 'general_manager'
   const isManagingDirector = departmentAccess?.access_level === 'managing_director'
+  const isHotelItStaff = departmentAccess?.department === 'information_technology'
+  const canManagePublicContent = !isSupabaseConfigured || isGeneralManager || isHotelItStaff
   const isSpaWellnessMember = departmentAccess?.department === 'spa_wellness'
   const isWorkspaceAdmin = !isSupabaseConfigured || isGeneralManager
-  const canEditDiningRestaurant = isGeneralManager
-    || (departmentAccess?.department === 'food_beverage'
-      && (departmentAccess.access_level === 'department_manager'
-        || (departmentAccess.subsection === 'restaurant' && departmentAccess.permissions.includes('content.manage'))))
-  const canEditDiningBar = isGeneralManager
-    || (departmentAccess?.department === 'food_beverage'
-      && (departmentAccess.access_level === 'department_manager'
-        || (departmentAccess.subsection === 'bar' && departmentAccess.permissions.includes('content.manage'))))
+  const canEditDiningRestaurant = canManagePublicContent
+  const canEditDiningBar = canManagePublicContent
   const canManageDining = canEditDiningRestaurant || canEditDiningBar
-  const canManageGallery = isGeneralManager
-    || (departmentAccess?.department === 'sales_marketing'
-      && (departmentAccess.access_level === 'department_manager'
-        || (departmentAccess.subsection === 'digital_marketing' && departmentAccess.permissions.includes('gallery.manage'))))
-  const canManageServices = isGeneralManager
-    || (departmentAccess?.department === 'guest_services'
-      && (departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('services.content.manage')))
-  const spaAccessFor = (subsection: string) => isGeneralManager
-    || (departmentAccess?.department === 'spa_wellness'
-      && (departmentAccess.access_level === 'department_manager'
-        || (departmentAccess.subsection === subsection && departmentAccess.permissions.includes('spa.content.manage'))))
+  const canManageGallery = canManagePublicContent
+  const canManageServices = canManagePublicContent
+  const spaAccessFor = (_subsection: string) => canManagePublicContent
   const spaEditorAccess: SpaEditorAccess = {
     spa: spaAccessFor('spa_reception') || spaAccessFor('massage_therapy'),
     beauty: spaAccessFor('beauty_treatments'),
@@ -668,7 +666,7 @@ function App() {
     wellness: spaAccessFor('wellness_experiences'),
     etiquette: spaAccessFor('spa_reception'),
     images: ['spa_reception', 'massage_therapy', 'beauty_treatments', 'wellness_experiences', 'fitness'].some(spaAccessFor),
-    canPublish: isGeneralManager,
+    canPublish: canManagePublicContent,
   }
   const canManageSpa = spaEditorAccess.spa || spaEditorAccess.beauty || spaEditorAccess.fitness || spaEditorAccess.wellness || spaEditorAccess.etiquette
   const activeDepartmentName = isManagingDirector ? 'Hotel leadership' : isSpaWellnessMember
@@ -688,7 +686,7 @@ function App() {
     if (label === 'Settings' || label === 'Departments' || label === 'Overview') return false
     if (department === 'spa_wellness') return false
     if (label === 'Reservations') return department === 'guest_services' && (departmentManager || permissions.includes('reservations.view') || permissions.includes('reservations.manage'))
-    if (label === 'Rooms & rates') return ['guest_services', 'housekeeping', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('rooms.view'))
+    if (label === 'Rooms & rates') return isHotelItStaff || (['guest_services', 'housekeeping', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('rooms.view')))
     if (label === 'Guest experience') return ['guest_services', 'housekeeping', 'food_preparation', 'food_beverage', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage'))
     if (label === 'CRM & pipeline') return department === 'sales_marketing' && (departmentManager || permissions.includes('leads.view') || permissions.includes('leads.manage'))
     if (label === 'People & HR') return department === 'human_resources' && (departmentManager || permissions.includes('hr.records.view') || permissions.includes('hr.records.manage') || permissions.includes('hr.accounts.create'))
@@ -703,7 +701,7 @@ function App() {
     if (departmentAccess && !isGeneralManager && activePage !== 'Department dashboard' && !canAccessPage(activePage)) {
       setActivePage('Department dashboard')
     }
-  }, [activePage, departmentAccess, isGeneralManager])
+  }, [activePage, departmentAccess, isGeneralManager, isHotelItStaff])
 
   function updateReservations(next: Reservation[]) {
     setReservations(next)
@@ -826,8 +824,8 @@ function App() {
   }
 
   async function createRoomInventory(input: NewRoomInventory) {
-    if (!supabase || !activeHotelId || departmentAccess?.access_level !== 'general_manager') {
-      throw new Error('Only the authenticated hotel general manager can create room inventory.')
+    if (!supabase || !activeHotelId || !canManagePublicContent) {
+      throw new Error('Only the General Manager or hotel IT staff can create room inventory.')
     }
     setSavingRoomInventory(true)
     setRoomInventoryError('')
@@ -891,8 +889,8 @@ function App() {
   }
 
   async function updateRoomListing(roomId: string, input: NewRoomInventory) {
-    if (!supabase || !activeHotelId || departmentAccess?.access_level !== 'general_manager') {
-      throw new Error('Only the authenticated hotel general manager can configure room listings.')
+    if (!supabase || !activeHotelId || !canManagePublicContent) {
+      throw new Error('Only the General Manager or hotel IT staff can configure room listings.')
     }
     setSavingRoomInventory(true)
     setRoomInventoryError('')
@@ -938,8 +936,8 @@ function App() {
   }
 
   async function publishRoomListing(roomId: string) {
-    if (!supabase || departmentAccess?.access_level !== 'general_manager') {
-      throw new Error('Only the authenticated hotel general manager can publish room listings.')
+    if (!supabase || !canManagePublicContent) {
+      throw new Error('Only the General Manager or hotel IT staff can publish room listings.')
     }
     setSavingRoomInventory(true)
     setRoomInventoryError('')
@@ -1180,7 +1178,7 @@ function App() {
           {activePage === 'Tasks' && canAccessPage('Tasks') && activeHotelId && departmentAccess && <TasksPage hotelId={activeHotelId} access={departmentAccess} session={session} />}
           {activePage === 'Departments' && canAccessPage('Departments') && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
           {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} enquiries={bookingEnquiries} guestIdentitySummaries={guestIdentitySummaries} canAccept={Boolean(session)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
-          {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={isGeneralManager} onCreateRoom={createRoomInventory} onUpdateRoom={updateRoomListing} onPublishRoom={publishRoomListing} saving={savingRoomInventory} error={roomInventoryError} />}
+          {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={canManagePublicContent} onCreateRoom={createRoomInventory} onUpdateRoom={updateRoomListing} onPublishRoom={publishRoomListing} saving={savingRoomInventory} error={roomInventoryError} />}
           {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage requests={isSupabaseConfigured ? serviceRequests : undefined} canManage={isGeneralManager || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage')} onUpdate={updateServiceRequest} />}
           {activePage === 'CRM & pipeline' && canAccessPage('CRM & pipeline') && <CrmPage />}
           {activePage === 'People & HR' && canAccessPage('People & HR') && activeHotelId && <PeoplePage hotelId={activeHotelId} access={departmentAccess!} session={session} />}
@@ -1195,7 +1193,7 @@ function App() {
       {restaurantSetupOpen && activeHotelId && <RestaurantSetupModal
         hotelId={activeHotelId}
         session={session}
-        access={{ restaurant: canEditDiningRestaurant, bar: canEditDiningBar, canPublish: isGeneralManager }}
+        access={{ restaurant: canEditDiningRestaurant, bar: canEditDiningBar, canPublish: canManagePublicContent }}
         onClose={() => setRestaurantSetupOpen(false)}
       />}
       {spaSetupOpen && activeHotelId && <SpaSetupModal
@@ -1208,14 +1206,14 @@ function App() {
         hotelId={activeHotelId}
         session={session}
         canManage={canManageServices}
-        canPublish={Boolean(isGeneralManager)}
+        canPublish={canManagePublicContent}
         onClose={() => setServicesSetupOpen(false)}
       />}
       {gallerySetupOpen && activeHotelId && <GallerySetupModal
         hotelId={activeHotelId}
         session={session}
         canManage={canManageGallery}
-        canPublish={Boolean(isGeneralManager)}
+        canPublish={canManagePublicContent}
         initialSection={gallerySetupSection}
         onClose={() => setGallerySetupOpen(false)}
       />}
@@ -1781,8 +1779,8 @@ function RoomsPage({ roomCategories, canCreate, onCreateRoom, onUpdateRoom, onPu
   const availableRooms = roomCategories.reduce((total, category) => total + category.available, 0)
 
   return <>
-    <PageHeading eyebrow="ROOMS & REVENUE" title="Make every room count." description="Configure room content and inventory in the General Manager setup modal. Public listings remain hidden until all details are complete and the General Manager publishes them." action={canCreate ? <button className="button button-primary" onClick={() => { setFormError(''); setEditingRoom(null); setFormOpen(true) }}><Plus size={16} /> Add room inventory</button> : undefined} />
-    {!canCreate && <div className="privacy-note"><ShieldCheck size={17} /><p><strong>Room inventory is GM-controlled.</strong> You can view the room information your department needs, but only the general manager can create room categories or add physical rooms.</p></div>}
+    <PageHeading eyebrow="ROOMS & REVENUE" title="Make every room count." description="Configure room content and inventory in the General Manager or hotel IT setup workspace. Public listings remain hidden until all details are complete and an authorized editor publishes them." action={canCreate ? <button className="button button-primary" onClick={() => { setFormError(''); setEditingRoom(null); setFormOpen(true) }}><Plus size={16} /> Add room inventory</button> : undefined} />
+    {!canCreate && <div className="privacy-note"><ShieldCheck size={17} /><p><strong>Room inventory is restricted.</strong> You can view the room information your department needs; only the General Manager or hotel IT staff can change public room listings.</p></div>}
     {error && <div className="inline-error" role="alert">{error}</div>}
     <div className="metrics-grid compact-metrics">
       <MetricCard title="Physical rooms" value={String(totalRooms)} change={`${roomCategories.length} categories`} icon={<BedDouble size={17} />} detail="in hotel inventory" />
@@ -1814,7 +1812,7 @@ function RoomsPage({ roomCategories, canCreate, onCreateRoom, onUpdateRoom, onPu
           <label>Arrival instructions<textarea name="arrivalInstructions" rows={2} maxLength={1000} defaultValue={editingRoom?.arrivalInstructions ?? ''} placeholder="What should guests know before arrival?" required /></label>
           <div className="form-two"><label>Pet policy<textarea name="petPolicy" rows={2} maxLength={500} defaultValue={editingRoom?.petPolicy ?? ''} placeholder="Verified pet policy" required /></label><label>Children & extra-bed policy<textarea name="childrenPolicy" rows={2} maxLength={500} defaultValue={editingRoom?.childrenPolicy ?? ''} placeholder="Verified child occupancy and extra-bed details" required /></label></div>
           {!editingRoom && <label>Physical room numbers<textarea name="roomNumbers" rows={3} placeholder={'One per line or comma-separated, e.g.\n101, 102, 103'} required /></label>}
-          <div className="modal-note"><ShieldCheck size={15} /> Only the General Manager can configure and publish listings. Drafts are excluded from the public rooms API and booking availability. Publication is blocked until all required setup is complete.</div>
+          <div className="modal-note"><ShieldCheck size={15} /> Only the General Manager or hotel IT staff can configure and publish listings. Drafts are excluded from the public rooms API and booking availability. Publication is blocked until all required setup is complete.</div>
           {(formError || error) && <div className="form-error" role="alert">{formError || error}</div>}
           <div className="modal-actions"><button type="button" className="button button-outline" disabled={saving} onClick={() => { setFormOpen(false); setEditingRoom(null) }}>Cancel</button><button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Saving setup…' : editingRoom ? <><Check size={15} /> Save draft setup</> : <><Plus size={15} /> Create room draft</>}</button></div>
         </form>
@@ -2271,7 +2269,7 @@ function RestaurantSetupModal({ hotelId, session, access, onClose }: {
       } else {
         setProfile((current) => ({ ...current, id: result.data.id, published: result.data.active }))
         setDirty(false)
-        setNotice(result.data.active ? 'Published content updated.' : 'Draft saved. It will remain private until the General Manager publishes it.')
+        setNotice(result.data.active ? 'Published content updated.' : 'Draft saved. It will remain private until an authorized editor publishes it.')
       }
     } catch (saveError) {
       setError(`Could not save dining content: ${saveError instanceof Error ? saveError.message : 'Unexpected error'}`)
@@ -2308,11 +2306,11 @@ function RestaurantSetupModal({ hotelId, session, access, onClose }: {
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <section className="modal-card dining-setup-modal" role="dialog" aria-modal="true" aria-labelledby="dining-setup-title">
       <div className="modal-header"><div><span className="eyebrow">FOOD & BEVERAGE · WEBSITE CONTENT</span><h2 id="dining-setup-title">Restaurant & Bar setup</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
-      <p className="modal-description">Prepare verified descriptions, hours, guest guidance, highlights, and photography. Drafts stay private until the General Manager publishes them.</p>
+      <p className="modal-description">Prepare verified descriptions, hours, guest guidance, highlights, and photography. Only the General Manager or hotel IT staff can edit or publish this page.</p>
       {loading ? <div className="page-empty-state" role="status"><p>Loading dining profile…</p></div> : <form className="dining-setup-form" onSubmit={(event) => void saveDraft(event)}>
         {error && <div className="inline-error" role="alert">{error}</div>}
         {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
-        {profile.published && <div className="employee-account-security"><ShieldCheck size={16} /><span>This profile is live. Only the General Manager can change published copy or images.</span></div>}
+        {profile.published && <div className="employee-account-security"><ShieldCheck size={16} /><span>This profile is live. Only the General Manager or hotel IT staff can change published copy or images.</span></div>}
         <fieldset disabled={locked || saving || publishing}>
           <legend>Restaurant</legend>
           <label>Restaurant name<input value={profile.restaurantName} onChange={(event) => updateField('restaurantName', event.target.value)} required maxLength={100} disabled={!access.restaurant && !access.canPublish} /></label>
@@ -2425,7 +2423,7 @@ function SpaSetupModal({ hotelId, session, access, onClose }: {
       return
     }
     if (profile.published && !access.canPublish) {
-      setError('Only the General Manager can change published Spa & Wellness content.')
+      setError('Only the General Manager or hotel IT staff can change published Spa & Wellness content.')
       return
     }
     setSaving(true)
@@ -2457,7 +2455,7 @@ function SpaSetupModal({ hotelId, session, access, onClose }: {
       } else {
         setProfile((current) => ({ ...current, id: result.data.id, published: result.data.active }))
         setDirty(false)
-        setNotice(result.data.active ? 'Published Spa & Wellness content updated.' : 'Draft saved privately. The General Manager can publish it when complete.')
+        setNotice(result.data.active ? 'Published Spa & Wellness content updated.' : 'Draft saved privately for an authorized editor to publish.')
       }
     } catch (saveError) {
       setError(`Could not save Spa & Wellness content: ${saveError instanceof Error ? saveError.message : 'Unexpected error'}`)
@@ -2494,11 +2492,11 @@ function SpaSetupModal({ hotelId, session, access, onClose }: {
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <section className="modal-card spa-setup-modal" role="dialog" aria-modal="true" aria-labelledby="spa-setup-title">
       <div className="modal-header"><div><span className="eyebrow">SPA & WELLNESS · WEBSITE CONTENT</span><h2 id="spa-setup-title">Experiences & guest guidance</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
-      <p className="modal-description">Prepare verified service descriptions, hours, guest etiquette, and photography. Department and subsection permissions determine which sections you can edit; only the General Manager can publish.</p>
+      <p className="modal-description">Prepare verified service descriptions, hours, guest etiquette, and photography. Only the General Manager or hotel IT staff can edit or publish this page.</p>
       {loading ? <div className="page-empty-state" role="status"><p>Loading Spa & Wellness profile…</p></div> : <form className="spa-setup-form" onSubmit={(event) => void saveDraft(event)}>
         {error && <div className="inline-error" role="alert">{error}</div>}
         {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
-        {profile.published && <div className="employee-account-security"><ShieldCheck size={16} /><span>This profile is live. Only the General Manager can change published details.</span></div>}
+        {profile.published && <div className="employee-account-security"><ShieldCheck size={16} /><span>This profile is live. Only the General Manager or hotel IT staff can change published details.</span></div>}
         <fieldset disabled={locked || saving || publishing || !access.spa}>
           <legend>Spa treatments</legend>
           <label>Service description<textarea value={profile.spaDescription} onChange={(event) => updateField('spaDescription', event.target.value)} rows={3} maxLength={3000} placeholder="Describe confirmed spa treatments and the guest experience." /></label>
@@ -2824,7 +2822,7 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
       return
     }
     if (publish && !canPublish) {
-      setError('Only the General Manager can publish hotel services content.')
+      setError('Only the General Manager or hotel IT staff can publish hotel services content.')
       return
     }
     if (content.features.length !== 8 || content.features.some((feature) => !feature.title.trim() || feature.description.trim().length < 40)) {
@@ -2868,7 +2866,7 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
       }
       setContent((current) => ({ ...current, active: shouldPublish }))
       setDirty(false)
-      setNotice(shouldPublish ? (publish ? 'Hotel services page published.' : 'Published hotel services page updated.') : 'Hotel services saved as a draft for General Manager review.')
+      setNotice(shouldPublish ? (publish ? 'Hotel services page published.' : 'Published hotel services page updated.') : 'Hotel services saved as a private draft.')
     } catch (saveError) {
       setError(`Could not ${publish ? 'publish' : 'save'} hotel services content: ${saveError instanceof Error ? saveError.message : 'Unexpected network error.'}`)
     } finally {
@@ -2879,10 +2877,10 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <section className="modal-card service-content-modal" role="dialog" aria-modal="true" aria-labelledby="services-content-title">
       <div className="modal-header"><div><span className="eyebrow">GUEST SERVICES · PUBLIC CONTENT</span><h2 id="services-content-title">Hotel services page</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
-      <p className="modal-description">Configure the public services banner and alternating service features. Guest Services editors prepare drafts; publication is controlled by the General Manager.</p>
+      <p className="modal-description">Configure the public services banner and alternating service features. Only the General Manager or hotel IT staff can edit or publish this page.</p>
       {error && <div className="inline-error" role="alert">{error}</div>}
       {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
-      {content.active && !canPublish && <div className="modal-note"><ShieldCheck size={15} /> This page is published. Only the General Manager can edit or publish updates; contact them to make changes.</div>}
+      {content.active && !canPublish && <div className="modal-note"><ShieldCheck size={15} /> This page is published. Only the General Manager or hotel IT staff can edit or publish updates.</div>}
       {loading ? <div className="page-empty-state" role="status"><p>Loading hotel services content…</p></div> : loadFailed ? <div className="page-empty-state" role="alert"><p>Content could not be loaded safely. Close this window and reopen it to try again.</p></div> : <form className="service-content-form" onSubmit={(event) => { event.preventDefault(); void saveContent(false) }}>
         <div className="service-content-fields">
           <label>Banner eyebrow<input value={content.eyebrow} maxLength={70} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, eyebrow: event.target.value })) }} required disabled={!canEdit} /></label>
@@ -2896,7 +2894,7 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
           <label className="service-content-full">Image path or HTTPS URL<input value={feature.image} maxLength={2048} onChange={(event) => updateFeature(index, 'image', event.target.value)} required disabled={!canEdit} /></label>
           <p className="service-feature-route">Guest action: <strong>{feature.action}</strong> · <code>{feature.link}</code></p>
         </fieldset>)}
-        <div className="modal-note"><ShieldCheck size={15} /> {content.active ? 'This page is live. Saving changes updates the public page immediately.' : 'Drafts stay private until the General Manager publishes them.'}</div>
+        <div className="modal-note"><ShieldCheck size={15} /> {content.active ? 'This page is live. Saving changes updates the public page immediately.' : 'Drafts stay private until an authorized editor publishes them.'}</div>
         <div className="modal-actions"><button type="submit" className="button button-outline" disabled={saving || !canEdit}>{saving ? 'Saving…' : content.active ? 'Save & keep published' : 'Save draft'}</button>{canPublish && <button type="button" className="button button-primary" disabled={saving || (!dirty && content.active)} onClick={() => void saveContent(true)}>{saving ? 'Saving…' : content.active ? 'Update & publish' : 'Publish page'}</button>}</div>
       </form>}
     </section>
@@ -3039,7 +3037,7 @@ function GallerySetupModal({ hotelId, session, canManage, canPublish, initialSec
       uploaded = false
       form.reset()
       setPublishImmediately(false)
-      setNotice(item.active ? `${activeSection === 'image' ? 'Image' : 'Video'} uploaded and published on the hotel gallery.` : `${activeSection === 'image' ? 'Image' : 'Video'} uploaded as a private draft for General Manager review.`)
+      setNotice(item.active ? `${activeSection === 'image' ? 'Image' : 'Video'} uploaded and published on the hotel gallery.` : `${activeSection === 'image' ? 'Image' : 'Video'} uploaded as a private draft.`)
     } catch (uploadError) {
       let cleanupMessage = ''
       if (uploaded) {
@@ -3085,7 +3083,7 @@ function GallerySetupModal({ hotelId, session, canManage, canPublish, initialSec
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <section className="modal-card gallery-setup-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-setup-title">
       <div className="modal-header"><div><span className="eyebrow">SALES & MARKETING · DIGITAL MEDIA</span><h2 id="gallery-setup-title">Gallery {activeSection === 'image' ? 'images' : 'videos'}</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
-      <p className="modal-description">{activeSection === 'image' ? 'Upload and organize approved hotel photography.' : 'Upload and organize approved hotel films.'} Digital Marketing staff can prepare private drafts; only the General Manager can publish content to the public gallery.</p>
+      <p className="modal-description">{activeSection === 'image' ? 'Upload and organize approved hotel photography.' : 'Upload and organize approved hotel films.'} Only the General Manager or hotel IT staff can upload, edit, or publish gallery content.</p>
       <div className="gallery-section-tabs" role="tablist" aria-label="Manage gallery media">
         <button type="button" role="tab" aria-selected={activeSection === 'image'} className={activeSection === 'image' ? 'active' : ''} onClick={() => { setActiveSection('image'); setError(''); setNotice('') }}><Images size={15} /> Images</button>
         <button type="button" role="tab" aria-selected={activeSection === 'video'} className={activeSection === 'video' ? 'active' : ''} onClick={() => { setActiveSection('video'); setError(''); setNotice('') }}><Play size={15} /> Videos</button>
@@ -3421,6 +3419,14 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
             features,
             sections: result.page.sections ?? [],
             cards: result.page.cards ?? [],
+          })
+          return
+        }
+        if (slug === 'facilities') {
+          setEditorialPage({
+            ...result.page,
+            cards: result.page.cards?.length === 6 ? result.page.cards : previewFacilityCards,
+            sections: result.page.sections ?? [],
           })
           return
         }
@@ -4201,7 +4207,27 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     {['/services', '/facilities', '/careers', '/faqs'].includes(pathname) && <main className={`public-page editorial-page public-editorial-route public-${pathname.slice(1)}-page`}>
       {editorialPageLoading && <div className="page-empty-state" role="status"><span className="public-eyebrow"><i /> LOADING HOTEL INFORMATION</span><h2>One moment, please.</h2><p>This page is loading its latest content from the hotel service.</p></div>}
       {editorialPageError && <div className="page-empty-state" role="alert"><CircleHelp size={25} /><h2>We couldn’t load this page</h2><p>The hotel page service is unavailable right now. Please try again.</p><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
-      {editorialPage?.slug === pathname.slice(1) && (editorialPage.slug === 'services' && editorialPage.features?.length ? <>
+      {editorialPage?.slug === pathname.slice(1) && (editorialPage.slug === 'facilities' ? <>
+        <div className="public-page-heading facilities-page-heading"><span className="public-eyebrow"><i /> {editorialPage.eyebrow}</span><h1>{editorialPage.title.slice(0, editorialPage.title.length - editorialPage.accent.length)}<em>{editorialPage.accent}</em></h1><p>{editorialPage.intro}</p><span className="page-preview-label">HOTEL INFORMATION · PLEASE CONFIRM AVAILABILITY</span></div>
+        <section className="facilities-amenities" aria-labelledby="facilities-amenities-title">
+          <div className="facilities-amenities-heading"><span className="services-feature-eyebrow">THE VELVET HOUSE · LAGOS</span><h2 id="facilities-amenities-title">A few thoughtful comforts.</h2><p>Explore the services guests often ask about. The hotel team can confirm current availability, access, and service hours.</p></div>
+          <div className="facilities-amenities-grid">{editorialPage.cards.map((card, index) => {
+            const FacilityIcon = [CarFront, ParkingCircle, Coffee, Bath, Globe2, Coffee][index] ?? Sparkles
+            return <article className="facilities-amenity-card" key={card.title}>
+              <span className="facilities-amenity-icon"><FacilityIcon size={24} strokeWidth={1.5} /></span>
+              <span className="facilities-amenity-index">{String(index + 1).padStart(2, '0')} / COMFORTS</span>
+              <h3>{card.title}</h3>
+              <p>{card.description}</p>
+              {routeLink(card.link, <>{card.action} <ArrowRight size={14} /></>, 'facilities-amenity-link')}
+            </article>
+          })}</div>
+        </section>
+        <section className="facilities-highlight">
+          <div className="facilities-highlight-image"><img src="/images/services/pool-club.jpg" alt="The hotel's pool and surrounding guest facilities" loading="lazy" /></div>
+          <div className="facilities-highlight-copy"><span className="public-eyebrow"><i /> THE DETAILS, CONFIRMED</span><h2>Comfort should feel<br />easy to <em>arrange.</em></h2><p>Some services vary by date and guest arrangements. Send a quick enquiry and our team will confirm the details before you plan around them.</p>{routeLink('/enquiry?topic=facilities', <>Ask about hotel facilities <ArrowRight size={15} /></>, 'services-feature-link')}</div>
+        </section>
+        <section className="facilities-cta"><span className="services-booking-kicker">THE VELVET HOUSE · LAGOS</span><h2>Make room for a stay<br />that feels like yours.</h2><p>Choose your dates or speak with our team about planning your visit.</p><div>{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'services-booking-link')}{routeLink('/contact', 'Contact the hotel', 'facilities-contact-link')}</div></section>
+      </> : editorialPage.slug === 'services' && editorialPage.features?.length ? <>
         <section className="services-page-banner" aria-labelledby="services-page-title">
           <img
             className="services-page-banner-image"
@@ -4617,7 +4643,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <label>Preferred time, if known<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="In-room dining preferred time" /></label>
         </>}
         {requestedEnquiryTopic === 'facilities' && <>
-          <label>Facility you’re asking about<input name="facility" data-enquiry-detail data-enquiry-label="Facility" maxLength={120} placeholder="e.g. meeting or fitness facilities" required /></label>
+          <label>Facility you’re asking about<input name="facility" data-enquiry-detail data-enquiry-label="Facility" maxLength={120} defaultValue={searchParams.get('facility') ?? ''} placeholder="e.g. parking, Wi-Fi, or meeting facilities" required /></label>
           <label>Visit date, if known<input type="date" name="visitDate" data-enquiry-detail data-enquiry-label="Visit date" min={dateInputValue()} /></label>
         </>}
         {requestedEnquiryTopic === 'careers' && <>

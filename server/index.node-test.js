@@ -245,6 +245,15 @@ test('services, facilities, careers, and FAQs have dedicated API page routes', a
     '/images/services/in-room-dining.jpg',
   ])
   assert.ok(!pages[0].page.cards.some((card) => card.link === '/guest-information'))
+  assert.equal(pages[1].page.cards.length, 6)
+  assert.deepEqual(pages[1].page.cards.map(({ title, link }) => [title, link]), [
+    ['Pick Up & Drop', '/enquiry?topic=transfers'],
+    ['Parking Space', '/enquiry?topic=facilities&facility=Parking'],
+    ['Room Service', '/enquiry?topic=room_service'],
+    ['Swimming Pool', '/enquiry?topic=pool'],
+    ['Fibre Internet', '/enquiry?topic=facilities&facility=Wi-Fi'],
+    ['Breakfast', '/enquiry?topic=restaurant'],
+  ])
   assert.equal(pages[2].page.empty.title, 'No open roles right now')
   assert.ok(pages[3].page.faqs.length >= 5)
 })

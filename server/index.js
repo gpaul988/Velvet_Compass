@@ -149,18 +149,21 @@ const publicEditorialPages = {
     cards: [],
   },
   facilities: {
-    eyebrow: 'SPACES TO MAKE YOUR OWN',
+    eyebrow: 'THOUGHTFUL COMFORTS',
     title: 'A little room to unwind.',
     accent: 'to unwind.',
-    intro: 'Discover the spaces envisioned for a more considered stay. Contact the hotel to confirm which facilities are open, their hours, and any access requirements.',
+    intro: 'Discover the services guests often ask about. Contact the hotel to confirm current availability, access, service hours, and any arrangements for your visit.',
     sections: [
-      { title: 'Dining & gathering', body: 'Restaurant and bar information, menus, operating hours, and reservations are not yet confirmed for this preview. Please check with the hotel before making plans.' },
-      { title: 'Wellness & quiet', body: 'Spa and wellness offerings, treatments, opening hours, and appointment availability are awaiting confirmation by the hotel.' },
+      { title: 'The details, confirmed', body: 'Service availability and arrangements can vary. Our team will confirm the details before you plan around them.' },
+      { title: 'A stay that feels easy', body: 'Choose your dates or contact the hotel team with questions about planning your visit.' },
     ],
     cards: [
-      { title: 'Restaurant & bar', description: 'Menus, service hours, and table availability must be confirmed with the hotel.', link: '/restaurant', action: 'Explore dining' },
-      { title: 'Spa & wellness', description: 'Ask the hotel about current wellness services, treatments, and appointment times.', link: '/spa', action: 'Explore wellness' },
-      { title: 'Rooms & suites', description: 'Find a private space to pause, with room details and rates confirmed at enquiry.', link: '/rooms', action: 'View rooms' },
+      { title: 'Pick Up & Drop', description: 'Ask our Guest Services team whether airport pick-up or drop-off can be arranged. Availability and charges are confirmed by the hotel.', link: '/enquiry?topic=transfers', action: 'Ask about transfers' },
+      { title: 'Parking Space', description: 'Contact the hotel to confirm current parking arrangements, access, and availability for your visit.', link: '/enquiry?topic=facilities&facility=Parking', action: 'Ask about parking' },
+      { title: 'Room Service', description: 'Ask the Restaurant & Bar team about current in-room dining choices and service times.', link: '/enquiry?topic=room_service', action: 'Explore in-room dining' },
+      { title: 'Swimming Pool', description: 'Contact the team to confirm pool access, opening times, and guest arrangements before you visit.', link: '/enquiry?topic=pool', action: 'Ask about the pool' },
+      { title: 'Fibre Internet', description: 'Ask the hotel to confirm guest Wi-Fi access and connectivity details for your stay.', link: '/enquiry?topic=facilities&facility=Wi-Fi', action: 'Ask about Wi-Fi' },
+      { title: 'Breakfast', description: 'Contact the Restaurant & Bar team to confirm breakfast service, current options, and hours.', link: '/enquiry?topic=restaurant', action: 'Ask about breakfast' },
     ],
   },
   careers: {

@@ -874,6 +874,57 @@ a { color: inherit; }
 .not-found-page .public-book-link { margin-top: 22px; }
 .public-header a[aria-current="page"]:not(.public-book-link) { color: #204e3f; }
 .public-editorial-route { padding-bottom: 105px; }
+.public-page.public-facilities-page { padding-top: 40px; background: #f8f5f0; }
+.facilities-page-heading { max-width: 900px; margin-bottom: 45px; }
+.facilities-amenities { padding: 38px 6.5% 90px; background: #f8f5f0; }
+.facilities-amenities-heading { max-width: 660px; margin: 0 auto 38px; text-align: center; }
+.facilities-amenities-heading .services-feature-eyebrow { margin-bottom: 10px; }
+.facilities-amenities-heading h2, .facilities-highlight-copy h2, .facilities-cta h2 { margin: 0; color: #263a30; font-family: "Gilda Display", var(--serif); font-size: clamp(32px, 4vw, 46px); font-weight: 400; line-height: 1.2; }
+.facilities-amenities-heading p { max-width: 560px; margin: 12px auto 0; color: #73776e; font-size: 13px; line-height: 1.8; }
+.facilities-amenities-grid { width: min(1120px, 100%); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 auto; border-top: 1px solid #e1ddd2; border-left: 1px solid #e1ddd2; }
+.facilities-amenity-card { min-height: 285px; display: flex; flex-direction: column; align-items: flex-start; padding: 31px 28px 25px; border-right: 1px solid #e1ddd2; border-bottom: 1px solid #e1ddd2; background: #fbfaf6; }
+.facilities-amenity-icon { width: 52px; height: 52px; display: grid; place-items: center; margin-bottom: 23px; border: 1px solid #d5c6a9; border-radius: 50%; color: #a68150; }
+.facilities-amenity-index { color: #a68150; font-size: 9px; font-weight: 700; letter-spacing: 1.35px; }
+.facilities-amenity-card h3 { margin: 8px 0 8px; color: #344639; font-family: "Gilda Display", var(--serif); font-size: 24px; font-weight: 400; }
+.facilities-amenity-card p { margin: 0 0 17px; color: #747b70; font-size: 12px; line-height: 1.8; }
+.facilities-amenity-link { display: inline-flex; align-items: center; gap: 7px; margin-top: auto; color: #315b48; font-size: 10px; font-weight: 700; letter-spacing: .5px; text-decoration: none; text-transform: uppercase; }
+.facilities-amenity-link:hover { color: #a68150; }
+.facilities-highlight { min-height: 410px; display: grid; grid-template-columns: 1fr 1fr; background: #f0ede5; }
+.facilities-highlight-image { min-height: 410px; overflow: hidden; background: #d7d2c7; }
+.facilities-highlight-image img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.facilities-highlight-copy { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 58px clamp(35px, 7vw, 100px); }
+.facilities-highlight-copy h2 { margin-top: 12px; }
+.facilities-highlight-copy h2 em { color: #a68150; font-style: normal; }
+.facilities-highlight-copy p { max-width: 450px; margin: 15px 0 6px; color: #747b70; font-size: 13px; line-height: 1.85; }
+.facilities-cta { padding: 76px 24px; background: linear-gradient(90deg, #121b16e8, #121b16c9), url("/images/services/services-hero.jpg") center 58% / cover no-repeat; color: #f5f2e9; text-align: center; }
+.facilities-cta h2 { margin-top: 12px; color: #fff; }
+.facilities-cta p { margin: 13px auto 22px; color: #ffffffc9; font-size: 13px; }
+.facilities-cta > div { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; }
+.facilities-contact-link { min-height: 42px; display: inline-flex; align-items: center; padding: 0 16px; border: 1px solid #d5bd8c; color: #fff; font-size: 12px; text-decoration: none; }
+.facilities-contact-link:hover { background: #d5bd8c; color: #17241d; }
+.public-site[data-theme="night"] .public-facilities-page, .public-site[data-theme="night"] .facilities-amenities { background: #121b16; }
+.public-site[data-theme="night"] .facilities-amenities-grid { border-color: #344438; }
+.public-site[data-theme="night"] .facilities-amenity-card { border-color: #344438; background: #19241d; }
+.public-site[data-theme="night"] .facilities-amenities-heading h2, .public-site[data-theme="night"] .facilities-amenity-card h3, .public-site[data-theme="night"] .facilities-highlight-copy h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .facilities-amenities-heading p, .public-site[data-theme="night"] .facilities-amenity-card p, .public-site[data-theme="night"] .facilities-highlight-copy p { color: #b2bdb1; }
+.public-site[data-theme="night"] .facilities-highlight { background: #19241d; }
+.public-site[data-theme="night"] .facilities-amenity-link { color: #d4b77f; }
+.public-site[data-theme="night"] .facilities-contact-link { border-color: #d4b77f; color: #e6e9e1; }
+@media (max-width: 767px) {
+  .public-page.public-facilities-page { padding-top: 20px; }
+  .facilities-amenities { padding: 25px 6% 60px; }
+  .facilities-amenities-heading { margin-bottom: 26px; }
+  .facilities-amenities-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facilities-amenity-card { min-height: 300px; padding: 23px 18px 19px; }
+  .facilities-amenity-card h3 { font-size: 21px; }
+  .facilities-highlight { grid-template-columns: 1fr; }
+  .facilities-highlight-image { min-height: 290px; height: 58vw; }
+  .facilities-highlight-copy { padding: 45px 8%; }
+}
+@media (max-width: 480px) {
+  .facilities-amenities-grid { grid-template-columns: 1fr; }
+  .facilities-amenity-card { min-height: 0; }
+}
 .page-preview-label { display: inline-flex; align-items: center; gap: 8px; margin-top: 21px; padding: 8px 11px; border-left: 2px solid #b99663; background: #eeece4; color: #77786e; font-size: 9.72px; font-weight: 700; letter-spacing: 1.15px; }
 .public-editorial-cards { max-width: 1150px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin: 0 auto 62px; }
 .public-editorial-card { min-height: 250px; position: relative; display: flex; flex-direction: column; align-items: flex-start; padding: 26px 23px 23px; border: 1px solid #e1ddd2; background: #fbfaf6; box-shadow: 0 12px 30px #28382f08; }
