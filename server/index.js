@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -9,6 +9,7 @@ import WebSocket from 'ws'
 const serverDirectory = dirname(fileURLToPath(import.meta.url))
 const projectDirectory = resolve(serverDirectory, '..')
 const MAX_BODY_BYTES = 16 * 1024
+const MAX_RESUME_BYTES = 5 * 1024 * 1024
 const RATE_LIMIT_WINDOW_MS = 60_000
 const RATE_LIMIT_MAX_REQUESTS = 8
 const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' })
@@ -184,13 +185,13 @@ const publicEditorialPages = {
     eyebrow: 'MAKE HOSPITALITY FEEL DIFFERENT',
     title: 'Bring your care to work.',
     accent: 'care to work.',
-    intro: 'We believe the best stays begin with people who take pride in the details. This page is where verified openings at The Velvet House will be shared.',
+    intro: 'We believe the best stays begin with people who take pride in the details. Explore current openings or introduce yourself for consideration when a role that fits your experience becomes available.',
     sections: [
-      { title: 'Work with us', body: 'There are no published vacancies at this time. We do not collect CVs or personal employment information through this preview.' },
-      { title: 'Stay in touch', body: 'For a general careers enquiry, contact the hotel team. They can let you know whether applications are being accepted and how to apply.' },
+      { title: 'Work with us', body: 'Apply to an active opening with your contact details, experience, skills, cover letter, and résumé.' },
+      { title: 'Stay in touch', body: 'If there is no suitable opening, introduce yourself and join the private talent pool. Authorized HR staff and the General Manager can review your profile when a relevant role opens.' },
     ],
     cards: [],
-    empty: { title: 'No open roles right now', description: 'When the hotel is hiring, current positions and application instructions will appear here. For a general enquiry, contact the hotel.' },
+    empty: { title: 'No open roles right now', description: 'Introduce yourself and share your résumé so the People & Culture team can consider your profile for future openings.' },
   },
   faqs: {
     eyebrow: 'A FEW HELPFUL DETAILS',
@@ -289,6 +290,60 @@ function readJsonBody(request) {
     })
     request.on('error', rejectBody)
   })
+}
+
+function readBinaryBody(request, limit) {
+  return new Promise((resolveBody, rejectBody) => {
+    const chunks = []
+    let bytes = 0
+    let tooLarge = false
+    request.on('data', (chunk) => {
+      bytes += chunk.length
+      if (bytes > limit) {
+        tooLarge = true
+        chunks.length = 0
+        return
+      }
+      if (!tooLarge) chunks.push(chunk)
+    })
+    request.on('end', () => {
+      if (tooLarge) {
+        rejectBody(Object.assign(new Error('Résumé PDF must be 5 MB or smaller.'), { status: 413 }))
+        return
+      }
+      resolveBody(Buffer.concat(chunks))
+    })
+    request.on('error', rejectBody)
+  })
+}
+
+const careerMatchStopWords = new Set(['and', 'the', 'with', 'for', 'from', 'this', 'that', 'you', 'your', 'our', 'are', 'will', 'have', 'has', 'who', 'what', 'how', 'can', 'all', 'work', 'role', 'hotel', 'team', 'years', 'year', 'experience', 'skills', 'ability', 'must', 'plus', 'into'])
+
+function careerMatchTerms(value) {
+  return new Set(String(value || '').toLowerCase().match(/[a-z0-9+#.]+/g)?.filter((term) => term.length > 2 && !careerMatchStopWords.has(term)) || [])
+}
+
+export function scoreCareerMatch(candidate, opening) {
+  const candidateTerms = careerMatchTerms([
+    candidate.desired_role,
+    ...(Array.isArray(candidate.skills) ? candidate.skills : []),
+    candidate.experience_summary,
+    candidate.cover_letter,
+  ].join(' '))
+  const roleTerms = careerMatchTerms(opening.title)
+  const requiredSkills = (Array.isArray(opening.required_skills) ? opening.required_skills : [])
+    .map((skill) => careerMatchTerms(skill))
+    .filter((terms) => terms.size)
+  const matchedSkills = requiredSkills.filter((terms) => [...terms].some((term) => candidateTerms.has(term))).length
+  const titleMatches = [...roleTerms].filter((term) => candidateTerms.has(term)).length
+  const skillScore = requiredSkills.length ? matchedSkills / requiredSkills.length : 0
+  const titleScore = roleTerms.size ? titleMatches / roleTerms.size : 0
+  const score = Math.round((skillScore * 0.7 + titleScore * 0.3) * 100)
+  return {
+    score: Math.min(100, Math.round(score)),
+    matchedSkills: requiredSkills.filter((terms) => [...terms].some((term) => candidateTerms.has(term))).map((terms) => [...terms].join(' ')),
+    meetsExperienceMinimum: Number(candidate.years_experience || 0) >= Number(opening.minimum_experience_years || 0),
+  }
 }
 
 function isObjectPayload(payload) {
@@ -770,7 +825,7 @@ async function handleApiRequest(request, response) {
         if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
         if (hotel) {
           const { data, error } = await supabase.from('hotel_career_openings')
-            .select('id, title, location, employment_type, description')
+            .select('id, title, location, employment_type, description, required_skills, minimum_experience_years, active')
             .eq('hotel_id', hotelId)
             .eq('active', true)
             .order('updated_at', { ascending: false })
@@ -784,45 +839,97 @@ async function handleApiRequest(request, response) {
 
     if (method === 'POST' && url.pathname === '/api/public/career-applications') {
       if (!allowRequest(request)) return sendJson(response, 429, { error: 'Too many requests. Please try again in a minute.' })
-      if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
-        return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
-      }
       let payload
       try {
-        payload = await readJsonBody(request)
+        payload = JSON.parse(String(request.headers['x-career-submission'] || ''))
       } catch (error) {
-        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the application.' })
+        return sendJson(response, 400, { error: 'Enter valid career application details.' })
       }
       if (!isObjectPayload(payload)) return sendJson(response, 400, { error: 'Enter valid application details.' })
-      const openingId = typeof payload.openingId === 'string' ? payload.openingId : ''
+      const openingId = typeof payload.openingId === 'string' && payload.openingId ? payload.openingId : null
+      const candidateType = openingId ? 'application' : 'introduction'
       const name = typeof payload.name === 'string' ? payload.name.trim() : ''
       const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
       const phone = typeof payload.phone === 'string' ? payload.phone.trim() : ''
       const experienceSummary = typeof payload.experienceSummary === 'string' ? payload.experienceSummary.trim() : ''
+      const desiredRole = typeof payload.desiredRole === 'string' ? payload.desiredRole.trim() : ''
+      const candidateLocation = typeof payload.location === 'string' ? payload.location.trim() : ''
+      const education = typeof payload.education === 'string' ? payload.education.trim() : ''
+      const coverLetter = typeof payload.coverLetter === 'string' ? payload.coverLetter.trim() : ''
+      const skills = Array.isArray(payload.skills)
+        ? [...new Set(payload.skills.filter((skill) => typeof skill === 'string').map((skill) => skill.trim()).filter(Boolean))]
+        : []
+      const yearsExperience = Number(payload.yearsExperience)
+      const availabilityDate = typeof payload.availabilityDate === 'string' && payload.availabilityDate ? payload.availabilityDate : null
       if (payload.consent !== true) return sendJson(response, 400, { error: 'Please confirm consent to share your application with the hotel HR team.' })
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(openingId)) return sendJson(response, 400, { error: 'Choose a current position before applying.' })
+      if (openingId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(openingId)) return sendJson(response, 400, { error: 'Choose a current position before applying.' })
       if (name.length < 2 || name.length > 120) return sendJson(response, 400, { error: 'Enter your name.' })
       if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(response, 400, { error: 'Enter a valid email address.' })
-      if (phone.length > 40) return sendJson(response, 400, { error: 'Keep your phone number under 40 characters.' })
+      if (!isValidPhoneNumber(phone)) return sendJson(response, 400, { error: 'Enter a valid phone number.' })
+      if (desiredRole.length < 2 || desiredRole.length > 160) return sendJson(response, 400, { error: 'Enter the role or work area you are interested in.' })
+      if (candidateLocation.length > 120) return sendJson(response, 400, { error: 'Keep your location under 120 characters.' })
       if (experienceSummary.length < 20 || experienceSummary.length > 2000) return sendJson(response, 400, { error: 'Share 20 to 2,000 characters about your relevant experience.' })
+      if (!Number.isInteger(yearsExperience) || yearsExperience < 0 || yearsExperience > 60) return sendJson(response, 400, { error: 'Enter years of relevant experience from 0 to 60.' })
+      if (skills.length < 1 || skills.length > 20 || skills.some((skill) => skill.length < 2 || skill.length > 60)) return sendJson(response, 400, { error: 'List between 1 and 20 skills, with each skill between 2 and 60 characters.' })
+      if (education.length > 160 || coverLetter.length < 20 || coverLetter.length > 3000) return sendJson(response, 400, { error: 'Enter education details and a 20 to 3,000 character introduction or cover letter.' })
+      if (availabilityDate && !isIsoDate(availabilityDate)) return sendJson(response, 400, { error: 'Enter a valid availability date.' })
+      if (availabilityDate && availabilityDate < new Date().toISOString().slice(0, 10)) return sendJson(response, 400, { error: 'Availability date cannot be in the past.' })
+      if (typeof request.headers['content-type'] !== 'string' || !request.headers['content-type'].toLowerCase().startsWith('application/pdf')) {
+        return sendJson(response, 415, { error: 'Attach your résumé as a PDF file.' })
+      }
+      if (Number(request.headers['content-length'] || 0) > MAX_RESUME_BYTES) return sendJson(response, 413, { error: 'Résumé PDF must be 5 MB or smaller.' })
       if (!supabase || !hotelId) return sendJson(response, 503, { error: 'Career applications are not configured. Please contact the hotel directly.' })
+      let resumeBuffer
+      try {
+        resumeBuffer = await readBinaryBody(request, MAX_RESUME_BYTES)
+      } catch (error) {
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the résumé.' })
+      }
+      if (resumeBuffer.length < 8 || resumeBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') return sendJson(response, 400, { error: 'The uploaded file is not a valid PDF résumé.' })
       const { hotel, error: hotelError } = await loadPublishedHotel()
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the hotel’s application status.' })
       if (!hotel) return sendJson(response, 404, { error: 'The hotel is not currently accepting applications online.' })
-      const { data: opening, error: openingError } = await supabase.from('hotel_career_openings')
-        .select('id')
-        .eq('hotel_id', hotelId)
-        .eq('id', openingId)
-        .eq('active', true)
-        .maybeSingle()
-      if (openingError) return sendJson(response, 502, { error: 'Could not verify the selected opening.' })
-      if (!opening) return sendJson(response, 404, { error: 'This position is no longer accepting applications.' })
-      const { data: application, error } = await supabase.from('hotel_career_applications')
-        .insert({ hotel_id: hotelId, opening_id: openingId, applicant_name: name, email, phone, experience_summary: experienceSummary, consent_at: new Date().toISOString() })
-        .select('id')
-        .single()
-      if (error) return sendJson(response, 502, { error: 'Could not submit your application. Please try again.' })
-      return sendJson(response, 201, { received: true, applicationId: application.id })
+      if (openingId) {
+        const { data: opening, error: openingError } = await supabase.from('hotel_career_openings')
+          .select('id')
+          .eq('hotel_id', hotelId)
+          .eq('id', openingId)
+          .eq('active', true)
+          .maybeSingle()
+        if (openingError) return sendJson(response, 502, { error: 'Could not verify the selected opening.' })
+        if (!opening) return sendJson(response, 404, { error: 'This position is no longer accepting applications.' })
+      }
+      const applicationId = randomUUID()
+      const resumePath = `${hotelId}/${applicationId}.pdf`
+      const { error: uploadError } = await supabase.storage.from('career-resumes')
+        .upload(resumePath, resumeBuffer, { contentType: 'application/pdf', upsert: false })
+      if (uploadError) return sendJson(response, 502, { error: 'Could not securely save your résumé. Please try again.' })
+      const { error: insertError } = await supabase.from('hotel_career_applications')
+        .insert({
+          id: applicationId,
+          hotel_id: hotelId,
+          opening_id: openingId,
+          candidate_type: candidateType,
+          applicant_name: name,
+          email,
+          phone,
+          desired_role: desiredRole,
+          candidate_location: candidateLocation,
+          years_experience: yearsExperience,
+          education,
+          skills,
+          experience_summary: experienceSummary,
+          cover_letter: coverLetter,
+          availability_date: availabilityDate,
+          resume_path: resumePath,
+          consent_at: new Date().toISOString(),
+        })
+      if (insertError) {
+        const { error: cleanupError } = await supabase.storage.from('career-resumes').remove([resumePath])
+        if (cleanupError) console.error('Career résumé cleanup failed after application insert error:', cleanupError.message)
+        return sendJson(response, 502, { error: 'Could not save your application. Please try again.' })
+      }
+      return sendJson(response, 201, { received: true, applicationId })
     }
 
     if (method === 'GET' && url.pathname === '/api/staff/career-openings') {
@@ -830,7 +937,7 @@ async function handleApiRequest(request, response) {
       const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
       const { data, error } = await supabase.from('hotel_career_openings')
-        .select('id, title, location, employment_type, description, active, updated_at')
+        .select('id, title, location, employment_type, description, required_skills, minimum_experience_years, active, updated_at')
         .eq('hotel_id', targetHotelId)
         .order('updated_at', { ascending: false })
       if (error) return sendJson(response, 502, { error: 'Could not load career openings.' })
@@ -853,13 +960,29 @@ async function handleApiRequest(request, response) {
       const location = typeof payload.location === 'string' ? payload.location.trim() : ''
       const employmentType = typeof payload.employmentType === 'string' ? payload.employmentType : ''
       const description = typeof payload.description === 'string' ? payload.description.trim() : ''
+      const requiredSkills = Array.isArray(payload.requiredSkills)
+        ? [...new Set(payload.requiredSkills.filter((skill) => typeof skill === 'string').map((skill) => skill.trim()).filter(Boolean))]
+        : []
+      const minimumExperienceYears = Number(payload.minimumExperienceYears ?? 0)
       const validTypes = ['Full-time', 'Part-time', 'Contract', 'Temporary', 'Internship']
-      if (title.length < 2 || title.length > 120 || location.length > 120 || !validTypes.includes(employmentType) || description.length < 40 || description.length > 3000) {
-        return sendJson(response, 400, { error: 'Check the title, location, employment type, and 40–3,000 character role description.' })
+      if (title.length < 2 || title.length > 120 || location.length > 120 || !validTypes.includes(employmentType) || description.length < 40 || description.length > 3000
+        || requiredSkills.length > 20 || requiredSkills.some((skill) => skill.length < 2 || skill.length > 60)
+        || !Number.isInteger(minimumExperienceYears) || minimumExperienceYears < 0 || minimumExperienceYears > 50) {
+        return sendJson(response, 400, { error: 'Check the role details, up to 20 required skills, and minimum experience from 0 to 50 years.' })
       }
       const { data, error } = await supabase.from('hotel_career_openings')
-        .insert({ hotel_id: targetHotelId, title, location, employment_type: employmentType, description, active: payload.active === true, created_by: authorization.user.id })
-        .select('id, title, location, employment_type, description, active, updated_at')
+        .insert({
+          hotel_id: targetHotelId,
+          title,
+          location,
+          employment_type: employmentType,
+          description,
+          required_skills: requiredSkills,
+          minimum_experience_years: minimumExperienceYears,
+          active: payload.active === true,
+          created_by: authorization.user.id,
+        })
+        .select('id, title, location, employment_type, description, required_skills, minimum_experience_years, active, updated_at')
         .single()
       if (error) return sendJson(response, 502, { error: 'Could not save the career opening.' })
       return sendJson(response, 201, { opening: data })
@@ -893,13 +1016,48 @@ async function handleApiRequest(request, response) {
       const targetHotelId = url.searchParams.get('hotelId') || ''
       const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
-      const { data, error } = await supabase.from('hotel_career_applications')
-        .select('id, opening_id, applicant_name, email, phone, experience_summary, status, created_at, hotel_career_openings(title)')
-        .eq('hotel_id', targetHotelId)
-        .order('created_at', { ascending: false })
-        .limit(100)
-      if (error) return sendJson(response, 502, { error: 'Could not load candidate applications.' })
-      return sendJson(response, 200, { applications: data || [] })
+      const [{ data: applications, error: applicationsError }, { data: openings, error: openingsError }] = await Promise.all([
+        supabase.from('hotel_career_applications')
+          .select('id, opening_id, candidate_type, applicant_name, email, phone, desired_role, candidate_location, years_experience, education, skills, experience_summary, cover_letter, availability_date, resume_path, status, created_at, hotel_career_openings(title)')
+          .eq('hotel_id', targetHotelId)
+          .order('created_at', { ascending: false })
+          .limit(200),
+        supabase.from('hotel_career_openings')
+          .select('id, title, required_skills, minimum_experience_years')
+          .eq('hotel_id', targetHotelId)
+          .eq('active', true),
+      ])
+      if (applicationsError || openingsError) return sendJson(response, 502, { error: 'Could not load candidate applications and matching openings.' })
+      const signedApplications = await Promise.all((applications || []).map(async (application) => {
+        if (!application.resume_path) return { application, resumeUrl: null, error: false }
+        const { data, error } = await supabase.storage.from('career-resumes').createSignedUrl(application.resume_path, 300)
+        return { application, resumeUrl: data?.signedUrl || null, error: Boolean(error || !data?.signedUrl) }
+      }))
+      if (signedApplications.some((item) => item.error)) return sendJson(response, 502, { error: 'Could not securely prepare candidate résumés for HR review. Please retry.' })
+      const privateApplications = signedApplications.map(({ application, resumeUrl }) => ({ ...application, resumeUrl }))
+      const introductions = privateApplications.filter((application) => application.candidate_type === 'introduction' && ['new', 'reviewing'].includes(application.status))
+      const matchingAlerts = (openings || []).map((opening) => ({
+        openingId: opening.id,
+        openingTitle: opening.title,
+        candidates: introductions
+          .map((candidate) => ({ candidate, ...scoreCareerMatch(candidate, opening) }))
+          .sort((left, right) => Number(right.meetsExperienceMinimum) - Number(left.meetsExperienceMinimum)
+            || right.score - left.score
+            || right.candidate.years_experience - left.candidate.years_experience)
+          .slice(0, 5)
+          .map(({ candidate, score, matchedSkills, meetsExperienceMinimum }) => ({
+            id: candidate.id,
+            name: candidate.applicant_name,
+            desiredRole: candidate.desired_role,
+            skills: candidate.skills,
+            yearsExperience: candidate.years_experience,
+            resumeUrl: candidate.resumeUrl,
+            score,
+            matchedSkills,
+            meetsExperienceMinimum,
+          })),
+      })).filter((alert) => alert.candidates.length > 0)
+      return sendJson(response, 200, { applications: privateApplications, matchingAlerts })
     }
 
     if (method === 'PATCH' && /^\/api\/staff\/career-applications\/[0-9a-f-]+$/i.test(url.pathname)) {

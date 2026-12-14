@@ -2,7 +2,7 @@ import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 
 process.env.NODE_ENV = 'test'
-const { canViewGuestRecords, createApiServer, validateBookingPreferences, validateEnquiry } = await import('./index.js')
+const { canViewGuestRecords, createApiServer, scoreCareerMatch, validateBookingPreferences, validateEnquiry } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -275,33 +275,59 @@ test('services, facilities, careers, and FAQs have dedicated API page routes', a
 })
 
 test('public career application endpoint requires consent and reports an unconfigured service clearly', async () => {
+  const careerSubmission = {
+    openingId: '4a62af11-b5ec-4af4-8a2c-fb1d08bc15a1',
+    name: 'Candidate Example',
+    email: 'candidate@example.com',
+    phone: '+2348012345678',
+    desiredRole: 'Guest experience',
+    yearsExperience: 3,
+    education: 'Hospitality certificate',
+    skills: ['Guest relations'],
+    experienceSummary: 'Several years of relevant guest service experience.',
+    coverLetter: 'I would like to bring my guest service experience to your hotel team.',
+    consent: false,
+  }
   const missingConsent = await fetch(`${baseUrl}/api/public/career-applications`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      openingId: '4a62af11-b5ec-4af4-8a2c-fb1d08bc15a1',
-      name: 'Candidate Example',
-      email: 'candidate@example.com',
-      experienceSummary: 'Several years of relevant guest service experience.',
-      consent: false,
-    }),
+    headers: { 'Content-Type': 'application/pdf', 'X-Career-Submission': JSON.stringify(careerSubmission) },
+    body: Buffer.from('%PDF-1.4\n'),
   })
+
   assert.equal(missingConsent.status, 400)
   assert.match((await missingConsent.json()).error, /consent/i)
 
   const unconfigured = await fetch(`${baseUrl}/api/public/career-applications`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      openingId: '4a62af11-b5ec-4af4-8a2c-fb1d08bc15a1',
-      name: 'Candidate Example',
-      email: 'candidate@example.com',
-      experienceSummary: 'Several years of relevant guest service experience.',
-      consent: true,
-    }),
+    headers: { 'Content-Type': 'application/pdf', 'X-Career-Submission': JSON.stringify({ ...careerSubmission, consent: true }) },
+    body: Buffer.from('%PDF-1.4\n'),
   })
   assert.equal(unconfigured.status, 503)
   assert.match((await unconfigured.json()).error, /not configured/i)
+})
+
+test('career matching ranks candidates using declared skills and role fit', () => {
+  const opening = {
+    title: 'Guest Experience Manager',
+    required_skills: ['guest relations', 'team leadership', 'Opera PMS'],
+    minimum_experience_years: 3,
+  }
+  const strongMatch = scoreCareerMatch({
+    desired_role: 'Guest Experience Manager',
+    skills: ['Guest relations', 'Team leadership', 'Opera PMS'],
+    years_experience: 5,
+    experience_summary: 'Managed guest experience teams and front desk operations.',
+  }, opening)
+  const closestMatch = scoreCareerMatch({
+    desired_role: 'Kitchen assistant',
+    skills: ['Food safety'],
+    years_experience: 1,
+    experience_summary: 'Supported kitchen preparation and service.',
+  }, opening)
+  assert.equal(strongMatch.score, 100)
+  assert.equal(strongMatch.meetsExperienceMinimum, true)
+  assert.ok(strongMatch.score > closestMatch.score)
+  assert.equal(closestMatch.meetsExperienceMinimum, false)
 })
 
 test('availability validates requested dates and guest count', async () => {

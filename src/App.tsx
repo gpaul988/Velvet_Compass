@@ -43,8 +43,9 @@ type BookingPreferences = { guest_nationality: string | null; preferred_language
 type BookingEnquiry = { id: string; guest_name: string; guest_email: string; guest_phone: string | null; requested_room_type: string | null; check_in: string; check_out: string; adults: number; children: number; requested_rooms: number; message: string; status: string; created_at: string; identity_document_type: string | null; identity_document_number_masked: string; identity_document_country: string | null; identity_document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null } & BookingPreferences & AddressFields<'guest_address'> & AddressFields<'next_of_kin_address'>
 type GuestIdentitySummary = { reservation_id: string; document_type: string | null; document_number_masked: string; document_country: string | null; document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null } & BookingPreferences & AddressFields<'guest_address'> & AddressFields<'next_of_kin_address'>
 type StaffAccountRequest = { id: string; display_name: string; email: string; phone: string; requested_department: string; preferred_position: string; experience_summary: string; status: string; notification_status: string; created_at: string }
-type CareerOpening = { id: string; title: string; location: string; employment_type: string; description: string; active: boolean }
-type CareerApplication = { id: string; opening_id: string; applicant_name: string; email: string; phone: string; experience_summary: string; status: 'new' | 'reviewing' | 'declined' | 'closed'; created_at: string; hotel_career_openings?: { title: string } | null }
+type CareerOpening = { id: string; title: string; location: string; employment_type: string; description: string; required_skills?: string[]; minimum_experience_years?: number; active: boolean }
+type CareerApplication = { id: string; opening_id: string | null; candidate_type: 'application' | 'introduction'; applicant_name: string; email: string; phone: string; desired_role: string; candidate_location: string; years_experience: number; education: string; skills: string[]; experience_summary: string; cover_letter: string; availability_date: string | null; resumeUrl: string | null; status: 'new' | 'reviewing' | 'declined' | 'closed'; created_at: string; hotel_career_openings?: { title: string } | null }
+type CareerMatchAlert = { openingId: string; openingTitle: string; candidates: { id: string; name: string; desiredRole: string; skills: string[]; yearsExperience: number; resumeUrl: string | null; score: number; matchedSkills: string[]; meetsExperienceMinimum: boolean }[] }
 type StaffTask = { id: string; hotel_id: string; department: string; subsection: string | null; title: string; description: string; assigned_to: string; assigned_by: string; due_at: string | null; priority: 'low' | 'normal' | 'high' | 'urgent'; status: 'assigned' | 'acknowledged' | 'completed' | 'verified' | 'cancelled'; created_at: string; completed_at: string | null }
 type TaskAssignee = { userId: string; displayName: string; department: string; subsection: string | null; accessLevel: DepartmentAccess['access_level'] }
 type PublicEditorialPage = {
@@ -2603,10 +2604,12 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
   const [requests, setRequests] = useState<StaffAccountRequest[]>([])
   const [careerOpenings, setCareerOpenings] = useState<CareerOpening[]>([])
   const [careerApplications, setCareerApplications] = useState<CareerApplication[]>([])
+  const [careerMatchAlerts, setCareerMatchAlerts] = useState<CareerMatchAlert[]>([])
   const [loading, setLoading] = useState(true)
   const [actingId, setActingId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const careerMatchSignature = useRef<Set<string> | null>(null)
   const [approvalLevels, setApprovalLevels] = useState<Record<string, 'department_staff' | 'subsection_manager' | 'department_manager'>>({})
   const [approvalSections, setApprovalSections] = useState<Record<string, string>>({})
   const canApproveAccounts = access.access_level === 'general_manager'
@@ -2633,7 +2636,7 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
           departmentResponse.json() as Promise<{ departments?: HotelDepartment[]; sections?: HotelDepartmentSection[]; error?: string }>,
           requestsResponse.json() as Promise<{ requests?: StaffAccountRequest[]; error?: string }>,
           openingsResponse.json() as Promise<{ openings?: CareerOpening[]; error?: string }>,
-          applicationsResponse.json() as Promise<{ applications?: CareerApplication[]; error?: string }>,
+          applicationsResponse.json() as Promise<{ applications?: CareerApplication[]; matchingAlerts?: CareerMatchAlert[]; error?: string }>,
         ])
         if (!departmentResponse.ok) throw new Error(departmentResult.error || 'Could not load hotel departments.')
         if (!requestsResponse.ok) throw new Error(requestResult.error || 'Could not load employee access requests.')
@@ -2645,6 +2648,8 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
         setRequests(requestResult.requests ?? [])
         setCareerOpenings(openingsResult.openings ?? [])
         setCareerApplications(applicationsResult.applications ?? [])
+        setCareerMatchAlerts(applicationsResult.matchingAlerts ?? [])
+        careerMatchSignature.current = new Set((applicationsResult.matchingAlerts ?? []).flatMap((alert) => alert.candidates.map((candidate) => `${alert.openingId}:${candidate.id}`)))
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load employee access requests.')
       } finally {
@@ -2654,6 +2659,33 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
     void loadAccountRequests()
     return () => { active = false }
   }, [hotelId, session, canApproveAccounts])
+
+  async function refreshCareerPool() {
+    if (!session) return []
+    const headers = { Authorization: `Bearer ${session.access_token}` }
+    const [openingResponse, applicationResponse] = await Promise.all([
+      fetch(`/api/staff/career-openings?hotelId=${encodeURIComponent(hotelId)}`, { headers }),
+      fetch(`/api/staff/career-applications?hotelId=${encodeURIComponent(hotelId)}`, { headers }),
+    ])
+    const [openingResult, result] = await Promise.all([
+      openingResponse.json() as Promise<{ openings?: CareerOpening[]; error?: string }>,
+      applicationResponse.json() as Promise<{ applications?: CareerApplication[]; matchingAlerts?: CareerMatchAlert[]; error?: string }>,
+    ])
+    if (!openingResponse.ok) throw new Error(openingResult.error || 'Could not refresh career openings.')
+    if (!applicationResponse.ok) throw new Error(result.error || 'Could not refresh the candidate talent pool.')
+    const alerts = result.matchingAlerts ?? []
+    const signature = new Set(alerts.flatMap((alert) => alert.candidates.map((candidate) => `${alert.openingId}:${candidate.id}`)))
+    const previousSignature = careerMatchSignature.current
+    if (previousSignature) {
+      const newMatchCount = [...signature].filter((match) => !previousSignature.has(match)).length
+      if (newMatchCount) setNotice(`${newMatchCount} new candidate-to-role match alert${newMatchCount === 1 ? '' : 's'} received.`)
+    }
+    careerMatchSignature.current = signature
+    setCareerOpenings(openingResult.openings ?? [])
+    setCareerApplications(result.applications ?? [])
+    setCareerMatchAlerts(alerts)
+    return alerts
+  }
 
   async function createCareerOpening(form: HTMLFormElement) {
     if (!session || !canApproveAccounts) return
@@ -2671,14 +2703,29 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
           location: String(formData.get('location') ?? ''),
           employmentType: String(formData.get('employmentType') ?? ''),
           description: String(formData.get('description') ?? ''),
+          requiredSkills: String(formData.get('requiredSkills') ?? '').split(',').map((skill) => skill.trim()).filter(Boolean),
+          minimumExperienceYears: Number(formData.get('minimumExperienceYears') ?? 0),
           active: formData.get('active') === 'on',
         }),
       })
       const result = await response.json() as { opening?: CareerOpening; error?: string }
       if (!response.ok || !result.opening) throw new Error(result.error || 'Could not save this opening.')
       setCareerOpenings((current) => [result.opening!, ...current])
+      let alerts: CareerMatchAlert[] = []
+      let refreshFailed = false
+      if (result.opening.active) {
+        try {
+          alerts = await refreshCareerPool()
+        } catch (refreshError) {
+          refreshFailed = true
+          setError(refreshError instanceof Error ? `Opening published, but talent matches could not refresh: ${refreshError.message}` : 'Opening published, but talent matches could not refresh.')
+        }
+      }
       form.reset()
-      setNotice(result.opening.active ? 'Career opening published.' : 'Career opening saved as a draft.')
+      const candidateCount = alerts.find((alert) => alert.openingId === result.opening!.id)?.candidates.length ?? 0
+      setNotice(result.opening.active
+        ? refreshFailed ? 'Career opening published; match alerts may be temporarily out of date.' : candidateCount ? `Career opening published. ${candidateCount} talent profile${candidateCount === 1 ? '' : 's'} matched or ranked as the closest fit; review the new alerts below.` : 'Career opening published. No prior talent profiles are available to match yet.'
+        : 'Career opening saved as a draft.')
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Could not save this opening.')
     } finally {
@@ -2699,7 +2746,20 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
       const result = await response.json() as { opening?: { id: string; active: boolean }; error?: string }
       if (!response.ok || !result.opening) throw new Error(result.error || 'Could not update this opening.')
       setCareerOpenings((current) => current.map((item) => item.id === opening.id ? { ...item, active: result.opening!.active } : item))
-      setNotice(result.opening.active ? `${opening.title} is now published.` : `${opening.title} is no longer published.`)
+      let alerts: CareerMatchAlert[] = []
+      let refreshFailed = false
+      if (result.opening.active) {
+        try {
+          alerts = await refreshCareerPool()
+        } catch (refreshError) {
+          refreshFailed = true
+          setError(refreshError instanceof Error ? `Opening published, but talent matches could not refresh: ${refreshError.message}` : 'Opening published, but talent matches could not refresh.')
+        }
+      }
+      const candidateCount = alerts.find((alert) => alert.openingId === opening.id)?.candidates.length ?? 0
+      setNotice(result.opening.active
+        ? refreshFailed ? `${opening.title} is published; match alerts may be temporarily out of date.` : `${opening.title} is published. ${candidateCount} potential or closest talent profile${candidateCount === 1 ? '' : 's'} are now in the match alerts.`
+        : `${opening.title} is no longer published.`)
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Could not update this opening.')
     } finally {
@@ -2720,12 +2780,27 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
       const result = await response.json() as { application?: { id: string; status: CareerApplication['status'] }; error?: string }
       if (!response.ok || !result.application) throw new Error(result.error || 'Could not update this application.')
       setCareerApplications((current) => current.map((item) => item.id === application.id ? { ...item, status: result.application!.status } : item))
+      try {
+        await refreshCareerPool()
+      } catch (refreshError) {
+        setError(refreshError instanceof Error ? `Application status was updated, but match alerts could not refresh: ${refreshError.message}` : 'Application status was updated, but match alerts could not refresh.')
+      }
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Could not update this application.')
     } finally {
       setActingId('')
     }
   }
+
+  useEffect(() => {
+    if (!session || !canApproveAccounts) return
+    const timer = window.setInterval(() => {
+      void refreshCareerPool().catch((refreshError) => {
+        setError(refreshError instanceof Error ? refreshError.message : 'Could not refresh career match alerts.')
+      })
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [hotelId, session, canApproveAccounts])
 
   async function reviewRequest(form: HTMLFormElement, accountRequest: StaffAccountRequest, action: 'approve' | 'reject') {
     if (!session || !canApproveAccounts) return
@@ -2789,6 +2864,8 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
               <label>Role title<input name="title" maxLength={120} required placeholder="e.g. Guest Experience Manager" /></label>
               <label>Location<input name="location" maxLength={120} placeholder="Lagos, Nigeria" /></label>
               <label>Employment type<select name="employmentType" defaultValue="Full-time"><option>Full-time</option><option>Part-time</option><option>Contract</option><option>Temporary</option><option>Internship</option></select></label>
+              <label>Minimum relevant experience (years)<input name="minimumExperienceYears" type="number" min={0} max={50} defaultValue={0} required /></label>
+              <label className="career-description-field">Required skills, comma separated<input name="requiredSkills" maxLength={1200} placeholder="e.g. guest relations, Opera PMS, team leadership" /></label>
               <label className="career-description-field">Role description<textarea name="description" rows={4} minLength={40} maxLength={3000} required placeholder="Describe the responsibilities, experience, and what the successful candidate can expect." /></label>
               <label className="career-publish-check"><input name="active" type="checkbox" /> Publish immediately</label>
               <button type="submit" className="button button-primary" disabled={actingId === 'career-opening'}>{actingId === 'career-opening' ? 'Saving…' : <>Add opening <Plus size={14} /></>}</button>
@@ -2796,12 +2873,29 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
             {careerOpenings.length ? <div className="career-opening-list">{careerOpenings.map((opening) => <article className="career-opening-row" key={opening.id}><div><strong>{opening.title}</strong><span>{opening.location || 'Location to be confirmed'} · {opening.employment_type}</span></div><span className={`request-state ${opening.active ? 'request-new' : ''}`}>{opening.active ? 'Published' : 'Draft'}</span><button type="button" className="button button-outline" disabled={actingId === opening.id} onClick={() => void updateCareerOpening(opening)}>{opening.active ? 'Unpublish' : 'Publish'}</button></article>)}</div>
               : <div className="empty-state"><BriefcaseBusiness size={22} /><strong>No career openings yet</strong><span>Add a role above to publish a position on the Careers page.</span></div>}
       </section>
+      <section className="panel department-admin-panel career-match-alert-panel">
+        <div className="section-title-row"><div><h2><Bell size={18} /> Talent match alerts</h2><p>When a role is published, existing introductions are ranked against its title and required skills. This is a review aid, not an automated hiring decision.</p></div><span className="soft-count">{careerMatchAlerts.reduce((count, alert) => count + alert.candidates.filter((candidate) => candidate.score >= 30 && candidate.meetsExperienceMinimum).length, 0)} strong matches</span></div>
+        {careerMatchAlerts.length ? <div className="career-match-list">{careerMatchAlerts.map((alert) => <article className="career-match-opening" key={alert.openingId}>
+          <div className="career-match-opening-heading"><strong>{alert.openingTitle}</strong><span>{alert.candidates.filter((candidate) => candidate.score >= 30 && candidate.meetsExperienceMinimum).length} strong · closest profile also shown</span></div>
+          {alert.candidates.map((candidate, index) => <div className="career-match-candidate" key={candidate.id}>
+            <div><strong>{candidate.name}</strong><span>{candidate.desiredRole} · {candidate.yearsExperience} yrs experience</span></div>
+            <span className={`career-match-score ${candidate.score >= 30 && candidate.meetsExperienceMinimum ? 'career-match-strong' : ''}`}>{candidate.score}% {index === 0 && candidate.score < 30 ? 'closest' : 'match'}</span>
+            {candidate.resumeUrl && <a className="career-resume-link" href={candidate.resumeUrl} target="_blank" rel="noopener noreferrer">Open résumé <ExternalLink size={13} /></a>}
+            {!candidate.meetsExperienceMinimum && <small>Below minimum experience</small>}
+            {candidate.matchedSkills.length > 0 && <small>Skills: {candidate.matchedSkills.join(', ')}</small>}
+          </div>)}
+        </article>)}</div>
+          : <div className="empty-state"><Bell size={20} /><strong>No talent matches to alert</strong><span>Publish an opening to rank candidate introductions against the role requirements.</span></div>}
+      </section>
       <section className="panel department-admin-panel career-applications-panel">
             <div className="section-title-row"><div><h2>Candidate applications</h2><p>Applications are separate from employee account requests and are visible only to authorized HR staff and the General Manager.</p></div><span className="soft-count">{careerApplications.length} received</span></div>
             {careerApplications.length ? <div className="career-application-list">{careerApplications.map((application) => <article className="employee-request-card career-application-card" key={application.id}>
-              <div className="employee-request-heading"><div><span className="eyebrow">{application.hotel_career_openings?.title ?? 'Hotel career opening'}</span><h3>{application.applicant_name}</h3></div><span className="request-state request-new">{application.status === 'new' ? 'New application' : application.status[0].toUpperCase() + application.status.slice(1)}</span></div>
-              <div className="employee-request-details"><a href={`mailto:${encodeURIComponent(application.email)}`}>{application.email}</a>{application.phone && <span>{application.phone}</span>}<span>Submitted {new Date(application.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
-              <p className="employee-request-experience">{application.experience_summary}</p>
+              <div className="employee-request-heading"><div><span className="eyebrow">{application.candidate_type === 'introduction' ? 'Talent pool introduction' : application.hotel_career_openings?.title ?? 'Hotel career opening'}</span><h3>{application.applicant_name}</h3></div><span className="request-state request-new">{application.status === 'new' ? application.candidate_type === 'introduction' ? 'New profile' : 'New application' : application.status[0].toUpperCase() + application.status.slice(1)}</span></div>
+              <div className="employee-request-details"><a href={`mailto:${encodeURIComponent(application.email)}`}>{application.email}</a><span>{application.phone}</span><span>{application.candidate_location || 'Location not provided'}</span><span>Interested in: {application.desired_role}</span><span>{application.years_experience} years relevant experience</span>{application.education && <span>Education: {application.education}</span>}{application.availability_date && <span>Available from {application.availability_date}</span>}<span>Submitted {new Date(application.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
+              {application.skills.length > 0 && <p className="career-application-skills"><strong>Skills:</strong> {application.skills.join(', ')}</p>}
+              <p className="employee-request-experience"><strong>Experience</strong><br />{application.experience_summary}</p>
+              {application.cover_letter && <p className="employee-request-experience"><strong>{application.candidate_type === 'introduction' ? 'Introduction' : 'Cover letter'}</strong><br />{application.cover_letter}</p>}
+              {application.resumeUrl && <a className="career-resume-link career-application-resume" href={application.resumeUrl} target="_blank" rel="noopener noreferrer">View private résumé (link expires in 5 minutes) <ExternalLink size={14} /></a>}
               <label className="career-application-status">Update application status<select value={application.status} disabled={actingId === application.id} onChange={(event) => void updateCareerApplication(application, event.target.value as CareerApplication['status'])}><option value="new">New</option><option value="reviewing">Reviewing</option><option value="declined">Declined</option><option value="closed">Closed</option></select></label>
             </article>)}</div>
               : <div className="empty-state"><BriefcaseBusiness size={22} /><strong>No candidate applications yet</strong><span>Applications to published openings will appear here for private review.</span></div>}
@@ -3785,6 +3879,64 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     navigate(`/rooms?${params.toString()}`)
   }
 
+  async function submitCareerCandidate(formData: FormData, openingId: string | null) {
+    const resume = formData.get('resume')
+    if (!(resume instanceof File) || resume.size === 0) throw new Error('Attach your résumé as a PDF before submitting.')
+    if (resume.size > 5 * 1024 * 1024) throw new Error('Your résumé PDF must be 5 MB or smaller.')
+    if (resume.type !== 'application/pdf' || !resume.name.toLowerCase().endsWith('.pdf')) throw new Error('Your résumé must be a PDF file.')
+    const skills = String(formData.get('skills') ?? '').split(',').map((skill) => skill.trim()).filter(Boolean)
+    const payload = {
+      openingId,
+      name: String(formData.get('name') ?? ''),
+      email: String(formData.get('email') ?? ''),
+      phone: String(formData.get('phone') ?? ''),
+      location: String(formData.get('location') ?? ''),
+      desiredRole: String(formData.get('desiredRole') ?? ''),
+      yearsExperience: Number(formData.get('yearsExperience') ?? 0),
+      education: String(formData.get('education') ?? ''),
+      skills,
+      experienceSummary: String(formData.get('experienceSummary') ?? ''),
+      coverLetter: String(formData.get('coverLetter') ?? ''),
+      availabilityDate: String(formData.get('availabilityDate') ?? ''),
+      consent: formData.get('careerDataConsent') === 'on',
+    }
+    const response = await fetch('/api/public/career-applications', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/pdf',
+        'X-Career-Submission': JSON.stringify(payload),
+      },
+      body: resume,
+    })
+    const result = await response.json() as { applicationId?: string; error?: string }
+    if (!response.ok) throw new Error(result.error || 'Your career submission could not be sent.')
+    return result
+  }
+
+  async function submitCareerIntroduction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submittingEnquiry) return
+    const form = event.currentTarget
+    setSubmittingEnquiry(true)
+    try {
+      const result = await submitCareerCandidate(new FormData(form), null)
+      setActionRequest({
+        title: 'Introduction received',
+        detail: 'Your introduction and résumé are now in the private HR and General Manager talent pool. We’ll compare your stated skills and experience with future openings.',
+        nextStep: result.applicationId ? `Profile reference: ${result.applicationId}` : 'The People & Culture team can contact you if a suitable role becomes available.',
+      })
+      form.reset()
+    } catch (error) {
+      setActionRequest({
+        title: 'Introduction could not be submitted',
+        detail: error instanceof Error ? error.message : 'The career service could not save your introduction.',
+        nextStep: 'Please check the form and try again.',
+      })
+    } finally {
+      setSubmittingEnquiry(false)
+    }
+  }
+
   async function submitEnquiry(event: FormEvent<HTMLFormElement>, type: 'booking' | 'contact') {
     event.preventDefault()
     if (submittingEnquiry) return
@@ -3798,6 +3950,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     }
     const message = String(formData.get('message') ?? '').trim()
     const enquiryCategory = String(formData.get('enquiryCategory') ?? (formData.get('roomSlug') ? 'room' : 'general'))
+    const careerOpeningId = String(formData.get('openingId') ?? '')
     const contextualDetails = Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[data-enquiry-detail]'))
       .map((field) => {
         const value = field instanceof HTMLSelectElement ? field.selectedOptions[0]?.textContent ?? '' : field.value
@@ -3810,30 +3963,12 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     ].join('\n')
     setSubmittingEnquiry(true)
     try {
-      const careerOpeningId = String(formData.get('openingId') ?? '')
       if (type === 'contact' && enquiryCategory === 'careers' && careerOpeningId) {
-        const experienceSummary = [
-          String(formData.get('experience') ?? '').trim() ? `Relevant experience: ${String(formData.get('experience') ?? '').trim()}` : '',
-          message ? `Additional context: ${message}` : '',
-        ].filter(Boolean).join('\n\n')
-        const applicationResponse = await fetch('/api/public/career-applications', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            openingId: careerOpeningId,
-            name: String(formData.get('name') ?? ''),
-            email: String(formData.get('email') ?? ''),
-            phone: String(formData.get('phone') ?? ''),
-            experienceSummary,
-            consent: formData.get('careerDataConsent') === 'on',
-          }),
-        })
-        const applicationResult = await applicationResponse.json() as { applicationId?: string; error?: string }
-        if (!applicationResponse.ok) throw new Error(applicationResult.error || 'Your application could not be submitted.')
+        const applicationResult = await submitCareerCandidate(formData, careerOpeningId)
         setActionRequest({
           title: 'Application received',
-          detail: 'Your application has been added to the private Human Resources review queue. It is separate from employee account requests.',
-          nextStep: applicationResult.applicationId ? `Application reference: ${applicationResult.applicationId}` : 'The HR team will follow up using your email address.',
+          detail: 'Your application and résumé have been added to the private HR and General Manager review queue. Candidate applications are separate from employee account requests.',
+          nextStep: applicationResult.applicationId ? `Application reference: ${applicationResult.applicationId}` : 'The People & Culture team will follow up using your email address.',
         })
         form.reset()
         return
@@ -3921,7 +4056,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       form.reset()
     } catch (error) {
       setActionRequest({
-        title: enquiryCategory === 'careers' && String(formData.get('openingId') ?? '') ? 'Application could not be submitted' : 'Enquiry could not be sent',
+        title: enquiryCategory === 'careers' && careerOpeningId ? 'Application could not be submitted' : 'Enquiry could not be sent',
         detail: error instanceof Error ? error.message : 'The hotel enquiry service is currently unavailable. No message or booking request was saved.',
         nextStep: 'Please try again later or contact the hotel directly.',
       })
@@ -4373,10 +4508,31 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <div className="careers-openings-heading"><div><span className="services-feature-eyebrow">GROW WITH US</span><h2>Find your next chapter.</h2></div><p>Thoughtful hospitality begins with people who care. Explore current opportunities and share how you could contribute.</p></div>
           {careerOpenings.length ? <div className="careers-role-list">{careerOpenings.map((opening, index) => <article className="careers-role-card" key={opening.id}>
             <div className="careers-role-number">{String(index + 1).padStart(2, '0')}</div>
-            <div className="careers-role-copy"><span>{opening.location || hotelProfile.city} <i /> {opening.employment_type}</span><h3>{opening.title}</h3><p>{opening.description}</p></div>
+            <div className="careers-role-copy"><span>{opening.location || hotelProfile.city} <i /> {opening.employment_type}</span><h3>{opening.title}</h3><p>{opening.description}</p><small>{opening.minimum_experience_years ? `${opening.minimum_experience_years}+ years’ experience` : 'Experience considered'}{opening.required_skills?.length ? ` · Skills: ${opening.required_skills.join(', ')}` : ''}</small></div>
             {routeLink(`/enquiry?topic=careers&openingId=${encodeURIComponent(opening.id)}&role=${encodeURIComponent(opening.title)}`, <>Apply for this role <ArrowRight size={15} /></>, 'careers-apply-link')}
           </article>)}</div>
             : <div className="careers-empty-state"><BriefcaseBusiness size={26} /><h3>There are no open positions right now.</h3><p>We’re always glad to hear from people who share our approach to hospitality. Check back soon or send the People & Culture team a general careers enquiry.</p>{routeLink('/enquiry?topic=careers', <>Contact People & Culture <ArrowRight size={15} /></>, 'public-action-button')}</div>}
+        </section>
+        <section className="careers-introduction-section" aria-labelledby="career-introduction-title">
+          <div className="careers-introduction-heading"><span className="public-eyebrow"><i /> KEEP THE DOOR OPEN</span><h2 id="career-introduction-title">No role for you today?</h2><p>Introduce yourself and share your résumé. Your profile joins a private talent pool; HR and the General Manager can review it when a suitable opening appears.</p></div>
+          <form className="career-public-form" onSubmit={(event) => void submitCareerIntroduction(event)}>
+            <div className="career-form-section-title"><span>01</span><div><h3>Your details</h3><p>Tell us how the People & Culture team can reach you.</p></div></div>
+            <label>Full name<input name="name" autoComplete="name" maxLength={120} required /></label>
+            <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
+            <label>Phone number<input name="phone" type="tel" autoComplete="tel" maxLength={40} required /></label>
+            <label>Current location<input name="location" maxLength={120} placeholder="City, country" /></label>
+            <div className="career-form-section-title"><span>02</span><div><h3>Your experience</h3><p>These details help us compare your profile with future roles.</p></div></div>
+            <label>Role or work area of interest<input name="desiredRole" maxLength={160} placeholder="e.g. Front desk, culinary, housekeeping" required /></label>
+            <label>Years of relevant experience<input name="yearsExperience" type="number" min={0} max={60} defaultValue={0} required /></label>
+            <label>Education or professional qualification<input name="education" maxLength={160} placeholder="Optional" /></label>
+            <label className="career-form-wide">Skills, comma separated<input name="skills" maxLength={1200} placeholder="e.g. guest relations, Opera PMS, food safety" required /></label>
+            <label className="career-form-wide">Relevant experience<textarea name="experienceSummary" rows={4} minLength={20} maxLength={2000} placeholder="Summarize your relevant experience, responsibilities, and achievements." required /></label>
+            <label className="career-form-wide">A short introduction<textarea name="coverLetter" rows={4} minLength={20} maxLength={3000} placeholder="Tell us what kind of hospitality work you are looking for and why you would like to join us." required /></label>
+            <label>Earliest availability<input name="availabilityDate" type="date" min={dateInputValue()} /></label>
+            <label className="career-resume-field">Résumé (PDF, max 5 MB)<input name="resume" type="file" accept=".pdf,application/pdf" required /><small>Your résumé is stored privately and can only be opened by authorized HR and General Manager accounts.</small></label>
+            <label className="career-consent-check career-form-wide"><input name="careerDataConsent" type="checkbox" required /> I consent to the hotel securely storing these details and résumé for recruitment consideration and contacting me about suitable opportunities.</label>
+            <div className="career-form-footer"><span><ShieldCheck size={16} /> Introductions are confidential and do not create an employee account.</span><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending introduction…' : <>Introduce yourself <ArrowRight size={15} /></>}</button></div>
+          </form>
         </section>
         <section className="careers-values-band"><div><span className="public-eyebrow"><i /> OUR APPROACH</span><h2>Care is in the details.</h2><p>We value warmth, curiosity, reliability, and the quiet pride of doing the small things well. Our team creates a place where guests and colleagues can feel at home.</p></div><div className="careers-values-list"><span><i>01</i> Genuine welcome</span><span><i>02</i> Thoughtful teamwork</span><span><i>03</i> Room to grow</span></div></section>
       </> : editorialPage.slug === 'facilities' ? <>
@@ -4830,11 +4986,22 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <label>Facility you’re asking about<input name="facility" data-enquiry-detail data-enquiry-label="Facility" maxLength={120} defaultValue={searchParams.get('facility') ?? ''} placeholder="e.g. parking, Wi-Fi, or meeting facilities" required /></label>
           <label>Visit date, if known<input type="date" name="visitDate" data-enquiry-detail data-enquiry-label="Visit date" min={dateInputValue()} /></label>
         </>}
-        {requestedEnquiryTopic === 'careers' && <>{isCareerApplication && <input type="hidden" name="openingId" value={searchParams.get('openingId') ?? ''} />}
-          {!isCareerApplication && <label>Role or department of interest<input name="roleInterest" data-enquiry-detail data-enquiry-label="Role or department of interest" maxLength={120} required /></label>}
-          <label>{isCareerApplication ? 'Relevant experience and skills' : 'Relevant experience'}<textarea name="experience" data-enquiry-detail data-enquiry-label="Relevant experience" rows={4} minLength={isCareerApplication ? 20 : undefined} maxLength={isCareerApplication ? 1600 : 500} placeholder="A short overview of experience relevant to the position; do not include sensitive personal information." required={isCareerApplication} /></label>
-          {isCareerApplication && <label className="career-consent-check"><input name="careerDataConsent" type="checkbox" required /> I consent to the hotel using these details to review my application and contact me about this role.</label>}
-        </>}
+        {requestedEnquiryTopic === 'careers' && (isCareerApplication ? <>
+          <input type="hidden" name="openingId" value={searchParams.get('openingId') ?? ''} />
+          <input type="hidden" name="desiredRole" value={searchParams.get('role') ?? ''} />
+          <label>Current location<input name="location" maxLength={120} placeholder="City, country" /></label>
+          <label>Years of relevant experience<input name="yearsExperience" type="number" min={0} max={60} defaultValue={0} required /></label>
+          <label>Education or professional qualification<input name="education" maxLength={160} placeholder="Optional" /></label>
+          <label className="career-form-wide">Skills, comma separated<input name="skills" maxLength={1200} placeholder="e.g. guest relations, Opera PMS, food safety" required /></label>
+          <label className="career-form-wide">Relevant experience<textarea name="experienceSummary" rows={4} minLength={20} maxLength={2000} placeholder="Summarize your relevant experience, responsibilities, and achievements." required /></label>
+          <label className="career-form-wide">Cover letter<textarea name="coverLetter" rows={5} minLength={20} maxLength={3000} placeholder="Explain why you are interested in this role and what you would bring to the team." required /></label>
+          <label>Earliest availability<input name="availabilityDate" type="date" min={dateInputValue()} /></label>
+          <label className="career-resume-field">Résumé (PDF, max 5 MB)<input name="resume" type="file" accept=".pdf,application/pdf" required /><small>Your résumé is stored privately and can only be opened by authorized HR and General Manager accounts.</small></label>
+          <label className="career-consent-check career-form-wide"><input name="careerDataConsent" type="checkbox" required /> I consent to the hotel securely storing these details and résumé to assess this application and contact me about this role.</label>
+        </> : <>
+          <label>Role or department of interest<input name="roleInterest" data-enquiry-detail data-enquiry-label="Role or department of interest" maxLength={120} required /></label>
+          <label>Relevant experience<textarea name="experience" data-enquiry-detail data-enquiry-label="Relevant experience" rows={4} maxLength={500} placeholder="A short overview; do not include sensitive personal information." /></label>
+        </>)}
         {requestedEnquiryTopic === 'faqs' && <label>Question topic<input name="questionTopic" data-enquiry-detail data-enquiry-label="Question topic" maxLength={120} placeholder="e.g. check-in, accessibility, or hotel services" /></label>}
         {requestedEnquiryTopic === 'location' && <>
           <label>What do you need help with?<select name="arrivalHelp" data-enquiry-detail data-enquiry-label="Arrival question" defaultValue="Directions"><option>Directions</option><option>Airport or local transport</option><option>Arrival arrangements</option><option>Other</option></select></label>
@@ -4843,8 +5010,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         {requestedEnquiryTopic === 'general' && <label>Subject<input name="subject" data-enquiry-detail data-enquiry-label="Subject" maxLength={120} required /></label>}
         <label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label>
         <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
-        <label>Phone number <span className="booking-field-optional">Optional</span><input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label>
-        <label className="booking-message-field">{requestedEnquiryTopic === 'careers' ? 'Anything else you’d like us to know?' : 'Your message'}<textarea name="message" rows={5} maxLength={isCareerApplication ? 300 : requestedEnquiryTopic === 'careers' ? 1000 : 1500} placeholder={requestedEnquiryTopic === 'careers' ? 'Optional additional context; do not include identification, financial, or other sensitive information.' : 'Tell us a little more so the right team can help.'} required={!isCareerApplication} /></label>
+        <label>Phone number {!isCareerApplication && <span className="booking-field-optional">Optional</span>}<input name="phone" type="tel" autoComplete="tel" maxLength={40} required={isCareerApplication} /></label>
+        {!isCareerApplication && <label className="booking-message-field">{requestedEnquiryTopic === 'careers' ? 'Anything else you’d like us to know?' : 'Your message'}<textarea name="message" rows={5} maxLength={requestedEnquiryTopic === 'careers' ? 1000 : 1500} placeholder={requestedEnquiryTopic === 'careers' ? 'Share any additional context; please do not include sensitive personal information.' : 'Tell us a little more so the right team can help.'} required /></label>}
         <div className="booking-form-note"><ShieldCheck size={16} /> {isCareerApplication ? 'Your application is shared only with authorized Human Resources staff and the General Manager. Do not include sensitive personal information.' : 'Your enquiry is routed to the hotel team responsible for this service. We’ll use your contact details only to respond.'}</div>
         <button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending…' : <>{isCareerApplication ? 'Submit application' : enquiryConfig.submit} <ArrowRight size={16} /></>}</button>
       </form>
