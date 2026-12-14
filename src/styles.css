@@ -1930,3 +1930,98 @@ body { font-size: 108%; }
   .rooms-page .room-card-photo { filter: brightness(.82); }
   .rooms-page .room-image-copy { bottom: 0; }
 }
+
+.room-enquiry-page { min-height: 65vh; padding: 0 0 90px; background: #f4f1e9; }
+.room-enquiry-hero { min-height: 355px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, .76fr); align-items: stretch; overflow: hidden; background: #18251e; }
+.room-enquiry-hero-copy { align-self: center; padding: 53px 8.5% 57px 15%; }
+.room-enquiry-kicker { display: flex; align-items: center; gap: 9px; color: #d7be8c; font-size: 9px; letter-spacing: 1.5px; }
+.room-enquiry-kicker > i { width: 19px; height: 1px; background: #d7be8c; }
+.room-enquiry-kicker > span { margin-left: auto; color: #adb7aa; font-size: 8px; letter-spacing: 1px; }
+.room-enquiry-hero h1 { margin: 28px 0 14px; color: #f4f0e5; font-family: var(--serif); font-size: clamp(46px, 5.2vw, 72px); font-weight: 400; line-height: .98; }
+.room-enquiry-hero h1 em { color: #d7be8c; font-weight: 400; }
+.room-enquiry-hero-copy > p { max-width: 410px; margin: 0; color: #c1c9bd; font-size: 13px; line-height: 1.8; }
+.room-enquiry-hero-image { min-height: 355px; background-position: center; background-size: cover; }
+.room-enquiry-layout { max-width: 1120px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; gap: 25px; margin: 0 auto; padding: 54px 25px 0; }
+.room-enquiry-main { min-width: 0; }
+.room-enquiry-selected { max-width: none; min-height: 122px; justify-content: flex-start; gap: 17px; margin: 0 0 18px; padding: 12px 17px 12px 12px; border-color: #e2ded3; }
+.room-enquiry-selected .room-card-photo { width: 145px; height: 98px; flex-basis: 145px; }
+.room-enquiry-selected .room-enquiry-overline, .room-enquiry-overline { color: #95764b; font-size: 8px; font-weight: 700; letter-spacing: 1.5px; }
+.room-enquiry-selected h2 { margin: 6px 0 4px; font-size: 24px; }
+.room-enquiry-selected p { font-size: 11px; }
+.room-enquiry-room-icon { margin-left: auto; color: #a68150; }
+.room-enquiry-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 19px 16px; padding: 30px; border: 1px solid #e3dfd5; background: #fffefa; box-shadow: 0 20px 55px #2533260c; }
+.room-enquiry-form-heading { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 13px; padding-bottom: 12px; border-bottom: 1px solid #ece8de; }
+.room-enquiry-form-heading > span { width: 28px; height: 28px; display: grid; flex: 0 0 28px; place-items: center; border: 1px solid #d6c6a5; border-radius: 50%; color: #8d744d; font-size: 9px; }
+.room-enquiry-form-heading h2 { margin: 0 0 5px; color: #33463a; font-family: var(--serif); font-size: 22px; font-weight: 400; }
+.room-enquiry-form-heading p { margin: 0; color: #80847b; font-size: 11px; line-height: 1.5; }
+.room-enquiry-contact-heading { margin-top: 7px; }
+.room-enquiry-field { min-width: 0; display: grid; align-content: start; gap: 8px; color: #737767; font-size: 9px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+.room-enquiry-field > span { display: inline; margin-left: 4px; color: #99968b; font-size: 8px; font-weight: 400; letter-spacing: .3px; text-transform: none; }
+.room-enquiry-field input, .room-enquiry-field select, .room-enquiry-field textarea { width: 100%; min-width: 0; border: 1px solid #e3dfd5; border-radius: 2px; outline: 0; background: #fbfaf6; color: #39483d; font-family: inherit; font-size: 13px; font-weight: 400; letter-spacing: normal; text-transform: none; transition: border-color .2s ease, box-shadow .2s ease, background .2s ease; }
+.room-enquiry-field input, .room-enquiry-field select { height: 47px; padding: 0 12px; }
+.room-enquiry-field textarea { min-height: 130px; padding: 12px; line-height: 1.65; resize: vertical; }
+.room-enquiry-field input::placeholder, .room-enquiry-field textarea::placeholder { color: #a3a398; }
+.room-enquiry-field input:focus, .room-enquiry-field select:focus, .room-enquiry-field textarea:focus { border-color: #a68150; background: #fffefa; box-shadow: 0 0 0 3px #a681501c; }
+.room-enquiry-full { grid-column: 1 / -1; }
+.room-enquiry-form-footer { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 2px; padding-top: 18px; border-top: 1px solid #ece8de; }
+.room-enquiry-form-footer > span { max-width: 260px; display: flex; align-items: flex-start; gap: 8px; color: #767b71; font-size: 10px; line-height: 1.6; }
+.room-enquiry-form-footer > span svg { flex: 0 0 auto; color: #8d744d; }
+.room-enquiry-form-footer .public-book-link { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 0 17px; border: 0; background: #315b48; color: #fff; cursor: pointer; font-size: 10px; letter-spacing: .7px; text-decoration: none; transition: background .2s ease, transform .2s ease; }
+.room-enquiry-form-footer .public-book-link:hover { transform: translateY(-2px); background: #244634; }
+.room-enquiry-form-footer .public-book-link:focus-visible { outline: 3px solid #a68150; outline-offset: 3px; }
+.room-enquiry-form-footer .public-book-link:disabled { cursor: wait; opacity: .7; }
+.room-enquiry-aside { position: sticky; top: 24px; padding: 28px 24px 23px; border: 1px solid #28372c; background: #1a281f; color: #e8e8dc; }
+.room-enquiry-aside h2 { margin: 14px 0 11px; color: #f2eee3; font-family: var(--serif); font-size: 30px; font-weight: 400; line-height: 1.04; }
+.room-enquiry-aside h2 em { color: #d7be8c; font-weight: 400; }
+.room-enquiry-aside > p { color: #bbc4b8; font-size: 11px; line-height: 1.75; }
+.room-enquiry-aside ol { display: grid; gap: 0; margin: 24px 0 20px; padding: 0; list-style: none; }
+.room-enquiry-aside li { display: flex; gap: 12px; padding: 14px 0; border-top: 1px solid #ffffff20; }
+.room-enquiry-aside li > span { color: #d7be8c; font-size: 8px; letter-spacing: 1px; }
+.room-enquiry-aside li > div { display: grid; gap: 5px; }
+.room-enquiry-aside li strong { color: #f0eee4; font-size: 10px; font-weight: 600; }
+.room-enquiry-aside li small { color: #aeb8ac; font-size: 9px; line-height: 1.55; }
+.room-enquiry-aside-contact { display: flex; align-items: center; gap: 11px; padding: 15px 0; border-top: 1px solid #ffffff20; border-bottom: 1px solid #ffffff20; color: #d7be8c; }
+.room-enquiry-aside-contact > span { display: grid; gap: 4px; }
+.room-enquiry-aside-contact small { color: #aeb8ac; font-size: 7px; letter-spacing: 1.3px; }
+.room-enquiry-aside-contact a { color: #f0eee4; font-size: 12px; text-decoration: none; }
+.room-enquiry-aside > .room-enquiry-disclaimer { margin: 15px 0 0; color: #aeb8ac; font-size: 9px; line-height: 1.6; }
+.public-site[data-theme="night"] .room-enquiry-page { background: #121b16; }
+.public-site[data-theme="night"] .room-enquiry-selected { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .room-enquiry-selected h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .room-enquiry-selected p { color: #b2bdb1; }
+.public-site[data-theme="night"] .room-enquiry-form { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .room-enquiry-form-heading { border-color: #344438; }
+.public-site[data-theme="night"] .room-enquiry-form-heading h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .room-enquiry-form-heading p, .public-site[data-theme="night"] .room-enquiry-form-footer > span { color: #b2bdb1; }
+.public-site[data-theme="night"] .room-enquiry-field { color: #c4cbbf; }
+.public-site[data-theme="night"] .room-enquiry-field input, .public-site[data-theme="night"] .room-enquiry-field select, .public-site[data-theme="night"] .room-enquiry-field textarea { border-color: #46564a; background: #142019; color: #e0e5dc; color-scheme: dark; }
+.public-site[data-theme="night"] .room-enquiry-field input:focus, .public-site[data-theme="night"] .room-enquiry-field select:focus, .public-site[data-theme="night"] .room-enquiry-field textarea:focus { border-color: #c6a575; background: #17241c; }
+.public-site[data-theme="night"] .room-enquiry-field input::placeholder, .public-site[data-theme="night"] .room-enquiry-field textarea::placeholder { color: #9ba99c; }
+.public-site[data-theme="night"] .room-enquiry-form-footer { border-color: #344438; }
+
+@media (max-width: 950px) {
+  .room-enquiry-layout { grid-template-columns: minmax(0, 1fr) 270px; gap: 18px; }
+  .room-enquiry-form { padding: 24px; }
+  .room-enquiry-form-footer { align-items: flex-start; flex-direction: column; }
+  .room-enquiry-aside { padding: 24px 20px; }
+}
+@media (max-width: 700px) {
+  .room-enquiry-page { padding-bottom: 55px; }
+  .room-enquiry-hero { min-height: 0; grid-template-columns: 1fr; }
+  .room-enquiry-hero-copy { padding: 43px 7% 36px; }
+  .room-enquiry-kicker > span { font-size: 7px; }
+  .room-enquiry-hero h1 { margin-top: 24px; font-size: clamp(46px, 12vw, 64px); }
+  .room-enquiry-hero-copy > p { font-size: 12px; }
+  .room-enquiry-hero-image { min-height: 180px; }
+  .room-enquiry-layout { grid-template-columns: 1fr; gap: 18px; padding: 28px 5% 0; }
+  .room-enquiry-selected { min-height: 0; gap: 12px; padding: 10px; }
+  .room-enquiry-selected .room-card-photo { width: 95px; height: 82px; flex-basis: 95px; }
+  .room-enquiry-selected h2 { font-size: 19px; }
+  .room-enquiry-selected p { font-size: 9px; }
+  .room-enquiry-room-icon { display: none; }
+  .room-enquiry-form { grid-template-columns: 1fr; gap: 16px; padding: 21px 17px; }
+  .room-enquiry-form-heading, .room-enquiry-full, .room-enquiry-form-footer { grid-column: 1; }
+  .room-enquiry-form-heading h2 { font-size: 20px; }
+  .room-enquiry-aside { position: static; }
+  .room-enquiry-aside h2 { font-size: 27px; }
+}

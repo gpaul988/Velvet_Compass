@@ -2392,7 +2392,11 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           adults: Number(formData.get('adults') ?? formData.get('guests') ?? 1),
           children: Number(formData.get('children') ?? 0),
           rooms: Number(formData.get('rooms') ?? 1),
-          message: type === 'booking' && !message ? 'No special requests' : message,
+          message: type === 'booking' && !message
+            ? 'No special requests'
+            : type === 'contact' && formData.get('roomSlug')
+              ? `Topic: ${String(formData.get('enquiryTopic') ?? 'Room enquiry')}\n\n${message}`
+              : message,
           identityDocumentType: String(formData.get('identityDocumentType') ?? ''),
           identityDocumentNumber: String(formData.get('identityDocumentNumber') ?? ''),
           identityDocumentCountry: String(formData.get('identityDocumentCountry') ?? ''),
@@ -2822,7 +2826,53 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending secure booking request…' : <>Send booking request <ArrowRight size={16} /></>}</button>
       </form>
     </main>}
-    {pathname === '/room-enquiry' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> A ROOM THAT FEELS LIKE YOURS</span><h1>Ask about a <em>room.</em></h1><p>Tell our Front Desk and Reservations team what you would like to know. We’ll follow up using your preferred contact details.</p></div>{selectedEnquiryRoom && <div className="room-enquiry-selected"><div className={`room-card-photo ${selectedEnquiryRoom.image}`} role="img" aria-label={`${selectedEnquiryRoom.name} guest room`} /><div><span className="public-eyebrow"><i /> YOUR SELECTED ROOM</span><h2>{selectedEnquiryRoom.name}</h2><p>{selectedEnquiryRoom.detail}</p></div></div>}<form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}><label>Room or suite<select name="roomSlug" defaultValue={selectedEnquiryRoom?.slug ?? ''} required><option value="" disabled>Select a room</option>{roomCatalog.map((room) => <option value={room.slug} key={room.slug}>{room.name}</option>)}</select></label><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">What would you like to know?<textarea name="message" rows={5} maxLength={2000} placeholder="Ask about room features, availability, rates, or anything else that would help you plan." required /></label><div className="booking-form-note"><ShieldCheck size={16} /> Your enquiry is saved securely and routed to eligible Front Desk, Reservations, and hotel leadership staff. You’ll be told whether email notification succeeded. This is not a booking confirmation.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending room enquiry…' : <>Send room enquiry <ArrowRight size={16} /></>}</button></form></main>}
+    {pathname === '/room-enquiry' && <main className="public-page room-enquiry-page">
+      <section className="room-enquiry-hero">
+        <div className="room-enquiry-hero-copy">
+          <span className="room-enquiry-kicker"><i /> PERSONAL ROOM ENQUIRY <span>01 / THE VELVET HOUSE</span></span>
+          <h1>Let’s find your<br /><em>kind of room.</em></h1>
+          <p>Share what matters to you. Our Front Desk team will help with the details and get back to you personally.</p>
+        </div>
+        {selectedEnquiryRoom
+          ? <div className={`room-enquiry-hero-image ${selectedEnquiryRoom.image}`} role="img" aria-label={`${selectedEnquiryRoom.name} guest room`} />
+          : <div className="room-enquiry-hero-image public-room-one" role="img" aria-label="A thoughtfully prepared guest room" />}
+      </section>
+      <div className="room-enquiry-layout">
+        <div className="room-enquiry-main">
+          {selectedEnquiryRoom && <div className="room-enquiry-selected">
+            <div className={`room-card-photo ${selectedEnquiryRoom.image}`} role="img" aria-label={`${selectedEnquiryRoom.name} guest room`} />
+            <div><span className="room-enquiry-overline">YOUR ROOM OF INTEREST</span><h2>{selectedEnquiryRoom.name}</h2><p>{selectedEnquiryRoom.detail}</p></div>
+            <BedDouble className="room-enquiry-room-icon" size={22} aria-hidden="true" />
+          </div>}
+          <form className="room-enquiry-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}>
+            <div className="room-enquiry-form-heading"><span>01</span><div><h2>Tell us what you’re looking for</h2><p>A few details help us give you a useful answer.</p></div></div>
+            <label className="room-enquiry-field room-enquiry-full">Room or suite
+              <select name="roomSlug" defaultValue={selectedEnquiryRoom?.slug ?? ''} required>
+                <option value="" disabled>Select a room</option>{roomCatalog.map((room) => <option value={room.slug} key={room.slug}>{room.name}</option>)}
+              </select>
+            </label>
+            <label className="room-enquiry-field">What can we help with?
+              <select name="enquiryTopic" defaultValue="Availability and dates">
+                <option>Availability and dates</option><option>Rates and inclusions</option><option>Room features and amenities</option><option>Special arrangements</option><option>Something else</option>
+              </select>
+            </label>
+            <div className="room-enquiry-form-heading room-enquiry-contact-heading"><span>02</span><div><h2>Where can we reach you?</h2><p>We’ll only use these details to reply to this enquiry.</p></div></div>
+            <label className="room-enquiry-field">Your name<input name="name" autoComplete="name" maxLength={120} placeholder="Name you’d like us to use" required /></label>
+            <label className="room-enquiry-field">Email address<input name="email" type="email" autoComplete="email" maxLength={254} placeholder="you@example.com" required /></label>
+            <label className="room-enquiry-field room-enquiry-full">Phone number <span>Optional</span><input name="phone" type="tel" autoComplete="tel" maxLength={40} placeholder="+234" /></label>
+            <label className="room-enquiry-field room-enquiry-full">Your message<textarea name="message" rows={5} maxLength={1800} placeholder="Tell us what you’d like to know or any details that would help us advise you." required /></label>
+            <div className="room-enquiry-form-footer"><span><ShieldCheck size={16} /> Your details are shared only with the hotel team handling your enquiry.</span><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending your enquiry…' : <>Send room enquiry <ArrowRight size={16} /></>}</button></div>
+          </form>
+        </div>
+        <aside className="room-enquiry-aside">
+          <span className="room-enquiry-overline">A PERSONAL RESPONSE</span><h2>Consider it<br /><em>taken care of.</em></h2>
+          <p>Your enquiry goes to our Guest Services team and hotel leadership, so the right person can follow up.</p>
+          <ol><li><span>01</span><div><strong>We receive your note</strong><small>Your room and question go straight to the hotel team.</small></div></li><li><span>02</span><div><strong>We check the details</strong><small>Our team confirms current information with you.</small></div></li><li><span>03</span><div><strong>You hear from us</strong><small>We reply using the contact details you provided.</small></div></li></ol>
+          <div className="room-enquiry-aside-contact"><PhoneCall size={17} /><span><small>PREFER TO CALL?</small><a href="tel:+2348028095571">+234 802 809 5571</a></span></div>
+          <p className="room-enquiry-disclaimer">An enquiry is not a reservation. Rates and availability are confirmed by the hotel.</p>
+        </aside>
+      </div>
+    </main>}
     {pathname === '/contact' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WE’RE HERE TO HELP</span><h1>Contact the <em>hotel.</em></h1><p>Send a message to the team at The Velvet House.</p></div><form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">How can we help?<textarea name="message" rows={5} maxLength={2000} defaultValue={searchParams.get('topic') === 'careers' ? 'I would like to enquire about career opportunities at The Velvet House.' : ''} required /></label><div className="booking-form-note"><ShieldCheck size={16} /> Your message is sent securely to the hotel enquiry inbox when the backend is configured.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending message…' : <>Send message <ArrowRight size={16} /></>}</button></form><div className="editorial-content"><p>Guests with an active, verified stay can also contact the hotel team through the guest dashboard.</p><button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div></main>}
     {pathname === '/privacy' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> YOUR INFORMATION</span><h1>Privacy & <em>guest access.</em></h1><p>How access to guest services and booking details is handled in this application.</p></div><div className="editorial-content"><h2>Stay access</h2><p>Guest dashboard access requires an authenticated account linked to a reservation. The hotel platform is designed to enforce guest access against the reservation and scheduled checkout time.</p><h2>Booking information</h2><p>Booking requests may include contact details, residential and emergency-contact addresses, identification details, and optional arrival, language, accessibility, and dietary preferences. In the live system, sensitive reservation information is restricted to authorized hotel employees. Please share only details needed to arrange your stay and do not enter medical history.</p><p>This website preview is not a published legal privacy policy. The hotel must provide and review its full privacy, retention, and data-processing terms before launch.</p></div></main>}
     {!pageTitles[pathname] && !selectedRoom && pathname !== '/rooms' && <main className="public-page not-found-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET HOUSE</span><h1>We can’t find<br /><em>that page.</em></h1><p>The page may have moved, or the address may be incorrect.</p>{routeLink('/', 'Return home', 'public-book-link')}</div></main>}
