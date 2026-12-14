@@ -111,15 +111,21 @@ const previewServicePage: ServicePageContent = {
   title: 'Our Services',
   accent: 'Services',
   intro: 'Thoughtful services, shaped around the way you like to stay.',
-  heroImage: '/images/rooms/rooms-banner.jpg',
+  heroImage: '/images/services/services-hero.jpg',
   active: false,
   features: [
-    { eyebrow: 'DISCOVER', title: 'The Restaurant & Bar', description: 'Settle in for thoughtful dining, seasonal flavours, and a welcoming bar. Explore the restaurant and bar, or contact the team to confirm menus, hours, and table availability.', image: '/images/rooms/service-breakfast.jpg', link: '/restaurant', action: 'Explore Restaurant & Bar' },
-    { eyebrow: 'EXPERIENCES', title: 'Spa Center', description: 'Make room to slow down with restorative treatments and thoughtful care. Discover Spa & Wellness and contact the team to confirm treatments and appointment availability.', image: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1800&q=85', link: '/spa', action: 'Discover Spa & Wellness' },
-    { eyebrow: 'MODERN', title: 'Fitness Center', description: 'Keep to your own rhythm with space for movement during your stay. Ask our Spa & Wellness team about fitness facilities, access, and available equipment.', image: 'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1400&q=85', link: '/enquiry?topic=fitness', action: 'Ask about Fitness & Movement' },
-    { eyebrow: 'EXPERIENCES', title: 'The Health Club & Pool', description: 'Find time to recharge with a refreshing visit to the health club and pool. Contact the team to confirm current opening hours, access, and guest arrangements.', image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1400&q=85', link: '/enquiry?topic=pool', action: 'Explore Health Club & Pool' },
+    { eyebrow: 'DISCOVER', title: 'The Restaurant & Bar', description: 'Settle in for thoughtful dining, seasonal flavours, and a welcoming bar. Explore the restaurant and bar, or contact the team to confirm menus, hours, and table availability.', image: '/images/services/restaurant-bar.jpg', link: '/restaurant', action: 'Explore Restaurant & Bar' },
+    { eyebrow: 'EXPERIENCES', title: 'Spa Center', description: 'Make room to slow down with restorative treatments and thoughtful care. Discover Spa & Wellness and contact the team to confirm treatments and appointment availability.', image: '/images/services/spa-retreat.jpg', link: '/spa', action: 'Discover Spa & Wellness' },
+    { eyebrow: 'MODERN', title: 'Fitness Center', description: 'Keep to your own rhythm with space for movement during your stay. Ask our Spa & Wellness team about fitness facilities, access, and available equipment.', image: '/images/services/fitness-studio.jpg', link: '/enquiry?topic=fitness', action: 'Ask about Fitness & Movement' },
+    { eyebrow: 'EXPERIENCES', title: 'The Health Club & Pool', description: 'Find time to recharge with a refreshing visit to the health club and pool. Contact the team to confirm current opening hours, access, and guest arrangements.', image: '/images/services/pool-club.jpg', link: '/enquiry?topic=pool', action: 'Explore Health Club & Pool' },
   ],
 }
+const legacyServiceFeatureImages = [
+  '/images/rooms/service-breakfast.jpg',
+  'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1800&q=85',
+  'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1400&q=85',
+  'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1400&q=85',
+]
 
 function requestAction(title: string, detail: string, nextStep: string) {
   window.dispatchEvent(new CustomEvent<ActionRequest>('vc:action', { detail: { title, detail, nextStep } }))
@@ -2768,7 +2774,11 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
           const features = previewServicePage.features.map((defaultFeature, index) => {
             const storedFeature = data.features[index]
             return isServicePageFeature(storedFeature) && storedFeature.title === defaultFeature.title
-              ? { ...defaultFeature, description: storedFeature.description, image: storedFeature.image }
+              ? {
+                ...defaultFeature,
+                description: storedFeature.description,
+                image: storedFeature.image === legacyServiceFeatureImages[index] ? defaultFeature.image : storedFeature.image,
+              }
               : { ...defaultFeature }
           })
           setContent({
@@ -2776,7 +2786,7 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
             title: data.title,
             accent: data.accent,
             intro: data.intro,
-            heroImage: data.hero_image,
+            heroImage: data.hero_image === '/images/rooms/rooms-banner.jpg' ? previewServicePage.heroImage : data.hero_image,
             features,
             active: data.active,
           })
@@ -4164,15 +4174,23 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       {editorialPageError && <div className="page-empty-state" role="alert"><CircleHelp size={25} /><h2>We couldn’t load this page</h2><p>The hotel page service is unavailable right now. Please try again.</p><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
       {editorialPage?.slug === pathname.slice(1) && (editorialPage.slug === 'services' && editorialPage.features?.length ? <>
         <section className="services-page-banner" aria-labelledby="services-page-title">
-          <img className="services-page-banner-image" src={editorialPage.heroImage || '/images/rooms/rooms-banner.jpg'} alt="" />
+          <img className="services-page-banner-image" src={editorialPage.heroImage || '/images/services/services-hero.jpg'} alt="" />
           <span className="services-page-banner-shade" />
-          <div className="services-page-banner-copy"><span>{editorialPage.eyebrow}</span><h1 id="services-page-title">{editorialPage.title}</h1></div>
+          <div className="services-page-banner-copy">
+            <span>{editorialPage.eyebrow}</span>
+            <h1 id="services-page-title">{editorialPage.title}</h1>
+            <p>{editorialPage.intro}</p>
+            <a className="services-page-banner-link" href="#services-offerings">Explore our experiences <ArrowRight size={15} /></a>
+          </div>
           {!editorialPage.published && <span className="services-page-preview-flag">HOTEL PREVIEW · DETAILS TO BE CONFIRMED</span>}
         </section>
-        <section className="services-feature-list" aria-label="Hotel services">
+        <section className="services-feature-list" id="services-offerings" aria-label="Hotel services">
           <div className="services-feature-container">
             {editorialPage.features.map((feature, index) => <article className="services-feature-row" key={`${feature.title}-${index}`}>
-              {routeLink(feature.link, <img src={feature.image} alt={`${feature.title} at the hotel`} loading={index < 2 ? 'eager' : 'lazy'} /> , 'services-feature-image')}
+              {routeLink(feature.link, <>
+                <img src={feature.image} alt={`${feature.title} at the hotel`} loading={index < 2 ? 'eager' : 'lazy'} />
+                <span className="services-feature-image-index" aria-hidden="true">0{index + 1} <i /> 04</span>
+              </>, 'services-feature-image')}
               <div className="services-feature-copy"><div className="services-feature-content"><span className="services-feature-eyebrow">{feature.eyebrow}</span><h2>{feature.title}</h2><p>{feature.description}</p>{routeLink(feature.link, <>{feature.action} <ArrowRight size={15} /></>, 'services-feature-link')}</div></div>
             </article>)}
           </div>

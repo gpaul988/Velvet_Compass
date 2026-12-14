@@ -125,12 +125,12 @@ const publicEditorialPages = {
     title: 'Our Services',
     accent: 'Services',
     intro: 'Thoughtful services, shaped around the way you like to stay.',
-    heroImage: '/images/rooms/rooms-banner.jpg',
+    heroImage: '/images/services/services-hero.jpg',
     features: [
-      { eyebrow: 'DISCOVER', title: 'The Restaurant & Bar', description: 'Settle in for thoughtful dining, seasonal flavours, and a welcoming bar. Explore the restaurant and bar, or contact the team to confirm menus, hours, and table availability.', image: '/images/rooms/service-breakfast.jpg', link: '/restaurant', action: 'Explore Restaurant & Bar' },
-      { eyebrow: 'EXPERIENCES', title: 'Spa Center', description: 'Make room to slow down with restorative treatments and thoughtful care. Discover Spa & Wellness and contact the team to confirm treatments and appointment availability.', image: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1800&q=85', link: '/spa', action: 'Discover Spa & Wellness' },
-      { eyebrow: 'MODERN', title: 'Fitness Center', description: 'Keep to your own rhythm with space for movement during your stay. Ask our Spa & Wellness team about fitness facilities, access, and available equipment.', image: 'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1400&q=85', link: '/enquiry?topic=fitness', action: 'Ask about Fitness & Movement' },
-      { eyebrow: 'EXPERIENCES', title: 'The Health Club & Pool', description: 'Find time to recharge with a refreshing visit to the health club and pool. Contact the team to confirm current opening hours, access, and guest arrangements.', image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1400&q=85', link: '/enquiry?topic=pool', action: 'Explore Health Club & Pool' },
+      { eyebrow: 'DISCOVER', title: 'The Restaurant & Bar', description: 'Settle in for thoughtful dining, seasonal flavours, and a welcoming bar. Explore the restaurant and bar, or contact the team to confirm menus, hours, and table availability.', image: '/images/services/restaurant-bar.jpg', link: '/restaurant', action: 'Explore Restaurant & Bar' },
+      { eyebrow: 'EXPERIENCES', title: 'Spa Center', description: 'Make room to slow down with restorative treatments and thoughtful care. Discover Spa & Wellness and contact the team to confirm treatments and appointment availability.', image: '/images/services/spa-retreat.jpg', link: '/spa', action: 'Discover Spa & Wellness' },
+      { eyebrow: 'MODERN', title: 'Fitness Center', description: 'Keep to your own rhythm with space for movement during your stay. Ask our Spa & Wellness team about fitness facilities, access, and available equipment.', image: '/images/services/fitness-studio.jpg', link: '/enquiry?topic=fitness', action: 'Ask about Fitness & Movement' },
+      { eyebrow: 'EXPERIENCES', title: 'The Health Club & Pool', description: 'Find time to recharge with a refreshing visit to the health club and pool. Contact the team to confirm current opening hours, access, and guest arrangements.', image: '/images/services/pool-club.jpg', link: '/enquiry?topic=pool', action: 'Explore Health Club & Pool' },
     ],
     published: false,
     sections: [],
@@ -180,6 +180,13 @@ const publicEditorialPages = {
     ],
   },
 }
+
+const legacyServiceFeatureImages = [
+  '/images/rooms/service-breakfast.jpg',
+  'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1800&q=85',
+  'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1400&q=85',
+  'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1400&q=85',
+]
 
 function loadEnvironmentFile(filePath) {
   let contents
@@ -1590,7 +1597,11 @@ async function handleApiRequest(request, response) {
           || savedFeature.title !== defaultFeature.title
           || typeof savedFeature.description !== 'string'
           || typeof savedFeature.image !== 'string') return defaultFeature
-        return { ...defaultFeature, description: savedFeature.description, image: savedFeature.image }
+        return {
+          ...defaultFeature,
+          description: savedFeature.description,
+          image: savedFeature.image === legacyServiceFeatureImages[index] ? defaultFeature.image : savedFeature.image,
+        }
       })
       return sendJson(response, 200, {
         mode: 'live',
@@ -1600,7 +1611,7 @@ async function handleApiRequest(request, response) {
           title: data.title,
           accent: data.accent,
           intro: data.intro,
-          heroImage: data.hero_image,
+          heroImage: data.hero_image === '/images/rooms/rooms-banner.jpg' ? publicEditorialPages.services.heroImage : data.hero_image,
           features,
           sections: [],
           cards: [],
