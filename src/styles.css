@@ -697,6 +697,11 @@ a { color: inherit; }
 .booking-form > button { grid-column: 1 / -1; justify-self: start; border: 0; cursor: pointer; }
 .booking-form > button:disabled { cursor: wait; opacity: .65; }
 .booking-message-field { grid-column: 1 / -1; }
+.room-enquiry-selected { max-width: 874px; display: flex; align-items: center; gap: 20px; margin: 0 auto 22px; padding: 14px; border: 1px solid #e2ded3; background: #fffefa; }
+.room-enquiry-selected .room-card-photo { width: 180px; height: 128px; flex: 0 0 180px; background-position: center; background-size: cover; }
+.room-enquiry-selected .public-eyebrow { color: #8d744d; font-size: 9px; }
+.room-enquiry-selected h2 { margin: 7px 0 5px; color: #344639; font-family: var(--serif); font-size: 25px; font-weight: 400; }
+.room-enquiry-selected p { margin: 0; color: #747b70; font-size: 12px; }
 .booking-search { border-radius: 4px 18px 4px 18px; box-shadow: 0 22px 54px #18291e24; }
 .booking-search label { min-width: 0; }
 .booking-search input:focus-visible, .booking-search select:focus-visible { outline: 2px solid #a68150; outline-offset: 3px; }
@@ -1255,6 +1260,9 @@ a { color: inherit; }
 .public-site[data-theme="night"] .booking-form, .public-site[data-theme="night"] .room-detail-content aside, .public-site[data-theme="night"] .page-empty-state { border-color: #344438; background: #1c2921; }
 .public-site[data-theme="night"] .booking-form label, .public-site[data-theme="night"] .booking-form input, .public-site[data-theme="night"] .booking-form select, .public-site[data-theme="night"] .booking-form textarea, .public-site[data-theme="night"] .booking-form-note { border-color: #3a493d; background: #17221b; color: #d9e0d5; }
 .public-site[data-theme="night"] .booking-form input::placeholder, .public-site[data-theme="night"] .booking-form textarea::placeholder { color: #9ba99c; }
+.public-site[data-theme="night"] .room-enquiry-selected { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .room-enquiry-selected h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .room-enquiry-selected p { color: #b2bdb1; }
 .public-site[data-theme="night"] .guest-booking-form { border-color: #3a493d; background: radial-gradient(ellipse at 100% 0, #b9955515 0, transparent 37%), #1c2921; box-shadow: 0 24px 70px #0003; }
 .public-site[data-theme="night"] .guest-booking-section { border-color: #3a493d; background: #19251e; }
 .public-site[data-theme="night"] .guest-booking-section-title { border-color: #3a493d; color: #d3b77f; }
@@ -1798,6 +1806,10 @@ body { font-size: 108%; }
 }
 
 @media (max-width: 700px) {
+  .room-enquiry-selected { align-items: flex-start; gap: 14px; padding: 11px; }
+  .room-enquiry-selected .room-card-photo { width: 112px; height: 100px; flex-basis: 112px; }
+  .room-enquiry-selected h2 { font-size: 21px; }
+  .room-enquiry-selected p { font-size: 11px; line-height: 1.55; }
   .rooms-page .rooms-masthead { height: 52vh; min-height: 350px; max-height: 450px; }
   .rooms-page .rooms-masthead-copy { width: 88%; }
   .rooms-page .rooms-masthead-copy h1 { font-size: clamp(40px, 10vw, 56px); }

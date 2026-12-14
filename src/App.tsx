@@ -25,9 +25,6 @@ type AuthPortal = 'staff' | 'guest'
 type RoomOption = { id: string; label: string; baseRate: number }
 type ActionRequest = { title: string; detail: string; nextStep: string }
 type PublicRoom = { id?: string; slug: string; name: string; detail: string; price: string; image: string; description: string; features: string[]; maxGuests: number; baseRate: number }
-const roomServiceEnquiryMessages: Record<string, string> = {
-  'room-services': 'I would like to enquire about additional room services and current availability and pricing.',
-}
 type PublicAvailability = { mode: 'live' | 'preview' | 'offline'; liveAvailability: boolean; rooms: { slug: string; availableRooms: number; available: boolean }[] }
 type DepartmentAccess = { access_level: 'general_manager' | 'managing_director' | 'department_manager' | 'subsection_manager' | 'department_staff'; department: string | null; subsection: string | null; permissions: string[] }
 type HotelDepartment = { code: string; name: string; description: string; sort_order: number }
@@ -2174,6 +2171,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     '/location': 'Location | The Velvet House',
     '/booking': 'Plan Your Stay | The Velvet House',
     '/contact': 'Contact | The Velvet House',
+    '/room-enquiry': 'Room Enquiry | The Velvet House',
     '/privacy': 'Privacy | The Velvet House',
   }
 
@@ -2388,6 +2386,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           email: String(formData.get('email') ?? ''),
           phone: String(formData.get('phone') ?? ''),
           roomSlug: String(formData.get('roomSlug') ?? ''),
+          roomName: String((form.querySelector('[name="roomSlug"]') as HTMLSelectElement | null)?.selectedOptions[0]?.textContent ?? ''),
           checkIn,
           checkOut,
           adults: Number(formData.get('adults') ?? formData.get('guests') ?? 1),
@@ -2426,13 +2425,20 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           },
         }),
       })
-      const result = await response.json() as { received?: boolean; enquiryId?: string; error?: string }
+      const result = await response.json() as { received?: boolean; enquiryId?: string; notificationStatus?: 'sent' | 'failed'; error?: string }
       if (!response.ok) throw new Error(result.error || 'The hotel could not receive your enquiry.')
+      const isRoomEnquiry = type === 'contact' && Boolean(String(formData.get('roomSlug') ?? ''))
       setActionRequest({
-        title: type === 'booking' ? 'Enquiry received' : 'Message received',
+        title: type === 'booking' ? 'Enquiry received' : isRoomEnquiry ? 'Room enquiry received' : 'Message received',
         detail: type === 'booking'
           ? 'Your booking enquiry has been sent to the hotel team. This is a request only; your stay is not confirmed until the hotel responds.'
-          : 'Your message has been sent to the hotel team.',
+          : isRoomEnquiry && result.notificationStatus === 'failed'
+            ? 'Your room enquiry was saved, but the hotel team could not be notified automatically. Please contact the hotel directly to ensure a timely response.'
+            : isRoomEnquiry && result.notificationStatus === 'sent'
+              ? 'Your room enquiry was sent to the Front Desk, Reservations, and hotel leadership.'
+              : isRoomEnquiry
+                ? 'Your room enquiry was saved, but delivery to the hotel team could not be confirmed. Please contact the hotel directly to ensure a timely response.'
+              : 'Your message has been sent to the hotel team.',
         nextStep: result.enquiryId ? `Reference: ${result.enquiryId}` : 'The hotel team will follow up using the email address you provided.',
       })
       form.reset()
@@ -2467,6 +2473,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const isRoomPreview = roomDataMode !== 'live' || rooms.length === 0
   const roomCatalog = isRoomPreview ? previewPublicRooms : rooms
   const selectedRoom = roomCatalog.find((room) => room.slug === roomSlug)
+  const requestedEnquiryRoomSlug = pathname === '/room-enquiry' ? searchParams.get('room') ?? '' : ''
+  const selectedEnquiryRoom = roomCatalog.find((room) => room.slug === requestedEnquiryRoomSlug)
   const displayedRooms = !isRoomPreview && availability?.mode === 'live' && availability.liveAvailability
     ? roomCatalog.filter((room) => availability.rooms.some((result) => result.slug === room.slug && result.available))
     : roomCatalog
@@ -2511,7 +2519,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
                   <div className="public-room-image" role="group" aria-label={`${room.name} at The Velvet House`}>
                     <div className={`room-card-photo ${room.image}`} role="img" aria-label={`${room.name} guest room`} />
                     {isRoomPreview
-                      ? routeLink('/contact?topic=room-services', 'Enquire', 'room-image-book')
+                      ? routeLink(`/room-enquiry?room=${encodeURIComponent(room.slug)}`, 'Enquire', 'room-image-book')
                       : routeLink(`/booking?room=${room.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, 'Book', 'room-image-book')}
                     <div className="room-image-copy">
                       <span className="room-card-price">{room.price}</span>
@@ -2648,7 +2656,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <div className="room-detail-section-heading"><span className="public-eyebrow"><i /> THE DETAILS</span><h2>Thoughtful in<br /><em>every way.</em></h2></div>
           <ul>{selectedRoom.features.map((feature, index) => <li key={`${feature}-${index}`}><span>{String(index + 1).padStart(2, '0')}</span><strong>{feature}</strong><ArrowUpRight size={15} /></li>)}</ul>
         </section>
-        <div className="room-detail-bottom-nav">{routeLink('/rooms', <> <ArrowRight size={14} /> Back to all rooms</>, 'room-detail-back room-detail-back-dark')}{routeLink('/contact', <>Ask us about your stay <ArrowRight size={15} /></>, 'home-text-link')}</div>
+        <div className="room-detail-bottom-nav">{routeLink('/rooms', <> <ArrowRight size={14} /> Back to all rooms</>, 'room-detail-back room-detail-back-dark')}{routeLink(`/room-enquiry?room=${encodeURIComponent(selectedRoom.slug)}`, <>Ask us about this room <ArrowRight size={15} /></>, 'home-text-link')}</div>
       </div>
     </main>}
     {['/services', '/facilities', '/careers', '/faqs'].includes(pathname) && <main className={`public-page editorial-page public-editorial-route public-${pathname.slice(1)}-page`}>
@@ -2814,7 +2822,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending secure booking request…' : <>Send booking request <ArrowRight size={16} /></>}</button>
       </form>
     </main>}
-    {pathname === '/contact' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WE’RE HERE TO HELP</span><h1>Contact the <em>hotel.</em></h1><p>Send a message to the team at The Velvet House.</p></div><form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">How can we help?<textarea name="message" rows={5} maxLength={2000} defaultValue={roomServiceEnquiryMessages[searchParams.get('topic') ?? ''] ?? (searchParams.get('topic') === 'careers' ? 'I would like to enquire about career opportunities at The Velvet House.' : '')} required /></label><div className="booking-form-note"><ShieldCheck size={16} /> Your message is sent securely to the hotel enquiry inbox when the backend is configured.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending message…' : <>Send message <ArrowRight size={16} /></>}</button></form><div className="editorial-content"><p>Guests with an active, verified stay can also contact the hotel team through the guest dashboard.</p><button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div></main>}
+    {pathname === '/room-enquiry' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> A ROOM THAT FEELS LIKE YOURS</span><h1>Ask about a <em>room.</em></h1><p>Tell our Front Desk and Reservations team what you would like to know. We’ll follow up using your preferred contact details.</p></div>{selectedEnquiryRoom && <div className="room-enquiry-selected"><div className={`room-card-photo ${selectedEnquiryRoom.image}`} role="img" aria-label={`${selectedEnquiryRoom.name} guest room`} /><div><span className="public-eyebrow"><i /> YOUR SELECTED ROOM</span><h2>{selectedEnquiryRoom.name}</h2><p>{selectedEnquiryRoom.detail}</p></div></div>}<form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}><label>Room or suite<select name="roomSlug" defaultValue={selectedEnquiryRoom?.slug ?? ''} required><option value="" disabled>Select a room</option>{roomCatalog.map((room) => <option value={room.slug} key={room.slug}>{room.name}</option>)}</select></label><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">What would you like to know?<textarea name="message" rows={5} maxLength={2000} placeholder="Ask about room features, availability, rates, or anything else that would help you plan." required /></label><div className="booking-form-note"><ShieldCheck size={16} /> Your enquiry is saved securely and routed to eligible Front Desk, Reservations, and hotel leadership staff. You’ll be told whether email notification succeeded. This is not a booking confirmation.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending room enquiry…' : <>Send room enquiry <ArrowRight size={16} /></>}</button></form></main>}
+    {pathname === '/contact' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WE’RE HERE TO HELP</span><h1>Contact the <em>hotel.</em></h1><p>Send a message to the team at The Velvet House.</p></div><form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">How can we help?<textarea name="message" rows={5} maxLength={2000} defaultValue={searchParams.get('topic') === 'careers' ? 'I would like to enquire about career opportunities at The Velvet House.' : ''} required /></label><div className="booking-form-note"><ShieldCheck size={16} /> Your message is sent securely to the hotel enquiry inbox when the backend is configured.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending message…' : <>Send message <ArrowRight size={16} /></>}</button></form><div className="editorial-content"><p>Guests with an active, verified stay can also contact the hotel team through the guest dashboard.</p><button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div></main>}
     {pathname === '/privacy' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> YOUR INFORMATION</span><h1>Privacy & <em>guest access.</em></h1><p>How access to guest services and booking details is handled in this application.</p></div><div className="editorial-content"><h2>Stay access</h2><p>Guest dashboard access requires an authenticated account linked to a reservation. The hotel platform is designed to enforce guest access against the reservation and scheduled checkout time.</p><h2>Booking information</h2><p>Booking requests may include contact details, residential and emergency-contact addresses, identification details, and optional arrival, language, accessibility, and dietary preferences. In the live system, sensitive reservation information is restricted to authorized hotel employees. Please share only details needed to arrange your stay and do not enter medical history.</p><p>This website preview is not a published legal privacy policy. The hotel must provide and review its full privacy, retention, and data-processing terms before launch.</p></div></main>}
     {!pageTitles[pathname] && !selectedRoom && pathname !== '/rooms' && <main className="public-page not-found-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET HOUSE</span><h1>We can’t find<br /><em>that page.</em></h1><p>The page may have moved, or the address may be incorrect.</p>{routeLink('/', 'Return home', 'public-book-link')}</div></main>}
     <footer className="public-footer">

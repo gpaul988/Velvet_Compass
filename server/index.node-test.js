@@ -68,6 +68,21 @@ test('booking validation requires a primary guest phone and contact requests do 
     phone: '',
     message: 'Please contact me.',
   }), null)
+  assert.equal(validateEnquiry({
+    type: 'contact',
+    name: 'Guest Example',
+    email: 'guest@example.com',
+    roomSlug: 'garden-room',
+    roomName: 'The Garden Room',
+    message: 'Please tell me about this room.',
+  }), null)
+  assert.match(validateEnquiry({
+    type: 'contact',
+    name: 'Guest Example',
+    email: 'guest@example.com',
+    roomSlug: '../other',
+    message: 'Please contact me.',
+  }), /valid room/i)
 })
 
 test('staff provisioning endpoints fail closed and direct account creation is retired', async () => {

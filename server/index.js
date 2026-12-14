@@ -186,7 +186,7 @@ function isValidPhoneNumber(value) {
 
 export function validateEnquiry(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'Enter valid enquiry details.'
-  const { name, email, phone = '', roomSlug = '', checkIn = '', checkOut = '', message, type = 'booking' } = payload
+  const { name, email, phone = '', roomSlug = '', roomName = '', checkIn = '', checkOut = '', message, type = 'booking' } = payload
   const adults = Number(payload.adults ?? payload.guests ?? 1)
   const children = Number(payload.children ?? 0)
   const requestedRooms = Number(payload.rooms ?? 1)
@@ -195,10 +195,12 @@ export function validateEnquiry(payload) {
   if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'Enter a valid email address.'
   if (typeof phone !== 'string' || phone.length > 40) return 'Phone number must be 40 characters or fewer.'
   if (typeof roomSlug !== 'string' || roomSlug.length > 100) return 'Choose a valid room.'
+  if (typeof roomName !== 'string' || roomName.length > 120) return 'Room name must be 120 characters or fewer.'
   if (!Number.isInteger(adults) || adults < 1 || adults > 20) return 'Adult count must be between 1 and 20.'
   if (!Number.isInteger(children) || children < 0 || children > 20) return 'Child count must be between 0 and 20.'
   if (!Number.isInteger(requestedRooms) || requestedRooms < 1 || requestedRooms > 10) return 'Room count must be between 1 and 10.'
   if (typeof message !== 'string' || message.trim().length > 2000 || (type === 'contact' && message.trim().length < 1)) return 'Message must be 2,000 characters or fewer and is required for contact enquiries.'
+  if (type === 'contact' && roomSlug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(roomSlug)) return 'Choose a valid room.'
   if (type === 'booking') {
     if (!isValidPhoneNumber(phone)) return 'Enter a valid primary guest phone number.'
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(roomSlug)) return 'Choose a room before sending a booking enquiry.'
@@ -385,6 +387,45 @@ async function sendStaffAccountRequestNotification({ email, displayName, departm
     html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>A hotel team access request needs review.</h1><p>${safeName} has requested consideration for a position in ${safeDepartment} at ${safeHotelName}.</p><p>Review the application in the protected People &amp; Culture workspace. No employee login is created until an authorized General Manager or HR manager approves it.</p><p><a href="${escapeHtml(reviewUrl)}">Open the hotel team workspace</a></p></div>`,
     text: `${displayName} has requested consideration for a position in ${department} at ${hotelName}. Review it in the protected People & Culture workspace. No employee login is created until an authorized General Manager or HR manager approves it: ${reviewUrl}`,
   })
+}
+
+async function notifyRoomEnquiry({ enquiryId, targetHotelId, hotelName, guestName, guestEmail, guestPhone, roomName, message }) {
+  if (!supabase) return { status: 'failed', error: 'Hotel staff notifications are not configured.' }
+  const { data: members, error: membersError } = await supabase.from('hotel_members')
+    .select('user_id, department, access_level')
+    .eq('hotel_id', targetHotelId)
+    .eq('active', true)
+  if (membersError) return { status: 'failed', error: 'Could not load eligible hotel enquiry recipients.' }
+
+  const recipients = (members || []).filter((member) =>
+    member.department === 'guest_services'
+      || ['general_manager', 'managing_director'].includes(member.access_level))
+  const recipientLookups = await Promise.all(recipients.map(async (member) => {
+    const { data, error } = await supabase.auth.admin.getUserById(member.user_id)
+    return { email: error ? null : data.user?.email?.trim().toLowerCase() || null, failed: Boolean(error) }
+  }))
+  const emails = [...new Set(recipientLookups.map((result) => result.email).filter(Boolean))]
+  if (!emails.length) return { status: 'failed', error: 'No eligible Front Desk, Reservations, or hotel leader email addresses are available.' }
+
+  const safeHotelName = escapeHtml(hotelName)
+  const safeGuestName = escapeHtml(guestName)
+  const safeGuestEmail = escapeHtml(guestEmail)
+  const safeGuestPhone = escapeHtml(guestPhone || 'Not provided')
+  const safeRoomName = escapeHtml(roomName)
+  const safeMessage = escapeHtml(message)
+  const staffUrl = `${publicSiteUrl}/`
+  const deliveryResults = await Promise.allSettled(emails.map((email) => sendEmail({
+    to: email,
+    subject: `Room enquiry · ${safeRoomName} · ${safeHotelName}`,
+    idempotencyKey: `room-enquiry-${enquiryId}-${createHash('sha256').update(email).digest('hex').slice(0, 12)}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>A room enquiry needs a reply.</h1><p>A guest has asked about <strong>${safeRoomName}</strong> at ${safeHotelName}.</p><p><strong>Guest:</strong> ${safeGuestName}<br><strong>Email:</strong> ${safeGuestEmail}<br><strong>Phone:</strong> ${safeGuestPhone}</p><p style="white-space:pre-wrap"><strong>Message:</strong><br>${safeMessage}</p><p><a href="${escapeHtml(staffUrl)}">Open the hotel team workspace</a></p></div>`,
+    text: `A guest has asked about ${roomName} at ${hotelName}.\nGuest: ${guestName}\nEmail: ${guestEmail}\nPhone: ${guestPhone || 'Not provided'}\n\nMessage:\n${message}\n\nOpen the hotel team workspace: ${staffUrl}`,
+  })))
+  const failedDeliveries = deliveryResults.filter((result) => result.status === 'rejected').length
+  if (failedDeliveries || recipientLookups.some((result) => result.failed || !result.email)) {
+    return { status: 'failed', error: 'One or more eligible hotel staff notifications could not be delivered.' }
+  }
+  return { status: 'sent', error: null }
 }
 
 async function sendBookingConfirmation(outboxId) {
@@ -1368,8 +1409,10 @@ async function handleApiRequest(request, response) {
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
 
-      let requestedRoomType = payload.roomSlug || null
-      if (payload.type !== 'contact' && payload.roomSlug) {
+      let requestedRoomType = payload.roomSlug
+        ? payload.roomName?.trim() || payload.roomSlug.replaceAll('-', ' ')
+        : null
+      if (payload.roomSlug) {
         const { data: roomTypes, error: roomTypeError } = await supabase
           .from('room_types')
           .select('name, max_guests')
@@ -1377,11 +1420,16 @@ async function handleApiRequest(request, response) {
           .eq('active', true)
         if (roomTypeError) return sendJson(response, 502, { error: 'Could not verify the selected room.' })
         const selectedRoom = (roomTypes || []).find((room) => slugify(room.name) === payload.roomSlug)
-        if (!selectedRoom) return sendJson(response, 400, { error: 'The selected room is not available for enquiries.' })
-        const totalGuests = Number(payload.adults ?? payload.guests ?? 1) + Number(payload.children ?? 0)
-        const roomsRequested = Number(payload.rooms ?? 1)
-        if (Math.ceil(totalGuests / roomsRequested) > selectedRoom.max_guests) return sendJson(response, 400, { error: 'The selected room does not support that number of guests across the requested rooms.' })
-        requestedRoomType = selectedRoom.name
+        if (selectedRoom) {
+          if (payload.type !== 'contact') {
+            const totalGuests = Number(payload.adults ?? payload.guests ?? 1) + Number(payload.children ?? 0)
+            const roomsRequested = Number(payload.rooms ?? 1)
+            if (Math.ceil(totalGuests / roomsRequested) > selectedRoom.max_guests) return sendJson(response, 400, { error: 'The selected room does not support that number of guests across the requested rooms.' })
+          }
+          requestedRoomType = selectedRoom.name
+        } else if (payload.type !== 'contact') {
+          return sendJson(response, 400, { error: 'The selected room is not available for enquiries.' })
+        }
       }
 
       const { data, error } = await supabase.rpc('submit_public_hotel_enquiry', {
@@ -1427,6 +1475,44 @@ async function handleApiRequest(request, response) {
       if (error) return sendJson(response, 502, { error: 'Could not save your enquiry. Please try again later.' })
       const savedEnquiry = Array.isArray(data) ? data[0] : null
       if (!savedEnquiry?.enquiry_id) return sendJson(response, 502, { error: 'Enquiry submission did not return a confirmation reference.' })
+      if (payload.type === 'contact' && payload.roomSlug) {
+        let notification
+        try {
+          notification = await notifyRoomEnquiry({
+            enquiryId: savedEnquiry.enquiry_id,
+            targetHotelId: hotelId,
+            hotelName: hotel.name,
+            guestName: payload.name.trim(),
+            guestEmail: payload.email.trim().toLowerCase(),
+            guestPhone: payload.phone.trim(),
+            roomName: requestedRoomType,
+            message: payload.message.trim(),
+          })
+        } catch (error) {
+          console.error('Room enquiry staff notification failed:', error)
+          notification = { status: 'failed', error: 'Hotel staff could not be notified.' }
+        }
+        try {
+          const { error: notificationUpdateError } = await supabase.from('public_hotel_enquiries')
+            .update({
+              notification_status: notification.status,
+              notification_error: notification.error,
+            })
+            .eq('id', savedEnquiry.enquiry_id)
+          if (notificationUpdateError) throw notificationUpdateError
+        } catch (error) {
+          console.error('Could not persist room enquiry notification status:', error)
+          notification.status = 'failed'
+          notification.error = 'Could not confirm hotel staff notification status.'
+        }
+        return sendJson(response, 202, {
+          received: true,
+          enquiryId: savedEnquiry.enquiry_id,
+          leadId: savedEnquiry.lead_id,
+          createdAt: savedEnquiry.created_at,
+          notificationStatus: notification.status,
+        })
+      }
       return sendJson(response, 201, { received: true, enquiryId: savedEnquiry.enquiry_id, leadId: savedEnquiry.lead_id, createdAt: savedEnquiry.created_at })
     }
 
