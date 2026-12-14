@@ -757,6 +757,12 @@ a { color: inherit; }
 .cappa-gallery-filters button:hover, .cappa-gallery-filters button.active { border-bottom-color: #a68150; color: #315b48; }
 .cappa-gallery-filters button:focus-visible { outline: 2px solid #a68150; outline-offset: 4px; }
 .cappa-gallery-count { flex: 0 0 auto; padding-bottom: 8px; color: #8c887e; font-size: 8px; letter-spacing: 1.3px; }
+.cappa-gallery-media-section { max-width: 1370px; margin: 0 auto 54px; }
+.cappa-gallery-section-heading { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 5px 15px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid #dfdbd1; }
+.cappa-gallery-section-heading .public-eyebrow { grid-column: 1 / -1; color: #8c887e; }
+.cappa-gallery-section-heading h2 { margin: 0; color: #344639; font-family: var(--serif); font-size: clamp(29px, 3.2vw, 42px); font-weight: 400; }
+.cappa-gallery-section-heading p { margin: 0 0 4px; color: #8c887e; font-size: 9px; letter-spacing: .8px; text-transform: uppercase; }
+.cappa-gallery-empty-section { margin: 0; padding: 22px; border: 1px solid #e2ded3; color: #747b70; font-size: 11px; text-align: center; }
 .cappa-gallery-masonry { max-width: 1370px; columns: 3; column-gap: 16px; margin: 0 auto; }
 .cappa-gallery-card { position: relative; width: 100%; display: block; overflow: hidden; margin: 0 0 16px; padding: 0; break-inside: avoid; border: 0; background: #dedbd1; cursor: zoom-in; text-align: left; }
 .cappa-gallery-card-5n + .cappa-gallery-card { break-before: avoid; }
@@ -790,6 +796,10 @@ a { color: inherit; }
 .cappa-gallery-dialog-caption strong { color: #f2efe6; font-family: var(--serif); font-size: 22px; font-weight: 400; }
 .cappa-gallery-dialog-caption p { margin: 0; color: #bbc3b8; font-size: 11px; }
 .gallery-setup-modal { width: min(820px, 100%); max-height: min(90vh, 900px); overflow-y: auto; }
+.gallery-section-tabs { display: flex; gap: 7px; margin: 0 0 12px; padding: 5px; border: 1px solid #e4dfd4; background: #f7f5ef; }
+.gallery-section-tabs button { min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border: 1px solid transparent; background: transparent; color: #6d7569; cursor: pointer; font-size: 10px; font-weight: 650; }
+.gallery-section-tabs button.active { border-color: #ded8c9; background: #fffefa; color: #315b48; box-shadow: 0 2px 7px #28382f0d; }
+.gallery-section-tabs button:focus-visible { outline: 2px solid #a68150; outline-offset: 2px; }
 .gallery-upload-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; padding: 18px; border: 1px solid #e4dfd4; background: #faf9f4; }
 .gallery-upload-form > label { min-width: 0; display: grid; align-content: start; gap: 7px; color: #666e62; font-size: 9px; font-weight: 700; letter-spacing: .7px; text-transform: uppercase; }
 .gallery-upload-form input:not([type="checkbox"]), .gallery-upload-form select, .gallery-upload-form textarea { width: 100%; min-width: 0; min-height: 41px; padding: 9px 10px; border: 1px solid #dedbd1; border-radius: 2px; background: #fffefa; color: #364438; font-size: 12px; letter-spacing: normal; text-transform: none; }
@@ -820,7 +830,14 @@ a { color: inherit; }
 .public-site[data-theme="night"] .cappa-gallery-filters button { color: #b2bdb1; }
 .public-site[data-theme="night"] .cappa-gallery-filters button:hover, .public-site[data-theme="night"] .cappa-gallery-filters button.active { color: #d4b77f; }
 .public-site[data-theme="night"] .cappa-gallery-count { color: #aeb8ac; }
+.public-site[data-theme="night"] .cappa-gallery-section-heading { border-color: #344438; }
+.public-site[data-theme="night"] .cappa-gallery-section-heading h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .cappa-gallery-section-heading p, .public-site[data-theme="night"] .cappa-gallery-section-heading .public-eyebrow { color: #aeb8ac; }
+.public-site[data-theme="night"] .cappa-gallery-empty-section { border-color: #344438; color: #b2bdb1; }
 .public-site[data-theme="night"] .cappa-gallery-endnote { background: #0c1511; }
+.public-site[data-theme="night"] .gallery-section-tabs { border-color: #344438; background: #142019; }
+.public-site[data-theme="night"] .gallery-section-tabs button { color: #b2bdb1; }
+.public-site[data-theme="night"] .gallery-section-tabs button.active { border-color: #46564a; background: #1c2921; color: #e6e9e1; }
 .public-site[data-theme="night"] .gallery-upload-form { border-color: #344438; background: #19251e; }
 .public-site[data-theme="night"] .gallery-upload-form > label { color: #c4cbbf; }
 .public-site[data-theme="night"] .gallery-upload-form input:not([type="checkbox"]), .public-site[data-theme="night"] .gallery-upload-form select, .public-site[data-theme="night"] .gallery-upload-form textarea { border-color: #46564a; background: #142019; color: #e0e5dc; color-scheme: dark; }

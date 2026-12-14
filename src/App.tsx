@@ -209,6 +209,7 @@ function App() {
   const [restaurantSetupOpen, setRestaurantSetupOpen] = useState(false)
   const [spaSetupOpen, setSpaSetupOpen] = useState(false)
   const [gallerySetupOpen, setGallerySetupOpen] = useState(false)
+  const [gallerySetupSection, setGallerySetupSection] = useState<'image' | 'video'>('image')
   const [dataError, setDataError] = useState('')
   const [savingReservation, setSavingReservation] = useState(false)
   const [reservationActionId, setReservationActionId] = useState('')
@@ -1088,7 +1089,10 @@ function App() {
             {isWorkspaceAdmin && <button className={`nav-item ${activePage === 'Settings' ? 'nav-item-active' : ''}`} onClick={() => setActivePage('Settings')}><Settings2 size={17} /><span>Settings</span></button>}
             {canManageDining && <button className="nav-item" onClick={() => setRestaurantSetupOpen(true)}><Coffee size={17} /><span>Restaurant & Bar content</span></button>}
             {canManageSpa && <button className="nav-item" onClick={() => setSpaSetupOpen(true)}><Sparkles size={17} /><span>Spa & Wellness content</span></button>}
-            {canManageGallery && <button className="nav-item" onClick={() => setGallerySetupOpen(true)}><Images size={17} /><span>Gallery & media</span></button>}
+            {canManageGallery && <>
+              <button className="nav-item" onClick={() => { setGallerySetupSection('image'); setGallerySetupOpen(true) }}><Images size={17} /><span>Gallery images</span></button>
+              <button className="nav-item" onClick={() => { setGallerySetupSection('video'); setGallerySetupOpen(true) }}><Play size={17} /><span>Gallery videos</span></button>
+            </>}
             <button className="nav-item" onClick={() => setModal('help')}><CircleHelp size={17} /><span>Help & support</span></button>
           </nav>
         </>}
@@ -1165,6 +1169,7 @@ function App() {
         session={session}
         canManage={canManageGallery}
         canPublish={Boolean(isGeneralManager)}
+        initialSection={gallerySetupSection}
         onClose={() => setGallerySetupOpen(false)}
       />}
       {actionRequest && <ActionModal action={actionRequest} onClose={() => setActionRequest(null)} />}
@@ -2674,11 +2679,12 @@ function ActivityItem({ icon, tone, title, subtitle, time }: { icon: ReactNode; 
   return <div className="activity-item"><span className={`activity-icon ${tone}`}>{icon}</span><div><strong>{title}</strong><small>{subtitle}</small></div><span className="activity-time">{time}</span></div>
 }
 
-function GallerySetupModal({ hotelId, session, canManage, canPublish, onClose }: {
+function GallerySetupModal({ hotelId, session, canManage, canPublish, initialSection, onClose }: {
   hotelId: string
   session: Session | null
   canManage: boolean
   canPublish: boolean
+  initialSection: 'image' | 'video'
   onClose: () => void
 }) {
   const [items, setItems] = useState<GalleryItem[]>([])
@@ -2688,6 +2694,10 @@ function GallerySetupModal({ hotelId, session, canManage, canPublish, onClose }:
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [publishImmediately, setPublishImmediately] = useState(false)
+  const [activeSection, setActiveSection] = useState<'image' | 'video'>(initialSection)
+  const sectionItems = items.filter((item) => item.mediaType === activeSection)
+  const publishedCount = sectionItems.filter((item) => item.published).length
+  const draftCount = sectionItems.length - publishedCount
   const categories = [
     ['architecture', 'Architecture & spaces'],
     ['rooms', 'Rooms & suites'],
@@ -2741,18 +2751,19 @@ function GallerySetupModal({ hotelId, session, canManage, canPublish, onClose }:
     const data = new FormData(form)
     const file = data.get('mediaFile')
     if (!(file instanceof File) || file.size === 0) {
-      setError('Choose an image or video file to upload.')
+      setError(`Choose a ${activeSection === 'image' ? 'supported image' : 'supported video'} to upload.`)
       return
     }
     const imageTypes = ['image/jpeg', 'image/png', 'image/webp']
     const videoTypes = ['video/mp4', 'video/webm']
-    if (![...imageTypes, ...videoTypes].includes(file.type)) {
-      setError('Use a JPG, PNG, WebP, MP4, or WebM file.')
+    const acceptedTypes = activeSection === 'image' ? imageTypes : videoTypes
+    if (!acceptedTypes.includes(file.type)) {
+      setError(activeSection === 'image' ? 'Images must be JPG, PNG, or WebP files.' : 'Videos must be MP4 or WebM files.')
       return
     }
-    const limit = videoTypes.includes(file.type) ? 100 * 1024 * 1024 : 15 * 1024 * 1024
+    const limit = activeSection === 'video' ? 100 * 1024 * 1024 : 15 * 1024 * 1024
     if (file.size > limit) {
-      setError(videoTypes.includes(file.type) ? 'Videos must be 100 MB or smaller.' : 'Images must be 15 MB or smaller.')
+      setError(activeSection === 'video' ? 'Videos must be 100 MB or smaller.' : 'Images must be 15 MB or smaller.')
       return
     }
     const extension = file.name.split('.').pop()?.toLowerCase() || ''
@@ -2770,7 +2781,7 @@ function GallerySetupModal({ hotelId, session, canManage, canPublish, onClose }:
     const { data: item, error: insertError } = await client.from('hotel_gallery_items').insert({
       hotel_id: hotelId,
       storage_path: storagePath,
-      media_type: videoTypes.includes(file.type) ? 'video' : 'image',
+      media_type: activeSection,
       category: String(data.get('category')),
       title: String(data.get('title')).trim(),
       caption: String(data.get('caption') ?? '').trim(),
@@ -2824,21 +2835,25 @@ function GallerySetupModal({ hotelId, session, canManage, canPublish, onClose }:
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <section className="modal-card gallery-setup-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-setup-title">
       <div className="modal-header"><div><span className="eyebrow">SALES & MARKETING · HOTEL MEDIA</span><h2 id="gallery-setup-title">Gallery & media</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
-      <p className="modal-description">Upload approved hotel photography and short films, organize them by experience, and add accessible descriptions. Marketing drafts remain private until the General Manager publishes them.</p>
+      <p className="modal-description">The Sales & Marketing digital-media team manages hotel images and videos here. Uploads are separated by media type; drafts remain private until the General Manager publishes them.</p>
+      <div className="gallery-section-tabs" role="tablist" aria-label="Manage gallery media">
+        <button type="button" role="tab" aria-selected={activeSection === 'image'} className={activeSection === 'image' ? 'active' : ''} onClick={() => { setActiveSection('image'); setError(''); setNotice('') }}><Images size={15} /> Images</button>
+        <button type="button" role="tab" aria-selected={activeSection === 'video'} className={activeSection === 'video' ? 'active' : ''} onClick={() => { setActiveSection('video'); setError(''); setNotice('') }}><Play size={15} /> Videos</button>
+      </div>
       <form className="gallery-upload-form" onSubmit={(event) => void uploadMedia(event)}>
         {error && <div className="inline-error" role="alert">{error}</div>}
         {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
-        <label className="gallery-file-field">Choose a hotel image or video<input name="mediaFile" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" required disabled={uploading} /><small>JPG, PNG, WebP up to 15 MB · MP4 or WebM up to 100 MB</small></label>
+        <label className="gallery-file-field">{activeSection === 'image' ? 'Choose a hotel image' : 'Choose a hotel video'}<input key={activeSection} name="mediaFile" type="file" accept={activeSection === 'image' ? 'image/jpeg,image/png,image/webp' : 'video/mp4,video/webm'} required disabled={uploading} /><small>{activeSection === 'image' ? 'JPG, PNG, or WebP · 15 MB maximum' : 'MP4 or WebM · 100 MB maximum'}</small></label>
         <label>Gallery collection<select name="category" defaultValue="architecture" disabled={uploading}>{categories.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
         <label>Title<input name="title" maxLength={120} required placeholder="A short, considered title" disabled={uploading} /></label>
-        <label>Accessible description<input name="altText" maxLength={240} required placeholder="Describe what the image or film shows" disabled={uploading} /></label>
+        <label>{activeSection === 'image' ? 'Accessible image description' : 'Accessible video description'}<input name="altText" maxLength={240} required placeholder={activeSection === 'image' ? 'Describe what the image shows' : 'Describe what the film shows'} disabled={uploading} /></label>
         <label className="gallery-upload-full">Caption <span className="booking-field-optional">Optional</span><textarea name="caption" rows={2} maxLength={500} placeholder="A brief line of editorial context" disabled={uploading} /></label>
         {canPublish && <label className="gallery-publish-toggle"><input type="checkbox" checked={publishImmediately} onChange={(event) => setPublishImmediately(event.target.checked)} disabled={uploading} /> Publish this item as soon as it uploads</label>}
         <div className="booking-form-note gallery-upload-full"><ShieldCheck size={16} /> Only hotel-approved media should be uploaded. Supported files are publicly accessible after publishing.</div>
-        <button type="submit" className="button button-primary gallery-upload-full" disabled={uploading || !canManage}>{uploading ? 'Uploading media…' : <><Images size={15} /> Upload to gallery</>}</button>
+        <button type="submit" className="button button-primary gallery-upload-full" disabled={uploading || !canManage}>{uploading ? `Uploading ${activeSection}…` : <>{activeSection === 'image' ? <Images size={15} /> : <Play size={15} />} Upload {activeSection === 'image' ? 'image' : 'video'}</>}</button>
       </form>
-      <div className="gallery-library-heading"><div><h3>Media library</h3><p>{items.filter((item) => item.published).length} published · {items.filter((item) => !item.published).length} drafts</p></div></div>
-      {loading ? <div className="page-empty-state" role="status"><p>Loading gallery library…</p></div> : items.length === 0 ? <div className="page-empty-state"><Images size={22} /><p>No gallery media has been uploaded yet.</p></div> : <div className="gallery-library-list">{items.map((item) => <article className="gallery-library-item" key={item.id}>
+      <div className="gallery-library-heading"><div><h3>{activeSection === 'image' ? 'Image library' : 'Video library'}</h3><p>{publishedCount} published · {draftCount} drafts</p></div></div>
+      {loading ? <div className="page-empty-state" role="status"><p>Loading {activeSection} library…</p></div> : sectionItems.length === 0 ? <div className="page-empty-state"><>{activeSection === 'image' ? <Images size={22} /> : <Play size={22} />}</><p>No {activeSection === 'image' ? 'images' : 'videos'} have been uploaded yet.</p></div> : <div className="gallery-library-list">{sectionItems.map((item) => <article className="gallery-library-item" key={item.id}>
         <div className="gallery-library-preview">{item.mediaType === 'video' ? <video src={item.src} muted playsInline preload="metadata" /> : <img src={item.src} alt="" />}</div>
         <div className="gallery-library-copy"><span>{categories.find(([value]) => value === item.category)?.[1] ?? item.category} · {item.mediaType}</span><strong>{item.title}</strong><small>{item.caption || item.altText}</small><em className={item.published ? 'gallery-status-live' : 'gallery-status-draft'}>{item.published ? 'Published' : 'Private draft'}</em></div>
         {canPublish && <button className="button button-outline" type="button" disabled={updatingId === item.id} onClick={() => void updatePublication(item)}>{updatingId === item.id ? 'Saving…' : item.published ? 'Unpublish' : 'Publish'}</button>}
@@ -4011,14 +4026,30 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       {!galleryLoading && !galleryError && galleryMode === 'preview' && <div className="cappa-gallery-preview-note"><ShieldCheck size={15} /> Representative preview imagery · approved hotel media will appear here after publication.</div>}
       <div className="cappa-gallery-toolbar"><div className="cappa-gallery-filters" role="group" aria-label="Filter gallery by category">{[
         ['all', 'All'], ['architecture', 'Architecture'], ['rooms', 'Rooms'], ['dining', 'Dining'], ['spa', 'Spa & Wellness'], ['experiences', 'Experiences'], ['events', 'Events'], ['destination', 'Destination'],
-      ].map(([category, label]) => <button key={category} type="button" className={activeGalleryCategory === category ? 'active' : ''} aria-pressed={activeGalleryCategory === category} onClick={() => setActiveGalleryCategory(category)}>{label}</button>)}</div><span className="cappa-gallery-count">{galleryItems.filter((item) => activeGalleryCategory === 'all' || item.category === activeGalleryCategory).length} MOMENTS</span></div>
+      ].map(([category, label]) => <button key={category} type="button" className={activeGalleryCategory === category ? 'active' : ''} aria-pressed={activeGalleryCategory === category} onClick={() => setActiveGalleryCategory(category)}>{label}</button>)}</div><span className="cappa-gallery-count">{galleryItems.filter((item) => (activeGalleryCategory === 'all' || item.category === activeGalleryCategory) && item.mediaType === 'image').length} IMAGES · {galleryItems.filter((item) => (activeGalleryCategory === 'all' || item.category === activeGalleryCategory) && item.mediaType === 'video').length} VIDEOS</span></div>
       {galleryLoading && <div className="page-empty-state cappa-gallery-state" role="status"><span className="public-eyebrow"><i /> THE GALLERY</span><h2>Gathering the moments.</h2><p>Loading hotel photography and films…</p></div>}
       {galleryError && <div className="page-empty-state cappa-gallery-state" role="alert"><CircleHelp size={25} /><h2>The gallery could not be loaded</h2><p>{galleryError}</p><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
       {!galleryLoading && !galleryError && galleryItems.length === 0 && <div className="page-empty-state cappa-gallery-state"><Images size={25} /><h2>New moments are on their way.</h2><p>The hotel has not published any gallery photography or films yet.</p></div>}
-      {!galleryLoading && !galleryError && galleryItems.length > 0 && <div className="cappa-gallery-masonry">{galleryItems.filter((item) => activeGalleryCategory === 'all' || item.category === activeGalleryCategory).map((item, index) => <button className={`cappa-gallery-card cappa-gallery-card-${index % 5}`} key={item.id} type="button" onClick={() => setSelectedGalleryItem(item)} aria-label={`View ${item.mediaType}: ${item.title}`}>
-        <span className="cappa-gallery-media">{item.mediaType === 'video' ? <video src={item.src} muted playsInline preload="metadata" aria-label={item.altText} /> : <img src={item.src} alt={item.altText} loading="lazy" />}</span>
-        <span className="cappa-gallery-overlay"><span className="cappa-gallery-category">{item.category.replaceAll('_', ' ')}</span><strong>{item.title}</strong>{item.caption && <span className="cappa-gallery-caption">{item.caption}</span>}<span className="cappa-gallery-open">{item.mediaType === 'video' ? <Play size={16} /> : <ExternalLink size={16} />}</span></span>
-      </button>)}</div>}
+      {!galleryLoading && !galleryError && galleryItems.length > 0 && <>
+        <section className="cappa-gallery-media-section" aria-labelledby="gallery-images-heading">
+          <div className="cappa-gallery-section-heading"><span className="public-eyebrow"><i /> STILL MOMENTS</span><h2 id="gallery-images-heading">Photography</h2><p>{galleryItems.filter((item) => (activeGalleryCategory === 'all' || item.category === activeGalleryCategory) && item.mediaType === 'image').length} images</p></div>
+          {galleryItems.some((item) => item.mediaType === 'image' && (activeGalleryCategory === 'all' || item.category === activeGalleryCategory))
+            ? <div className="cappa-gallery-masonry">{galleryItems.filter((item) => item.mediaType === 'image' && (activeGalleryCategory === 'all' || item.category === activeGalleryCategory)).map((item, index) => <button className={`cappa-gallery-card cappa-gallery-card-${index % 5}`} key={item.id} type="button" onClick={() => setSelectedGalleryItem(item)} aria-label={`View image: ${item.title}`}>
+              <span className="cappa-gallery-media"><img src={item.src} alt={item.altText} loading="lazy" /></span>
+              <span className="cappa-gallery-overlay"><span className="cappa-gallery-category">{item.category.replaceAll('_', ' ')}</span><strong>{item.title}</strong>{item.caption && <span className="cappa-gallery-caption">{item.caption}</span>}<span className="cappa-gallery-open"><ExternalLink size={16} /></span></span>
+            </button>)}</div>
+            : <p className="cappa-gallery-empty-section">No images are available in this collection yet.</p>}
+        </section>
+        <section className="cappa-gallery-media-section" aria-labelledby="gallery-videos-heading">
+          <div className="cappa-gallery-section-heading"><span className="public-eyebrow"><i /> MOVING MOMENTS</span><h2 id="gallery-videos-heading">Films</h2><p>{galleryItems.filter((item) => (activeGalleryCategory === 'all' || item.category === activeGalleryCategory) && item.mediaType === 'video').length} videos</p></div>
+          {galleryItems.some((item) => item.mediaType === 'video' && (activeGalleryCategory === 'all' || item.category === activeGalleryCategory))
+            ? <div className="cappa-gallery-masonry">{galleryItems.filter((item) => item.mediaType === 'video' && (activeGalleryCategory === 'all' || item.category === activeGalleryCategory)).map((item, index) => <button className={`cappa-gallery-card cappa-gallery-card-${index % 5}`} key={item.id} type="button" onClick={() => setSelectedGalleryItem(item)} aria-label={`Play video: ${item.title}`}>
+              <span className="cappa-gallery-media"><video src={item.src} muted playsInline preload="metadata" aria-label={item.altText} /></span>
+              <span className="cappa-gallery-overlay"><span className="cappa-gallery-category">{item.category.replaceAll('_', ' ')}</span><strong>{item.title}</strong>{item.caption && <span className="cappa-gallery-caption">{item.caption}</span>}<span className="cappa-gallery-open"><Play size={16} /></span></span>
+            </button>)}</div>
+            : <p className="cappa-gallery-empty-section">No videos are available in this collection yet.</p>}
+        </section>
+      </>}
       <section className="cappa-gallery-endnote"><span className="public-eyebrow"><i /> FIND YOUR OWN MOMENT</span><h2>Some things are best<br /><em>experienced in person.</em></h2>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={15} /></>, 'public-book-link')}</section>
     </main>}
     {pathname === '/gallery' && selectedGalleryItem && <div className="cappa-gallery-lightbox" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedGalleryItem(null) }}>
