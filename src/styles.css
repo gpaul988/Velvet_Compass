@@ -697,6 +697,16 @@ a { color: inherit; }
 .booking-form > button { grid-column: 1 / -1; justify-self: start; border: 0; cursor: pointer; }
 .booking-form > button:disabled { cursor: wait; opacity: .65; }
 .booking-message-field { grid-column: 1 / -1; }
+.service-enquiry-fields { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 21px; border: 1px solid #e5dfd1; background: linear-gradient(135deg, #f8f6ef, #fffefa 72%); }
+.service-enquiry-heading { grid-column: 1 / -1; padding-bottom: 14px; border-bottom: 1px solid #e5dfd1; }
+.service-enquiry-heading > span { color: #92784f; font-size: 8px; font-weight: 700; letter-spacing: 1.4px; }
+.service-enquiry-heading h2 { margin: 8px 0 5px; color: #33463a; font-family: var(--serif); font-size: 25px; font-weight: 400; line-height: 1.15; }
+.service-enquiry-heading p { max-width: 580px; margin: 0; color: #72786e; font-size: 11px; line-height: 1.65; }
+.service-enquiry-full { grid-column: 1 / -1; }
+.public-site[data-theme="night"] .service-enquiry-fields { border-color: #3a493d; background: linear-gradient(135deg, #19251e, #17221b 72%); }
+.public-site[data-theme="night"] .service-enquiry-heading { border-color: #3a493d; }
+.public-site[data-theme="night"] .service-enquiry-heading h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .service-enquiry-heading p { color: #b2bdb1; }
 .room-enquiry-selected { max-width: 874px; display: flex; align-items: center; gap: 20px; margin: 0 auto 22px; padding: 14px; border: 1px solid #e2ded3; background: #fffefa; }
 .room-enquiry-selected .room-card-photo { width: 180px; height: 128px; flex: 0 0 180px; background-position: center; background-size: cover; }
 .room-enquiry-selected .public-eyebrow { color: #8d744d; font-size: 9px; }
@@ -1385,6 +1395,9 @@ a { color: inherit; }
   .room-detail-content h2, .editorial-content h2 { font-size: 27.32px; }
   .booking-form { grid-template-columns: 1fr; gap: 14px; padding: 18px; }
   .booking-form-note, .booking-form > button { grid-column: auto; }
+  .service-enquiry-fields { grid-template-columns: 1fr; gap: 13px; padding: 16px; }
+  .service-enquiry-heading, .service-enquiry-full { grid-column: 1; }
+  .service-enquiry-heading h2 { font-size: 22px; }
   .home-discovery { padding: 58px 6.09%; }
   .public-quote { min-height: 260px; }
   .public-footer { padding: 34px 17.39px 0; }

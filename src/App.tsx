@@ -2732,11 +2732,11 @@ function SpaWellnessPage({ profile, photos, activePhotoIndex, onPhotoChange, loa
   routeLink: (path: string, label: ReactNode, className?: string) => ReactNode
 }) {
   const experiences = [
-    { title: 'Spa Center', eyebrow: 'RESTORE & RECONNECT', description: profile.spaDescription, hours: profile.spaHours, imageIndex: 0, topic: 'spa' },
-    { title: 'Fitness & Movement', eyebrow: 'MOVE AT YOUR PACE', description: profile.fitnessDescription, hours: profile.fitnessHours, imageIndex: 1, topic: 'fitness' },
-    { title: 'Wellness Experiences', eyebrow: 'A MORE MINDFUL MOMENT', description: profile.wellnessDescription, hours: profile.wellnessHours, imageIndex: 2, topic: 'wellness' },
-    { title: 'Health Club & Pool', eyebrow: 'SPACE TO RESET', description: profile.poolDescription, hours: profile.poolHours, imageIndex: 1, topic: 'pool' },
-    { title: 'Beauty Treatments', eyebrow: 'THOUGHTFUL RITUALS', description: profile.beautyDescription, hours: profile.beautyHours, imageIndex: 0, topic: 'beauty' },
+    { title: 'Spa Center', eyebrow: 'RESTORE & RECONNECT', description: profile.spaDescription, hours: profile.spaHours, imageIndex: 0, topic: 'spa', action: 'Enquire with the Spa Center' },
+    { title: 'Fitness & Movement', eyebrow: 'MOVE AT YOUR PACE', description: profile.fitnessDescription, hours: profile.fitnessHours, imageIndex: 1, topic: 'fitness', action: 'Ask about Fitness & Movement' },
+    { title: 'Wellness Experiences', eyebrow: 'A MORE MINDFUL MOMENT', description: profile.wellnessDescription, hours: profile.wellnessHours, imageIndex: 2, topic: 'wellness', action: 'Explore Wellness Experiences' },
+    { title: 'Health Club & Pool', eyebrow: 'SPACE TO RESET', description: profile.poolDescription, hours: profile.poolHours, imageIndex: 1, topic: 'pool', action: 'Plan a Pool visit' },
+    { title: 'Beauty Treatments', eyebrow: 'THOUGHTFUL RITUALS', description: profile.beautyDescription, hours: profile.beautyHours, imageIndex: 0, topic: 'beauty', action: 'Enquire about Beauty Treatments' },
   ]
   const previewDescriptions = [
     'Spa treatments and service details are being prepared by the hotel.',
@@ -2775,7 +2775,7 @@ function SpaWellnessPage({ profile, photos, activePhotoIndex, onPhotoChange, loa
       <div className="spa-experiences-heading"><div><span className="public-eyebrow"><i /> EXPERIENCES</span><h2>Find your own<br /><em>way to unwind.</em></h2></div><p>From a moment of stillness to a little more movement, explore the spaces and services that make up Spa & Wellness.</p></div>
       <div className="spa-experience-grid">{experiences.map((experience, index) => <article className={`spa-experience-card ${index % 2 ? 'spa-experience-card-reverse' : ''}`} key={experience.title}>
         <div className="spa-experience-image"><img src={photos[experience.imageIndex % photos.length]} alt={profile.published ? experience.title : `Representative ${experience.title.toLowerCase()} photography`} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} /><span>{String(index + 1).padStart(2, '0')} / 05</span></div>
-        <div className="spa-experience-copy"><span className="spa-experience-kicker">{experience.eyebrow}</span><h3>{experience.title}</h3><p>{profile.published ? experience.description : previewDescriptions[index]}</p><div className="spa-experience-hours"><Clock3 size={15} /><strong>HOURS</strong>{profile.published && experience.hours.length ? <span>{experience.hours.join(' · ')}</span> : <span>To be confirmed by the hotel</span>}</div>{routeLink(`/enquiry?topic=${experience.topic}`, <>Ask about this experience <ArrowRight size={14} /></>, 'spa-experience-link')}</div>
+        <div className="spa-experience-copy"><span className="spa-experience-kicker">{experience.eyebrow}</span><h3>{experience.title}</h3><p>{profile.published ? experience.description : previewDescriptions[index]}</p><div className="spa-experience-hours"><Clock3 size={15} /><strong>HOURS</strong>{profile.published && experience.hours.length ? <span>{experience.hours.join(' · ')}</span> : <span>To be confirmed by the hotel</span>}</div>{routeLink(`/enquiry?topic=${experience.topic}`, <>{experience.action} <ArrowRight size={14} /></>, 'spa-experience-link')}</div>
       </article>)}</div>
     </section>
     <section className="spa-etiquette-section">
@@ -3209,8 +3209,15 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       const result = await response.json() as { received?: boolean; enquiryId?: string; notificationStatus?: 'sent' | 'failed'; error?: string }
       if (!response.ok) throw new Error(result.error || 'The hotel could not receive your enquiry.')
       const isRoomEnquiry = type === 'contact' && Boolean(String(formData.get('roomSlug') ?? ''))
+      const enquiryReceiptTitles: Record<string, string> = {
+        spa: 'Spa Center enquiry received',
+        fitness: 'Fitness & Movement enquiry received',
+        wellness: 'Wellness Experiences enquiry received',
+        pool: 'Health Club & Pool enquiry received',
+        beauty: 'Beauty Treatments enquiry received',
+      }
       setActionRequest({
-        title: type === 'booking' ? 'Enquiry received' : isRoomEnquiry ? 'Room enquiry received' : 'Message received',
+        title: type === 'booking' ? 'Enquiry received' : isRoomEnquiry ? 'Room enquiry received' : enquiryReceiptTitles[enquiryCategory] || 'Message received',
         detail: type === 'booking'
           ? 'Your booking enquiry has been sent to the hotel team. This is a request only; your stay is not confirmed until the hotel responds.'
           : isRoomEnquiry && result.notificationStatus === 'failed'
@@ -3243,11 +3250,11 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     general: { title: 'A question for our team.', eyebrow: 'THE VELVET HOUSE · GUEST ENQUIRY', description: 'Tell us how we can help and we’ll direct your message to the right hotel team.', submit: 'Send hotel enquiry' },
     restaurant: { title: 'A table worth looking forward to.', eyebrow: 'RESTAURANT · DINING ENQUIRY', description: 'Ask about restaurant reservations, menus, dietary needs, or a special occasion.', submit: 'Send restaurant enquiry' },
     bar: { title: 'Make an evening of it.', eyebrow: 'THE BAR · DINING ENQUIRY', description: 'Ask about bar reservations, drinks, opening hours, or an occasion.', submit: 'Send bar enquiry' },
-    spa: { title: 'Find your moment to restore.', eyebrow: 'SPA & WELLNESS · SPA ENQUIRY', description: 'Ask the Spa team about treatments, appointment times, and availability.', submit: 'Send spa enquiry' },
-    beauty: { title: 'A little time for yourself.', eyebrow: 'SPA & WELLNESS · BEAUTY ENQUIRY', description: 'Ask about beauty services, appointment availability, and preparation.', submit: 'Send beauty enquiry' },
-    fitness: { title: 'Make space to move.', eyebrow: 'SPA & WELLNESS · FITNESS ENQUIRY', description: 'Ask about the fitness facilities, access, equipment, and hours.', submit: 'Send fitness enquiry' },
-    wellness: { title: 'A more mindful moment.', eyebrow: 'SPA & WELLNESS · WELLNESS ENQUIRY', description: 'Ask about wellness experiences and how to arrange a visit.', submit: 'Send wellness enquiry' },
-    pool: { title: 'A little room to reset.', eyebrow: 'SPA & WELLNESS · POOL ENQUIRY', description: 'Ask about pool access, facilities, and visiting arrangements.', submit: 'Send pool enquiry' },
+    spa: { title: 'A restorative spa visit.', eyebrow: 'SPA & WELLNESS · SPA CENTER', description: 'Share the treatment and appointment details you have in mind. The Spa team will confirm its current services and availability.', submit: 'Send Spa Center enquiry' },
+    beauty: { title: 'A little time for yourself.', eyebrow: 'SPA & WELLNESS · BEAUTY TREATMENTS', description: 'Tell the Beauty team which service you’re considering and when you hope to visit. They’ll confirm what is currently available.', submit: 'Send Beauty Treatments enquiry' },
+    fitness: { title: 'Make your time to move count.', eyebrow: 'SPA & WELLNESS · FITNESS & MOVEMENT', description: 'Ask about facility access, equipment, or how to plan your visit to Fitness & Movement.', submit: 'Send Fitness & Movement enquiry' },
+    wellness: { title: 'Find the experience that feels right.', eyebrow: 'SPA & WELLNESS · WELLNESS EXPERIENCES', description: 'Share the kind of wellness experience you’re exploring. The team will confirm what is currently offered.', submit: 'Send Wellness Experiences enquiry' },
+    pool: { title: 'Plan a refreshing visit.', eyebrow: 'SPA & WELLNESS · HEALTH CLUB & POOL', description: 'Ask about pool and health club access so the team can confirm current arrangements before you arrive.', submit: 'Send Health Club & Pool enquiry' },
     services: { title: 'A stay, made easier.', eyebrow: 'GUEST SERVICES · HOTEL SERVICES ENQUIRY', description: 'Tell us what would help with your arrival or stay so we can direct your request appropriately.', submit: 'Send services enquiry' },
     facilities: { title: 'Ask about our facilities.', eyebrow: 'THE VELVET HOUSE · FACILITIES ENQUIRY', description: 'Ask about access, availability, or practical details for a hotel facility.', submit: 'Send facilities enquiry' },
     careers: { title: 'Your next chapter.', eyebrow: 'PEOPLE & CULTURE · CAREERS ENQUIRY', description: 'Share the role or opportunity you’re interested in. Please do not include sensitive personal information.', submit: 'Send careers enquiry' },
@@ -3905,12 +3912,46 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <label>Party size<select name="partySize" data-enquiry-detail data-enquiry-label="Party size" defaultValue="2"><option value="1">1 guest</option><option value="2">2 guests</option><option value="3">3 guests</option><option value="4">4 guests</option><option value="5">5 guests</option><option value="6">6 guests</option><option value="7+">7 or more guests</option></select></label>
           <label>Occasion or dietary needs<input name="diningPreferences" data-enquiry-detail data-enquiry-label="Occasion or dietary needs" maxLength={300} placeholder="Optional" /></label>
         </>}
-        {['spa', 'beauty', 'fitness', 'wellness', 'pool'].includes(requestedEnquiryTopic) && <>
-          <label>What would you like to ask about?<select name="serviceInterest" data-enquiry-detail data-enquiry-label="Service interest" defaultValue="Availability and arrangements"><option>Availability and arrangements</option><option>Services and facilities</option><option>Accessibility and guest guidance</option><option>Other</option></select></label>
-          <label>Preferred visit date<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Preferred visit date" min={dateInputValue()} /></label>
-          <label>Preferred time<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="Preferred time" /></label>
-          <label>Number of guests<input type="number" name="partySize" data-enquiry-detail data-enquiry-label="Number of guests" min={1} max={20} defaultValue={1} /></label>
-        </>}
+        {requestedEnquiryTopic === 'spa' && <div className="service-enquiry-fields">
+          <div className="service-enquiry-heading"><span>01 · YOUR SPA VISIT</span><h2>Shape a moment of restoration.</h2><p>Tell our Spa team what you have in mind. They can confirm the treatments and appointment options available.</p></div>
+          <label>Treatment you’re interested in<select name="treatmentInterest" data-enquiry-detail data-enquiry-label="Treatment interest" defaultValue="I’d like a recommendation"><option>I’d like a recommendation</option><option>Massage</option><option>Body treatment</option><option>Relaxation treatment</option><option>Another treatment</option></select></label>
+          <label>Preferred treatment length<select name="treatmentLength" data-enquiry-detail data-enquiry-label="Preferred treatment length" defaultValue="Please advise"><option>Please advise</option><option>Up to 30 minutes</option><option>About 60 minutes</option><option>More than 60 minutes</option></select></label>
+          <label>Preferred appointment date<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Preferred appointment date" min={dateInputValue()} /></label>
+          <label>Preferred appointment time<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="Preferred appointment time" /></label>
+          <label className="service-enquiry-full">Any preferences for your visit?<textarea name="spaPreferences" data-enquiry-detail data-enquiry-label="Spa visit preferences" rows={3} maxLength={400} placeholder="Share preferences relevant to arranging your visit. Please do not include medical or sensitive personal information." /></label>
+        </div>}
+        {requestedEnquiryTopic === 'fitness' && <div className="service-enquiry-fields">
+          <div className="service-enquiry-heading"><span>01 · FITNESS & MOVEMENT</span><h2>Make your time to move count.</h2><p>Let the team know what you need to plan a comfortable visit to the fitness facilities.</p></div>
+          <label>Your main interest<select name="fitnessInterest" data-enquiry-detail data-enquiry-label="Fitness interest" defaultValue="Facility access and information"><option>Facility access and information</option><option>Equipment and available facilities</option><option>Movement or exercise options</option><option>Guidance for my visit</option><option>Something else</option></select></label>
+          <label>How will you be visiting?<select name="fitnessGuestType" data-enquiry-detail data-enquiry-label="Fitness guest type" defaultValue="Hotel guest"><option>Hotel guest</option><option>Visiting the hotel</option><option>Not sure yet</option></select></label>
+          <label>Preferred visit date<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Preferred fitness visit date" min={dateInputValue()} /></label>
+          <label>Approximate arrival time<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="Preferred fitness visit time" /></label>
+          <label className="service-enquiry-full">What would you like the team to clarify?<textarea name="fitnessQuestion" data-enquiry-detail data-enquiry-label="Fitness question" rows={3} maxLength={400} placeholder="For example, ask about access arrangements, facilities, or what to bring." /></label>
+        </div>}
+        {requestedEnquiryTopic === 'wellness' && <div className="service-enquiry-fields">
+          <div className="service-enquiry-heading"><span>01 · WELLNESS EXPERIENCES</span><h2>Find the experience that feels right.</h2><p>Share the kind of wellness experience you’re exploring. The team will confirm what is currently offered.</p></div>
+          <label>Area of interest<select name="wellnessInterest" data-enquiry-detail data-enquiry-label="Wellness interest" defaultValue="I’d like a recommendation"><option>I’d like a recommendation</option><option>Mindfulness or relaxation</option><option>Movement-based experience</option><option>Time to recharge</option><option>Another kind of experience</option></select></label>
+          <label>Preferred setting<select name="wellnessSetting" data-enquiry-detail data-enquiry-label="Preferred wellness setting" defaultValue="Please recommend"><option>Please recommend</option><option>Individual experience</option><option>Shared experience</option><option>Either is suitable</option></select></label>
+          <label>Preferred date<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Preferred wellness date" min={dateInputValue()} /></label>
+          <label>Number of guests<input type="number" name="partySize" data-enquiry-detail data-enquiry-label="Wellness party size" min={1} max={20} defaultValue={1} /></label>
+          <label className="service-enquiry-full">What would make this experience work for you?<textarea name="wellnessPreferences" data-enquiry-detail data-enquiry-label="Wellness preferences" rows={3} maxLength={400} placeholder="Share practical preferences or questions; please avoid medical or sensitive personal details." /></label>
+        </div>}
+        {requestedEnquiryTopic === 'pool' && <div className="service-enquiry-fields">
+          <div className="service-enquiry-heading"><span>01 · HEALTH CLUB & POOL</span><h2>Plan a refreshing visit.</h2><p>Ask about pool and health club access so the team can confirm current arrangements before you arrive.</p></div>
+          <label>Your visit type<select name="poolVisitType" data-enquiry-detail data-enquiry-label="Pool visit type" defaultValue="Hotel guest"><option>Hotel guest</option><option>Visiting the hotel</option><option>Planning a future stay</option><option>Not sure yet</option></select></label>
+          <label>Number of visitors<input type="number" name="partySize" data-enquiry-detail data-enquiry-label="Number of pool visitors" min={1} max={20} defaultValue={1} /></label>
+          <label>Preferred visit date<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Preferred pool visit date" min={dateInputValue()} /></label>
+          <label>Approximate arrival time<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="Preferred pool visit time" /></label>
+          <label className="service-enquiry-full">What would you like to confirm?<select name="poolQuestion" data-enquiry-detail data-enquiry-label="Pool question" defaultValue="Access and visiting arrangements"><option>Access and visiting arrangements</option><option>Opening hours</option><option>Facilities and guest guidance</option><option>Accessibility arrangements</option><option>Something else</option></select></label>
+        </div>}
+        {requestedEnquiryTopic === 'beauty' && <div className="service-enquiry-fields">
+          <div className="service-enquiry-heading"><span>01 · BEAUTY TREATMENTS</span><h2>A considered touch, just for you.</h2><p>Tell the Beauty team what you’re interested in and when you hope to visit. They’ll confirm current services and availability.</p></div>
+          <label>Treatment you’re considering<select name="beautyInterest" data-enquiry-detail data-enquiry-label="Beauty treatment interest" defaultValue="I’d like a recommendation"><option>I’d like a recommendation</option><option>Facial treatment</option><option>Nail care</option><option>Hair or styling service</option><option>Another beauty service</option></select></label>
+          <label>Preferred appointment length<select name="appointmentLength" data-enquiry-detail data-enquiry-label="Preferred appointment length" defaultValue="Please advise"><option>Please advise</option><option>Up to 30 minutes</option><option>About 60 minutes</option><option>More than 60 minutes</option></select></label>
+          <label>Preferred appointment date<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Preferred beauty appointment date" min={dateInputValue()} /></label>
+          <label>Preferred appointment time<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="Preferred beauty appointment time" /></label>
+          <label className="service-enquiry-full">Anything the team should know?<textarea name="beautyPreferences" data-enquiry-detail data-enquiry-label="Beauty visit preferences" rows={3} maxLength={400} placeholder="Share service preferences or practical questions. Please do not include medical or sensitive personal information." /></label>
+        </div>}
         {requestedEnquiryTopic === 'services' && <>
           <label>Service you’re asking about<select name="serviceInterest" data-enquiry-detail data-enquiry-label="Service interest" defaultValue=""><option value="" disabled>Select a service area</option><option>Arrival and departure arrangements</option><option>Accessibility arrangements</option><option>Transport or transfers</option><option>Guest services</option><option>Other</option></select></label>
           <label>Arrival date, if known<input type="date" name="arrivalDate" data-enquiry-detail data-enquiry-label="Arrival date" min={dateInputValue()} /></label>
