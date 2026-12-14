@@ -3399,6 +3399,10 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       .then((result) => {
         if (!active) return
         if (!result.page) throw new Error('The API returned no page content.')
+        if (slug === 'services' && (!result.page.heroImage || !result.page.features?.length)) {
+          setEditorialPage({ slug: 'services', ...previewServicePage, published: false, sections: [], cards: [] })
+          return
+        }
         setEditorialPage(result.page)
       })
       .catch(() => {
