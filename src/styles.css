@@ -529,8 +529,12 @@ a { color: inherit; }
 .public-nav-dropdown { position: relative; }
 .public-nav-dropdown > summary { cursor: pointer; list-style: none; }
 .public-nav-dropdown > summary::-webkit-details-marker { display: none; }
+.public-nav-dropdown > summary:focus-visible { outline: 2px solid #a68150; outline-offset: 5px; }
+.public-nav-dropdown > summary svg { transition: transform .18s ease; }
+.public-nav-dropdown[open] > summary svg, .public-nav-dropdown:hover > summary svg { transform: rotate(180deg); }
+.public-nav-dropdown::after { position: absolute; top: 100%; right: -14px; left: -14px; height: 15px; content: ""; }
 .public-nav-submenu { min-width: 205px; position: absolute; z-index: 45; top: calc(100% + 15px); left: -14px; display: none; gap: 2px; padding: 8px; border: 1px solid #e6e2d8; background: #fffefa; box-shadow: 0 15px 35px #17231b1a; }
-.public-nav-dropdown[open] .public-nav-submenu, .public-nav-dropdown:hover .public-nav-submenu, .public-nav-dropdown:focus-within .public-nav-submenu { display: grid; }
+.public-nav-dropdown[open] .public-nav-submenu, .public-nav-dropdown:hover .public-nav-submenu { display: grid; }
 .public-nav-submenu a { padding: 10px 11px; color: #526457; font-size: 12.31px; text-decoration: none; white-space: nowrap; }
 .public-nav-submenu a:hover, .public-nav-submenu a[aria-current="page"] { background: #f3f1e9; color: #204e3f; }
 .public-primary-nav > a:hover, .public-nav-dropdown > summary:hover { color: #204e3f; }

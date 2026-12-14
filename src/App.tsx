@@ -3327,6 +3327,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     const url = new URL(href)
     if (url.origin !== window.location.origin) return
     event.preventDefault()
+    const dropdown = event.currentTarget.closest('details')
+    if (dropdown instanceof HTMLDetailsElement) dropdown.open = false
     navigate(`${url.pathname}${url.search}`)
   }
 
@@ -3613,7 +3615,12 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       </a>
       <nav className="public-primary-nav" aria-label="Main navigation">
         {routeLink('/about', 'About')}{routeLink('/rooms', 'Rooms & Suites')}{routeLink('/restaurant', 'Restaurant & Bar')}{routeLink('/spa', 'Spa & Wellness')}
-        <details className="public-nav-dropdown"><summary>Pages <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}</div></details>
+        <details className="public-nav-dropdown" onMouseLeave={(event) => { event.currentTarget.open = false }} onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.currentTarget.open = false
+            event.currentTarget.querySelector('summary')?.focus()
+          }
+        }}><summary>Pages <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}</div></details>
         {routeLink('/contact', 'Contact')}
       </nav>
       <div className="public-header-actions">{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}<button className="public-stay" onClick={onGuestLogin}>My stay</button></div>
