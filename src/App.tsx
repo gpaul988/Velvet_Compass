@@ -118,6 +118,10 @@ const previewServicePage: ServicePageContent = {
     { eyebrow: 'EXPERIENCES', title: 'Spa Center', description: 'Make room to slow down with restorative treatments and thoughtful care. Discover Spa & Wellness and contact the team to confirm treatments and appointment availability.', image: '/images/services/spa-retreat.jpg', link: '/spa', action: 'Discover Spa & Wellness' },
     { eyebrow: 'MODERN', title: 'Fitness Center', description: 'Keep to your own rhythm with space for movement during your stay. Ask our Spa & Wellness team about fitness facilities, access, and available equipment.', image: '/images/services/fitness-studio.jpg', link: '/enquiry?topic=fitness', action: 'Ask about Fitness & Movement' },
     { eyebrow: 'EXPERIENCES', title: 'The Health Club & Pool', description: 'Find time to recharge with a refreshing visit to the health club and pool. Contact the team to confirm current opening hours, access, and guest arrangements.', image: '/images/services/pool-club.jpg', link: '/enquiry?topic=pool', action: 'Explore Health Club & Pool' },
+    { eyebrow: 'PERSONAL SERVICE', title: 'Concierge & Local Guidance', description: 'Ask our Guest Services team for help planning local visits, arranging practical details, or making the most of your time in Lagos. Recommendations and availability are confirmed by the hotel.', image: '/images/services/concierge.jpg', link: '/enquiry?topic=concierge', action: 'Ask the Concierge' },
+    { eyebrow: 'ARRIVE WITH EASE', title: 'Airport Transfers', description: 'Let the team know your arrival plans and ask whether a transfer can be arranged. Transfer availability, provider, and pricing are confirmed directly by the hotel.', image: '/images/services/airport-transfer.jpg', link: '/enquiry?topic=transfers', action: 'Ask about Transfers' },
+    { eyebrow: 'THOUGHTFUL DETAILS', title: 'Housekeeping & In-Room Care', description: 'For room refreshes, extra amenities, or a housekeeping request during your stay, contact the team. Service times and available options are confirmed by the hotel.', image: '/images/services/housekeeping.jpg', link: '/enquiry?topic=housekeeping', action: 'Contact Housekeeping' },
+    { eyebrow: 'AT YOUR DOOR', title: 'In-Room Dining', description: 'Ask the Restaurant & Bar team about in-room dining options, service times, and current menus. Availability and any applicable charges are confirmed before ordering.', image: '/images/services/in-room-dining.jpg', link: '/enquiry?topic=room_service', action: 'Ask about In-Room Dining' },
   ],
 }
 const legacyServiceFeatureImages = [
@@ -2772,8 +2776,8 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
           setLoadFailed(true)
         } else {
           const features = previewServicePage.features.map((defaultFeature, index) => {
-            const storedFeature = data.features[index]
-            return isServicePageFeature(storedFeature) && storedFeature.title === defaultFeature.title
+            const storedFeature = data.features.find((feature: unknown) => isServicePageFeature(feature) && feature.title === defaultFeature.title)
+            return isServicePageFeature(storedFeature)
               ? {
                 ...defaultFeature,
                 description: storedFeature.description,
@@ -2823,8 +2827,8 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
       setError('Only the General Manager can publish hotel services content.')
       return
     }
-    if (content.features.length !== 4 || content.features.some((feature) => !feature.title.trim() || feature.description.trim().length < 40)) {
-      setError('Complete the four fixed service sections. Each description must be at least 40 characters.')
+    if (content.features.length !== 8 || content.features.some((feature) => !feature.title.trim() || feature.description.trim().length < 40)) {
+      setError('Complete all eight fixed service sections. Each description must be at least 40 characters.')
       return
     }
     if (!content.title.trim().endsWith(content.accent.trim())) {
@@ -2885,7 +2889,7 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
           <label>Page title<input value={content.title} maxLength={100} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, title: event.target.value })) }} required disabled={!canEdit} /></label>
           <label className="service-content-full">Banner image path or HTTPS URL<input value={content.heroImage} maxLength={2048} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, heroImage: event.target.value })) }} required disabled={!canEdit} /></label>
         </div>
-        <div className="service-feature-editor-heading"><div><h3>Services &amp; experiences</h3><p>These four service destinations and their enquiry routes are fixed to keep guest navigation consistent.</p></div></div>
+        <div className="service-feature-editor-heading"><div><h3>Services &amp; experiences</h3><p>These eight service destinations and their enquiry routes are fixed to keep guest navigation consistent.</p></div></div>
         {content.features.map((feature, index) => <fieldset className="service-feature-editor" key={index}>
           <legend>{String(index + 1).padStart(2, '0')} · {feature.title}</legend>
           <label className="service-content-full">Description<textarea value={feature.description} maxLength={800} minLength={40} rows={3} onChange={(event) => updateFeature(index, 'description', event.target.value)} required disabled={!canEdit} /></label>
@@ -3399,8 +3403,25 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       .then((result) => {
         if (!active) return
         if (!result.page) throw new Error('The API returned no page content.')
-        if (slug === 'services' && (!result.page.heroImage || !result.page.features?.length)) {
-          setEditorialPage({ slug: 'services', ...previewServicePage, published: false, sections: [], cards: [] })
+        if (slug === 'services') {
+          const features = previewServicePage.features.map((defaultFeature, index) => {
+            const savedFeature = result.page?.features?.find((feature) => isServicePageFeature(feature) && feature.title === defaultFeature.title)
+            return isServicePageFeature(savedFeature)
+              ? {
+                ...defaultFeature,
+                description: savedFeature.description,
+                image: savedFeature.image === legacyServiceFeatureImages[index] ? defaultFeature.image : savedFeature.image,
+              }
+              : defaultFeature
+          })
+          setEditorialPage({
+            ...result.page,
+            slug: 'services',
+            heroImage: result.page.heroImage || previewServicePage.heroImage,
+            features,
+            sections: result.page.sections ?? [],
+            cards: result.page.cards ?? [],
+          })
           return
         }
         setEditorialPage(result.page)
@@ -3758,6 +3779,10 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     wellness: { title: 'Find the experience that feels right.', eyebrow: 'SPA & WELLNESS · WELLNESS EXPERIENCES', description: 'Share the kind of wellness experience you’re exploring. The team will confirm what is currently offered.', submit: 'Send Wellness Experiences enquiry' },
     pool: { title: 'Plan a refreshing visit.', eyebrow: 'SPA & WELLNESS · HEALTH CLUB & POOL', description: 'Ask about pool and health club access so the team can confirm current arrangements before you arrive.', submit: 'Send Health Club & Pool enquiry' },
     services: { title: 'A stay, made easier.', eyebrow: 'GUEST SERVICES · HOTEL SERVICES ENQUIRY', description: 'Tell us what would help with your arrival or stay so we can direct your request appropriately.', submit: 'Send services enquiry' },
+    concierge: { title: 'A little local knowledge.', eyebrow: 'GUEST SERVICES · CONCIERGE', description: 'Tell our Guest Services team what you are planning. They can share local guidance and confirm which arrangements are available.', submit: 'Send concierge enquiry' },
+    transfers: { title: 'Make the journey simpler.', eyebrow: 'GUEST SERVICES · AIRPORT TRANSFERS', description: 'Share your arrival details and ask the team whether an airport transfer can be arranged. Availability and pricing are confirmed by the hotel.', submit: 'Send transfer enquiry' },
+    housekeeping: { title: 'We’re here to make you comfortable.', eyebrow: 'HOUSEKEEPING · IN-ROOM CARE', description: 'Tell the Housekeeping team what would make your room more comfortable. The team will confirm timing and availability.', submit: 'Send housekeeping request' },
+    room_service: { title: 'A meal, brought to your room.', eyebrow: 'RESTAURANT & BAR · IN-ROOM DINING', description: 'Ask the Restaurant & Bar team about current in-room dining options and service times. Availability and any applicable charges are confirmed before ordering.', submit: 'Send in-room dining enquiry' },
     facilities: { title: 'Ask about our facilities.', eyebrow: 'THE VELVET HOUSE · FACILITIES ENQUIRY', description: 'Ask about access, availability, or practical details for a hotel facility.', submit: 'Send facilities enquiry' },
     careers: { title: 'Your next chapter.', eyebrow: 'PEOPLE & CULTURE · CAREERS ENQUIRY', description: 'Share the role or opportunity you’re interested in. Please do not include sensitive personal information.', submit: 'Send careers enquiry' },
     faqs: { title: 'Let’s find an answer.', eyebrow: 'GUEST SERVICES · HOTEL QUESTION', description: 'Share the question you still have and our team will follow up.', submit: 'Send your question' },
@@ -4570,6 +4595,26 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         {requestedEnquiryTopic === 'services' && <>
           <label>Service you’re asking about<select name="serviceInterest" data-enquiry-detail data-enquiry-label="Service interest" defaultValue=""><option value="" disabled>Select a service area</option><option>Arrival and departure arrangements</option><option>Accessibility arrangements</option><option>Transport or transfers</option><option>Guest services</option><option>Other</option></select></label>
           <label>Arrival date, if known<input type="date" name="arrivalDate" data-enquiry-detail data-enquiry-label="Arrival date" min={dateInputValue()} /></label>
+        </>}
+        {requestedEnquiryTopic === 'concierge' && <>
+          <label>What would you like help planning?<select name="conciergeInterest" data-enquiry-detail data-enquiry-label="Concierge interest" defaultValue="Local recommendations"><option>Local recommendations</option><option>Places to visit</option><option>Getting around locally</option><option>A special occasion</option><option>Other assistance</option></select></label>
+          <label>Preferred date, if known<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Preferred concierge date" min={dateInputValue()} /></label>
+        </>}
+        {requestedEnquiryTopic === 'transfers' && <>
+          <label>Arrival date<input type="date" name="arrivalDate" data-enquiry-detail data-enquiry-label="Transfer arrival date" min={dateInputValue()} /></label>
+          <label>Arrival time<input type="time" name="arrivalTime" data-enquiry-detail data-enquiry-label="Transfer arrival time" /></label>
+          <label>Flight number<input name="flightNumber" data-enquiry-detail data-enquiry-label="Flight number" maxLength={20} placeholder="Optional" /></label>
+          <label>Number of passengers<input type="number" name="partySize" data-enquiry-detail data-enquiry-label="Transfer passenger count" min={1} max={20} defaultValue={1} /></label>
+        </>}
+        {requestedEnquiryTopic === 'housekeeping' && <>
+          <label>What do you need?<select name="housekeepingRequest" data-enquiry-detail data-enquiry-label="Housekeeping request" defaultValue="Room refresh"><option>Room refresh</option><option>Extra towels or amenities</option><option>Housekeeping timing</option><option>Other in-room care</option></select></label>
+          <label>Preferred date<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Housekeeping preferred date" min={dateInputValue()} /></label>
+          <label>Preferred time<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="Housekeeping preferred time" /></label>
+        </>}
+        {requestedEnquiryTopic === 'room_service' && <>
+          <label>What would you like to know?<select name="diningRequest" data-enquiry-detail data-enquiry-label="In-room dining request" defaultValue="Current menu and options"><option>Current menu and options</option><option>Service hours</option><option>Dietary options</option><option>Arranging a meal</option><option>Other dining question</option></select></label>
+          <label>Preferred date, if known<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="In-room dining preferred date" min={dateInputValue()} /></label>
+          <label>Preferred time, if known<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="In-room dining preferred time" /></label>
         </>}
         {requestedEnquiryTopic === 'facilities' && <>
           <label>Facility you’re asking about<input name="facility" data-enquiry-detail data-enquiry-label="Facility" maxLength={120} placeholder="e.g. meeting or fitness facilities" required /></label>

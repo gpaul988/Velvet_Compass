@@ -88,7 +88,8 @@ test('booking validation requires a primary guest phone and contact requests do 
 test('service enquiries accept supported teams and reject unknown routing categories', () => {
   const categories = [
     'general', 'room', 'restaurant', 'bar', 'spa', 'beauty', 'fitness', 'wellness',
-    'pool', 'services', 'facilities', 'careers', 'faqs', 'location', 'about',
+    'pool', 'services', 'concierge', 'transfers', 'housekeeping', 'room_service',
+    'facilities', 'careers', 'faqs', 'location', 'about',
     'gallery', 'experience', 'guest_stories', 'journal', 'privacy',
   ]
   for (const enquiryCategory of categories) {
@@ -215,19 +216,33 @@ test('services, facilities, careers, and FAQs have dedicated API page routes', a
   })
   assert.equal(pages[0].page.eyebrow, 'DISCOVER')
   assert.equal(pages[0].page.heroImage, '/images/services/services-hero.jpg')
-  assert.equal(pages[0].page.features.length, 4)
+  assert.equal(pages[0].page.features.length, 8)
   assert.ok(pages[0].page.features.every((feature) => feature.image && feature.link && feature.action))
   assert.deepEqual(pages[0].page.features.map((feature) => feature.image), [
     '/images/services/restaurant-bar.jpg',
     '/images/services/spa-retreat.jpg',
     '/images/services/fitness-studio.jpg',
     '/images/services/pool-club.jpg',
+    '/images/services/concierge.jpg',
+    '/images/services/airport-transfer.jpg',
+    '/images/services/housekeeping.jpg',
+    '/images/services/in-room-dining.jpg',
   ])
   assert.deepEqual(pages[0].page.features.map(({ title, link }) => [title, link]), [
     ['The Restaurant & Bar', '/restaurant'],
     ['Spa Center', '/spa'],
     ['Fitness Center', '/enquiry?topic=fitness'],
     ['The Health Club & Pool', '/enquiry?topic=pool'],
+    ['Concierge & Local Guidance', '/enquiry?topic=concierge'],
+    ['Airport Transfers', '/enquiry?topic=transfers'],
+    ['Housekeeping & In-Room Care', '/enquiry?topic=housekeeping'],
+    ['In-Room Dining', '/enquiry?topic=room_service'],
+  ])
+  assert.deepEqual(pages[0].page.features.slice(4).map((feature) => feature.image), [
+    '/images/services/concierge.jpg',
+    '/images/services/airport-transfer.jpg',
+    '/images/services/housekeeping.jpg',
+    '/images/services/in-room-dining.jpg',
   ])
   assert.ok(!pages[0].page.cards.some((card) => card.link === '/guest-information'))
   assert.equal(pages[2].page.empty.title, 'No open roles right now')

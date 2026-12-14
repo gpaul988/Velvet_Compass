@@ -23,6 +23,10 @@ const enquiryDepartments = {
   wellness: ['spa_wellness'],
   pool: ['spa_wellness'],
   services: ['guest_services'],
+  concierge: ['guest_services'],
+  transfers: ['guest_services'],
+  housekeeping: ['housekeeping'],
+  room_service: ['food_beverage'],
   facilities: ['guest_services', 'maintenance'],
   careers: ['human_resources'],
   faqs: ['guest_services'],
@@ -45,6 +49,10 @@ const enquiryCategoryLabels = {
   wellness: 'Wellness enquiry',
   pool: 'Pool enquiry',
   services: 'Hotel services enquiry',
+  concierge: 'Concierge and local guidance enquiry',
+  transfers: 'Airport transfer enquiry',
+  housekeeping: 'Housekeeping and in-room care enquiry',
+  room_service: 'In-room dining enquiry',
   facilities: 'Facilities enquiry',
   careers: 'Careers enquiry',
   faqs: 'Question about the hotel',
@@ -131,6 +139,10 @@ const publicEditorialPages = {
       { eyebrow: 'EXPERIENCES', title: 'Spa Center', description: 'Make room to slow down with restorative treatments and thoughtful care. Discover Spa & Wellness and contact the team to confirm treatments and appointment availability.', image: '/images/services/spa-retreat.jpg', link: '/spa', action: 'Discover Spa & Wellness' },
       { eyebrow: 'MODERN', title: 'Fitness Center', description: 'Keep to your own rhythm with space for movement during your stay. Ask our Spa & Wellness team about fitness facilities, access, and available equipment.', image: '/images/services/fitness-studio.jpg', link: '/enquiry?topic=fitness', action: 'Ask about Fitness & Movement' },
       { eyebrow: 'EXPERIENCES', title: 'The Health Club & Pool', description: 'Find time to recharge with a refreshing visit to the health club and pool. Contact the team to confirm current opening hours, access, and guest arrangements.', image: '/images/services/pool-club.jpg', link: '/enquiry?topic=pool', action: 'Explore Health Club & Pool' },
+      { eyebrow: 'PERSONAL SERVICE', title: 'Concierge & Local Guidance', description: 'Ask our Guest Services team for help planning local visits, arranging practical details, or making the most of your time in Lagos. Recommendations and availability are confirmed by the hotel.', image: '/images/services/concierge.jpg', link: '/enquiry?topic=concierge', action: 'Ask the Concierge' },
+      { eyebrow: 'ARRIVE WITH EASE', title: 'Airport Transfers', description: 'Let the team know your arrival plans and ask whether a transfer can be arranged. Transfer availability, provider, and pricing are confirmed directly by the hotel.', image: '/images/services/airport-transfer.jpg', link: '/enquiry?topic=transfers', action: 'Ask about Transfers' },
+      { eyebrow: 'THOUGHTFUL DETAILS', title: 'Housekeeping & In-Room Care', description: 'For room refreshes, extra amenities, or a housekeeping request during your stay, contact the team. Service times and available options are confirmed by the hotel.', image: '/images/services/housekeeping.jpg', link: '/enquiry?topic=housekeeping', action: 'Contact Housekeeping' },
+      { eyebrow: 'AT YOUR DOOR', title: 'In-Room Dining', description: 'Ask the Restaurant & Bar team about in-room dining options, service times, and current menus. Availability and any applicable charges are confirmed before ordering.', image: '/images/services/in-room-dining.jpg', link: '/enquiry?topic=room_service', action: 'Ask about In-Room Dining' },
     ],
     published: false,
     sections: [],
@@ -1592,7 +1604,9 @@ async function handleApiRequest(request, response) {
         })
       }
       const features = publicEditorialPages.services.features.map((defaultFeature, index) => {
-        const savedFeature = Array.isArray(data.features) ? data.features[index] : null
+        const savedFeature = Array.isArray(data.features)
+          ? data.features.find((feature) => feature && typeof feature === 'object' && feature.title === defaultFeature.title)
+          : null
         if (!savedFeature
           || savedFeature.title !== defaultFeature.title
           || typeof savedFeature.description !== 'string'
