@@ -85,6 +85,30 @@ test('booking validation requires a primary guest phone and contact requests do 
   }), /valid room/i)
 })
 
+test('service enquiries accept supported teams and reject unknown routing categories', () => {
+  const categories = [
+    'general', 'room', 'restaurant', 'bar', 'spa', 'beauty', 'fitness', 'wellness',
+    'pool', 'services', 'facilities', 'careers', 'faqs', 'location', 'about',
+    'gallery', 'experience', 'guest_stories', 'journal', 'privacy',
+  ]
+  for (const enquiryCategory of categories) {
+    assert.equal(validateEnquiry({
+      type: 'contact',
+      enquiryCategory,
+      name: 'Guest Example',
+      email: 'guest@example.com',
+      message: 'Please share more information.',
+    }), null, `${enquiryCategory} should be accepted`)
+  }
+  assert.match(validateEnquiry({
+    type: 'contact',
+    enquiryCategory: 'unrouted-department',
+    name: 'Guest Example',
+    email: 'guest@example.com',
+    message: 'Please share more information.',
+  }), /valid enquiry category/i)
+})
+
 test('staff provisioning endpoints fail closed and direct account creation is retired', async () => {
   const [departments, assignees, enquiries, identities, accounts] = await Promise.all([
     fetch(`${baseUrl}/api/staff/departments?hotelId=00000000-0000-0000-0000-000000000001`),
@@ -303,6 +327,7 @@ test('enquiries reject invalid payloads and require configured persistence', asy
     }),
   })
   assert.equal(contactResponse.status, 503)
+
 })
 
 test('unknown API routes return a JSON 404 response', async () => {

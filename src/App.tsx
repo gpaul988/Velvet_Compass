@@ -2732,11 +2732,11 @@ function SpaWellnessPage({ profile, photos, activePhotoIndex, onPhotoChange, loa
   routeLink: (path: string, label: ReactNode, className?: string) => ReactNode
 }) {
   const experiences = [
-    { title: 'Spa Center', eyebrow: 'RESTORE & RECONNECT', description: profile.spaDescription, hours: profile.spaHours, imageIndex: 0 },
-    { title: 'Fitness & Movement', eyebrow: 'MOVE AT YOUR PACE', description: profile.fitnessDescription, hours: profile.fitnessHours, imageIndex: 1 },
-    { title: 'Wellness Experiences', eyebrow: 'A MORE MINDFUL MOMENT', description: profile.wellnessDescription, hours: profile.wellnessHours, imageIndex: 2 },
-    { title: 'Health Club & Pool', eyebrow: 'SPACE TO RESET', description: profile.poolDescription, hours: profile.poolHours, imageIndex: 1 },
-    { title: 'Beauty Treatments', eyebrow: 'THOUGHTFUL RITUALS', description: profile.beautyDescription, hours: profile.beautyHours, imageIndex: 0 },
+    { title: 'Spa Center', eyebrow: 'RESTORE & RECONNECT', description: profile.spaDescription, hours: profile.spaHours, imageIndex: 0, topic: 'spa' },
+    { title: 'Fitness & Movement', eyebrow: 'MOVE AT YOUR PACE', description: profile.fitnessDescription, hours: profile.fitnessHours, imageIndex: 1, topic: 'fitness' },
+    { title: 'Wellness Experiences', eyebrow: 'A MORE MINDFUL MOMENT', description: profile.wellnessDescription, hours: profile.wellnessHours, imageIndex: 2, topic: 'wellness' },
+    { title: 'Health Club & Pool', eyebrow: 'SPACE TO RESET', description: profile.poolDescription, hours: profile.poolHours, imageIndex: 1, topic: 'pool' },
+    { title: 'Beauty Treatments', eyebrow: 'THOUGHTFUL RITUALS', description: profile.beautyDescription, hours: profile.beautyHours, imageIndex: 0, topic: 'beauty' },
   ]
   const previewDescriptions = [
     'Spa treatments and service details are being prepared by the hotel.',
@@ -2775,7 +2775,7 @@ function SpaWellnessPage({ profile, photos, activePhotoIndex, onPhotoChange, loa
       <div className="spa-experiences-heading"><div><span className="public-eyebrow"><i /> EXPERIENCES</span><h2>Find your own<br /><em>way to unwind.</em></h2></div><p>From a moment of stillness to a little more movement, explore the spaces and services that make up Spa & Wellness.</p></div>
       <div className="spa-experience-grid">{experiences.map((experience, index) => <article className={`spa-experience-card ${index % 2 ? 'spa-experience-card-reverse' : ''}`} key={experience.title}>
         <div className="spa-experience-image"><img src={photos[experience.imageIndex % photos.length]} alt={profile.published ? experience.title : `Representative ${experience.title.toLowerCase()} photography`} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} /><span>{String(index + 1).padStart(2, '0')} / 05</span></div>
-        <div className="spa-experience-copy"><span className="spa-experience-kicker">{experience.eyebrow}</span><h3>{experience.title}</h3><p>{profile.published ? experience.description : previewDescriptions[index]}</p><div className="spa-experience-hours"><Clock3 size={15} /><strong>HOURS</strong>{profile.published && experience.hours.length ? <span>{experience.hours.join(' · ')}</span> : <span>To be confirmed by the hotel</span>}</div>{routeLink('/contact', <>Ask about this experience <ArrowRight size={14} /></>, 'spa-experience-link')}</div>
+        <div className="spa-experience-copy"><span className="spa-experience-kicker">{experience.eyebrow}</span><h3>{experience.title}</h3><p>{profile.published ? experience.description : previewDescriptions[index]}</p><div className="spa-experience-hours"><Clock3 size={15} /><strong>HOURS</strong>{profile.published && experience.hours.length ? <span>{experience.hours.join(' · ')}</span> : <span>To be confirmed by the hotel</span>}</div>{routeLink(`/enquiry?topic=${experience.topic}`, <>Ask about this experience <ArrowRight size={14} /></>, 'spa-experience-link')}</div>
       </article>)}</div>
     </section>
     <section className="spa-etiquette-section">
@@ -2785,12 +2785,13 @@ function SpaWellnessPage({ profile, photos, activePhotoIndex, onPhotoChange, loa
         return <details key={`${item.title}-${index}`}><summary><span>{String(index + 1).padStart(2, '0')}</span><strong>{item.title}</strong><ChevronDown size={17} /></summary><p>{item.body}</p></details>
       })}</div> : <div className="spa-etiquette-empty"><ShieldCheck size={17} /><span>Guest guidance will appear here once the hotel confirms its spa policies.</span></div>}
     </section>
-    <section className="spa-public-cta"><span className="public-eyebrow"><i /> YOUR MOMENT, YOUR WAY</span><h2>Ready to find<br /><em>your stillness?</em></h2><p>Contact the hotel to ask about services, availability, accessibility, or an experience that feels right for you.</p>{routeLink('/contact', <>Enquire about Spa & Wellness <ArrowRight size={15} /></>, 'public-book-link')}</section>
+    <section className="spa-public-cta"><span className="public-eyebrow"><i /> YOUR MOMENT, YOUR WAY</span><h2>Ready to find<br /><em>your stillness?</em></h2><p>Ask the Spa & Wellness team about treatments, availability, accessibility, or an experience that feels right for you.</p>{routeLink('/enquiry?topic=spa', <>Enquire about Spa & Wellness <ArrowRight size={15} /></>, 'public-book-link')}</section>
   </main>
 }
 
 function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; onGuestLogin: () => void }) {
   const [pathname, setPathname] = useState(() => window.location.pathname.replace(/\/$/, '') || '/')
+  const [searchString, setSearchString] = useState(() => window.location.search)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState<'day' | 'night'>(() => {
     try {
@@ -2847,6 +2848,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     '/location': 'Location | The Velvet House',
     '/booking': 'Plan Your Stay | The Velvet House',
     '/contact': 'Contact | The Velvet House',
+    '/enquiry': 'Guest Enquiry | The Velvet House',
     '/room-enquiry': 'Room Enquiry | The Velvet House',
     '/privacy': 'Privacy | The Velvet House',
   }
@@ -2874,6 +2876,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   useEffect(() => {
     function handlePopState() {
       setPathname(window.location.pathname.replace(/\/$/, '') || '/')
+      setSearchString(window.location.search)
       setMobileMenuOpen(false)
     }
     window.addEventListener('popstate', handlePopState)
@@ -3047,6 +3050,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     const normalizedPath = nextPath.replace(/\/$/, '') || '/'
     window.history.pushState(null, '', `${normalizedPath}${search ? `?${search}` : ''}`)
     setPathname(normalizedPath)
+    setSearchString(search ? `?${search}` : '')
     setMobileMenuOpen(false)
   }
 
@@ -3136,6 +3140,17 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       return
     }
     const message = String(formData.get('message') ?? '').trim()
+    const enquiryCategory = String(formData.get('enquiryCategory') ?? (formData.get('roomSlug') ? 'room' : 'general'))
+    const contextualDetails = Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[data-enquiry-detail]'))
+      .map((field) => {
+        const value = field instanceof HTMLSelectElement ? field.selectedOptions[0]?.textContent ?? '' : field.value
+        return value.trim() ? `${field.dataset.enquiryLabel || field.name}: ${value.trim()}` : ''
+      })
+      .filter(Boolean)
+    const contextualMessage = [
+      ...contextualDetails,
+      ...(message ? [`Guest message: ${message}`] : []),
+    ].join('\n')
     setSubmittingEnquiry(true)
     try {
       const response = await fetch('/api/public/enquiries', {
@@ -3143,6 +3158,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           type,
+          enquiryCategory,
           name: String(formData.get('name') ?? ''),
           email: String(formData.get('email') ?? ''),
           phone: String(formData.get('phone') ?? ''),
@@ -3153,11 +3169,11 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           adults: Number(formData.get('adults') ?? formData.get('guests') ?? 1),
           children: Number(formData.get('children') ?? 0),
           rooms: Number(formData.get('rooms') ?? 1),
-          message: type === 'booking' && !message
-            ? 'No special requests'
-            : type === 'contact' && formData.get('roomSlug')
+          message: type === 'booking'
+            ? message || 'No special requests'
+            : formData.get('roomSlug')
               ? `Topic: ${String(formData.get('enquiryTopic') ?? 'Room enquiry')}\n\n${message}`
-              : message,
+              : contextualMessage || message,
           identityDocumentType: String(formData.get('identityDocumentType') ?? ''),
           identityDocumentNumber: String(formData.get('identityDocumentNumber') ?? ''),
           identityDocumentCountry: String(formData.get('identityDocumentCountry') ?? ''),
@@ -3203,6 +3219,10 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
               ? 'Your room enquiry was sent to the Front Desk, Reservations, and hotel leadership.'
               : isRoomEnquiry
                 ? 'Your room enquiry was saved, but delivery to the hotel team could not be confirmed. Please contact the hotel directly to ensure a timely response.'
+              : result.notificationStatus === 'sent'
+                ? 'Your enquiry was sent to the team responsible for this service. They will follow up using your email address.'
+                : result.notificationStatus === 'failed'
+                  ? 'Your enquiry was saved, but the appropriate hotel team could not be notified automatically. Please contact the hotel directly to ensure a timely response.'
               : 'Your message has been sent to the hotel team.',
         nextStep: result.enquiryId ? `Reference: ${result.enquiryId}` : 'The hotel team will follow up using the email address you provided.',
       })
@@ -3218,7 +3238,27 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     }
   }
 
-  const searchParams = new URLSearchParams(window.location.search)
+  const searchParams = new URLSearchParams(searchString)
+  const enquiryTopics = {
+    general: { title: 'A question for our team.', eyebrow: 'THE VELVET HOUSE · GUEST ENQUIRY', description: 'Tell us how we can help and we’ll direct your message to the right hotel team.', submit: 'Send hotel enquiry' },
+    restaurant: { title: 'A table worth looking forward to.', eyebrow: 'RESTAURANT · DINING ENQUIRY', description: 'Ask about restaurant reservations, menus, dietary needs, or a special occasion.', submit: 'Send restaurant enquiry' },
+    bar: { title: 'Make an evening of it.', eyebrow: 'THE BAR · DINING ENQUIRY', description: 'Ask about bar reservations, drinks, opening hours, or an occasion.', submit: 'Send bar enquiry' },
+    spa: { title: 'Find your moment to restore.', eyebrow: 'SPA & WELLNESS · SPA ENQUIRY', description: 'Ask the Spa team about treatments, appointment times, and availability.', submit: 'Send spa enquiry' },
+    beauty: { title: 'A little time for yourself.', eyebrow: 'SPA & WELLNESS · BEAUTY ENQUIRY', description: 'Ask about beauty services, appointment availability, and preparation.', submit: 'Send beauty enquiry' },
+    fitness: { title: 'Make space to move.', eyebrow: 'SPA & WELLNESS · FITNESS ENQUIRY', description: 'Ask about the fitness facilities, access, equipment, and hours.', submit: 'Send fitness enquiry' },
+    wellness: { title: 'A more mindful moment.', eyebrow: 'SPA & WELLNESS · WELLNESS ENQUIRY', description: 'Ask about wellness experiences and how to arrange a visit.', submit: 'Send wellness enquiry' },
+    pool: { title: 'A little room to reset.', eyebrow: 'SPA & WELLNESS · POOL ENQUIRY', description: 'Ask about pool access, facilities, and visiting arrangements.', submit: 'Send pool enquiry' },
+    services: { title: 'A stay, made easier.', eyebrow: 'GUEST SERVICES · HOTEL SERVICES ENQUIRY', description: 'Tell us what would help with your arrival or stay so we can direct your request appropriately.', submit: 'Send services enquiry' },
+    facilities: { title: 'Ask about our facilities.', eyebrow: 'THE VELVET HOUSE · FACILITIES ENQUIRY', description: 'Ask about access, availability, or practical details for a hotel facility.', submit: 'Send facilities enquiry' },
+    careers: { title: 'Your next chapter.', eyebrow: 'PEOPLE & CULTURE · CAREERS ENQUIRY', description: 'Share the role or opportunity you’re interested in. Please do not include sensitive personal information.', submit: 'Send careers enquiry' },
+    faqs: { title: 'Let’s find an answer.', eyebrow: 'GUEST SERVICES · HOTEL QUESTION', description: 'Share the question you still have and our team will follow up.', submit: 'Send your question' },
+    location: { title: 'Plan your arrival.', eyebrow: 'GUEST SERVICES · LOCATION ENQUIRY', description: 'Ask about directions, transport, or arrival arrangements.', submit: 'Send arrival enquiry' },
+  } as const
+  const requestedEnquiryTopic = searchParams.get('topic') ?? 'general'
+  const enquiryConfig = requestedEnquiryTopic in enquiryTopics
+    ? enquiryTopics[requestedEnquiryTopic as keyof typeof enquiryTopics]
+    : enquiryTopics.general
+  const editorialEnquiryTopic = pathname === '/careers' ? 'careers' : pathname === '/facilities' ? 'facilities' : pathname === '/services' ? 'services' : pathname === '/faqs' ? 'faqs' : 'general'
   const requestedArrival = searchParams.get('arrival') ?? ''
   const arrival = isValidDateInput(requestedArrival) && requestedArrival >= dateInputValue()
     ? requestedArrival
@@ -3621,9 +3661,9 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <div className="public-page-heading"><span className="public-eyebrow"><i /> {editorialPage.eyebrow}</span><h1>{editorialPage.title.slice(0, editorialPage.title.length - editorialPage.accent.length)}<em>{editorialPage.accent}</em></h1><p>{editorialPage.intro}</p><span className="page-preview-label">HOTEL INFORMATION · PREVIEW</span></div>
         {editorialPage.cards.length > 0 && <div className="public-editorial-cards">{editorialPage.cards.map((card, index) => <article className="public-editorial-card" key={card.title}><span className="editorial-card-index">0{index + 1}</span><h2>{card.title}</h2><p>{card.description}</p>{routeLink(card.link, <>{card.action} <ArrowRight size={15} /></>, 'public-page-card-link')}</article>)}</div>}
         {editorialPage.faqs && <div className="public-faq-list">{editorialPage.faqs.map((faq, index) => <details className="public-faq-item" key={faq.question}><summary><span>{String(index + 1).padStart(2, '0')}</span>{faq.question}<ChevronDown size={17} /></summary><p>{faq.answer}</p></details>)}</div>}
-        {editorialPage.empty && <div className="page-empty-state public-careers-empty"><BriefcaseBusiness size={25} /><h2>{editorialPage.empty.title}</h2><p>{editorialPage.empty.description}</p>{routeLink('/contact?topic=careers', <>Ask about careers <ArrowRight size={15} /></>, 'public-action-button')}</div>}
+        {editorialPage.empty && <div className="page-empty-state public-careers-empty"><BriefcaseBusiness size={25} /><h2>{editorialPage.empty.title}</h2><p>{editorialPage.empty.description}</p>{routeLink('/enquiry?topic=careers', <>Ask about careers <ArrowRight size={15} /></>, 'public-action-button')}</div>}
         {editorialPage.sections.length > 0 && <div className="public-editorial-sections">{editorialPage.sections.map((section) => <article key={section.title}><span className="public-eyebrow"><i /> THE VELVET HOUSE</span><h2>{section.title}</h2><p>{section.body}</p></article>)}</div>}
-        <div className="public-editorial-endnote"><span>THE VELVET HOUSE · LAGOS</span>{routeLink('/contact', <>Ask the hotel a question <ArrowRight size={15} /></>, 'public-action-button')}</div>
+        <div className="public-editorial-endnote"><span>THE VELVET HOUSE · LAGOS</span>{routeLink(`/enquiry?topic=${editorialEnquiryTopic}`, <>Ask the {editorialEnquiryTopic === 'careers' ? 'People & Culture' : editorialEnquiryTopic === 'faqs' ? 'Guest Services' : 'hotel'} team <ArrowRight size={15} /></>, 'public-action-button')}</div>
       </>}
     </main>}
     {pathname === '/about' && <main className="about-page">
@@ -3712,7 +3752,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       <section className="restaurant-intro-section">
         <div className="restaurant-section-heading"><span className="public-eyebrow"><i /> AT THE TABLE</span><h2>A place to gather,<br /><em>a moment to savour.</em></h2></div>
         <div className="restaurant-intro-grid">
-          <div className="restaurant-story"><span className="restaurant-index">01 / THE RESTAURANT</span><h3>{restaurantProfile.restaurantName}</h3><p>{restaurantProfile.published ? restaurantProfile.restaurantDescription : 'A considered dining experience is taking shape. The hotel will share the restaurant story, menu, and service details here as soon as they are confirmed.'}</p><div className="restaurant-detail-actions">{routeLink('/contact', <>Ask about dining <ArrowRight size={14} /></>, 'public-action-button')}{routeLink('/booking', <>Book your stay <ArrowRight size={14} /></>, 'restaurant-text-link')}</div></div>
+          <div className="restaurant-story"><span className="restaurant-index">01 / THE RESTAURANT</span><h3>{restaurantProfile.restaurantName}</h3><p>{restaurantProfile.published ? restaurantProfile.restaurantDescription : 'A considered dining experience is taking shape. The hotel will share the restaurant story, menu, and service details here as soon as they are confirmed.'}</p><div className="restaurant-detail-actions">{routeLink('/enquiry?topic=restaurant', <>Ask about dining <ArrowRight size={14} /></>, 'public-action-button')}{routeLink('/booking', <>Book your stay <ArrowRight size={14} /></>, 'restaurant-text-link')}</div></div>
           <div className="restaurant-facts">
             <article><span><Clock3 size={17} /> HOURS</span><h4>Restaurant hours</h4>{restaurantProfile.published && restaurantProfile.restaurantHours.length ? <ul>{restaurantProfile.restaurantHours.map((line) => <li key={line}>{line}</li>)}</ul> : <p>Hours will be confirmed by the hotel.</p>}</article>
             <article><span><Shirt size={17} /> GUEST GUIDANCE</span><h4>Dress code</h4><p>{restaurantProfile.published ? restaurantProfile.dressCode : 'Please contact the hotel for current guidance.'}</p></article>
@@ -3722,16 +3762,16 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       </section>
       <section className="restaurant-bar-section">
         <div className="restaurant-bar-photo"><img src={restaurantPhotos[(activeRestaurantPhotoIndex + 1) % restaurantPhotos.length]} alt={restaurantProfile.published ? restaurantProfile.barName : 'Representative bar and hospitality photography'} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} /><span>02 / THE BAR</span></div>
-        <div className="restaurant-bar-copy"><span className="public-eyebrow"><i /> WHEN THE EVENING DRAWS IN</span><h2>One more for<br /><em>the conversation.</em></h2><h3>{restaurantProfile.barName}</h3><p>{restaurantProfile.published ? restaurantProfile.barDescription : 'The bar is a space for a relaxed pause and good conversation. Verified details and service information will be added by the hotel.'}</p><div className="restaurant-bar-meta"><div><strong>HOURS</strong>{restaurantProfile.published && restaurantProfile.barHours.length ? restaurantProfile.barHours.map((line) => <span key={line}>{line}</span>) : <span>To be confirmed</span>}</div><div><strong>HIGHLIGHTS</strong>{restaurantProfile.published && restaurantProfile.barHighlights.length ? restaurantProfile.barHighlights.map((line) => <span key={line}>{line}</span>) : <span>Details to follow</span>}</div></div>{routeLink('/contact', <>Ask the hotel about the bar <ArrowRight size={14} /></>, 'restaurant-text-link')}</div>
+        <div className="restaurant-bar-copy"><span className="public-eyebrow"><i /> WHEN THE EVENING DRAWS IN</span><h2>One more for<br /><em>the conversation.</em></h2><h3>{restaurantProfile.barName}</h3><p>{restaurantProfile.published ? restaurantProfile.barDescription : 'The bar is a space for a relaxed pause and good conversation. Verified details and service information will be added by the hotel.'}</p><div className="restaurant-bar-meta"><div><strong>HOURS</strong>{restaurantProfile.published && restaurantProfile.barHours.length ? restaurantProfile.barHours.map((line) => <span key={line}>{line}</span>) : <span>To be confirmed</span>}</div><div><strong>HIGHLIGHTS</strong>{restaurantProfile.published && restaurantProfile.barHighlights.length ? restaurantProfile.barHighlights.map((line) => <span key={line}>{line}</span>) : <span>Details to follow</span>}</div></div>{routeLink('/enquiry?topic=bar', <>Ask the hotel about the bar <ArrowRight size={14} /></>, 'restaurant-text-link')}</div>
       </section>
-      <section className="restaurant-endnote"><span className="public-eyebrow"><i /> GOOD THINGS, TAKEN AT YOUR PACE</span><p>For menus, table reservations, dietary requests, and current availability, our team will be glad to help.</p>{routeLink('/contact', <>Make a dining enquiry <ArrowRight size={15} /></>, 'public-book-link')}</section>
+      <section className="restaurant-endnote"><span className="public-eyebrow"><i /> GOOD THINGS, TAKEN AT YOUR PACE</span><p>For menus, table reservations, dietary requests, and current availability, our team will be glad to help.</p>{routeLink('/enquiry?topic=restaurant', <>Make a dining enquiry <ArrowRight size={15} /></>, 'public-book-link')}</section>
     </main>}
     {pathname === '/spa' && <SpaWellnessPage profile={spaProfile} photos={spaPhotos} activePhotoIndex={activeSpaPhotoIndex} onPhotoChange={setActiveSpaPhotoIndex} loading={spaProfileLoading} error={spaProfileError} onRetry={() => setPageRequestNonce((nonce) => nonce + 1)} hotelName={hotelProfile.name} routeLink={routeLink} />}
     {pathname === '/gallery' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> A CLOSER LOOK</span><h1>The Velvet House<br /><em>in moments.</em></h1><p>Explore the spaces and details that shape a more thoughtful stay.</p></div><div className="editorial-gallery-grid gallery-grid"><div className="public-room-one" role="img" aria-label="The Garden Room" /><div className="public-room-two" role="img" aria-label="The Terrace Suite" /><div className="public-room-three" role="img" aria-label="The Velvet Residence" /><div className="home-experience-image" role="img" aria-label="Hotel exterior and grounds" /></div>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={15} /></>, 'public-book-link')}</main>}
     {pathname === '/testimonials' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> GUEST STORIES</span><h1>Every stay has<br /><em>a story.</em></h1><p>We value the trust guests place in us and the feedback that helps us do better.</p></div><div className="editorial-content"><h2>Guest reviews</h2><p>Verified guest reviews have not yet been connected to this website. We do not publish sample or unverified testimonials as real feedback.</p>{routeLink('/booking', <>Plan a stay <ArrowRight size={15} /></>, 'public-book-link')}</div></main>}
     {pathname === '/news' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET JOURNAL</span><h1>Notes on the art<br />of <em>staying.</em></h1><p>Stories, local guides, and thoughtful details from The Velvet House.</p></div><div className="page-empty-state"><FileBarChart size={25} /><h2>Our journal is on its way</h2><p>There are no published stories yet. Check back soon for hotel and destination updates.</p>{routeLink('/experience', 'Discover the experience', 'public-book-link')}</div></main>}
     {pathname === '/experience' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><h1>Good hospitality<br /><em>is a feeling.</em></h1><p>A quieter kind of luxury, shaped around the moments that make a stay memorable.</p></div><div className="editorial-content"><h2>Thoughtful, never overdone.</h2><p>From a warm welcome after a long journey to the calm of a well-prepared room, The Velvet House is designed to make it easier to slow down and feel at home.</p><p>Our team is here to help you make the most of your time in Lagos. Guest services and in-stay requests are available through the secure guest dashboard during an active, verified stay.</p>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={16} /></>, 'public-book-link')}</div></main>}
-    {pathname === '/location' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> FIND YOUR WAY HERE</span><h1>In the heart of<br /><em>Lagos.</em></h1><p>The Velvet House · Lagos, Nigeria</p></div><div className="editorial-content"><h2>A Lagos stay, at your own pace.</h2><p>We look forward to welcoming you to The Velvet House. Specific street address, directions, and transport arrangements have not been configured for this website preview.</p><p>Contact details will be published here once provided by the hotel. Please confirm the exact address and arrival arrangements with the hotel before travelling.</p>{routeLink('/contact', 'Contact the hotel', 'public-book-link')}</div></main>}
+    {pathname === '/location' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> FIND YOUR WAY HERE</span><h1>In the heart of<br /><em>Lagos.</em></h1><p>The Velvet House · Lagos, Nigeria</p></div><div className="editorial-content"><h2>A Lagos stay, at your own pace.</h2><p>We look forward to welcoming you to The Velvet House. Specific street address, directions, and transport arrangements have not been configured for this website preview.</p><p>Contact details will be published here once provided by the hotel. Please confirm the exact address and arrival arrangements with the hotel before travelling.</p>{routeLink('/enquiry?topic=location', 'Ask about directions and arrival', 'public-book-link')}</div></main>}
     {pathname === '/booking' && <main className="public-page booking-page">
       <div className="booking-print-brand"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div><strong>Booking request form</strong><span>{hotelProfile.name} · {hotelProfile.city}, {hotelProfile.country}</span></div></div>
       <div className="booking-print-actions"><button type="button" className="public-book-link" onClick={() => window.print()}><Printer size={16} /> Print booking form</button></div>
@@ -3855,7 +3895,50 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         </aside>
       </div>
     </main>}
-    {pathname === '/contact' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WE’RE HERE TO HELP</span><h1>Contact the <em>hotel.</em></h1><p>Send a message to the team at The Velvet House.</p></div><form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">How can we help?<textarea name="message" rows={5} maxLength={2000} defaultValue={searchParams.get('topic') === 'careers' ? 'I would like to enquire about career opportunities at The Velvet House.' : ''} required /></label><div className="booking-form-note"><ShieldCheck size={16} /> Your message is sent securely to the hotel enquiry inbox when the backend is configured.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending message…' : <>Send message <ArrowRight size={16} /></>}</button></form><div className="editorial-content"><p>Guests with an active, verified stay can also contact the hotel team through the guest dashboard.</p><button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div></main>}
+    {pathname === '/enquiry' && <main className="public-page editorial-page enquiry-page">
+      <div className="public-page-heading"><span className="public-eyebrow"><i /> {enquiryConfig.eyebrow}</span><h1>{enquiryConfig.title}</h1><p>{enquiryConfig.description}</p></div>
+      <form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}>
+        <input type="hidden" name="enquiryCategory" value={requestedEnquiryTopic in enquiryTopics ? requestedEnquiryTopic : 'general'} />
+        {(requestedEnquiryTopic === 'restaurant' || requestedEnquiryTopic === 'bar') && <>
+          <label>Preferred date<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Preferred date" min={dateInputValue()} /></label>
+          <label>Preferred time<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="Preferred time" /></label>
+          <label>Party size<select name="partySize" data-enquiry-detail data-enquiry-label="Party size" defaultValue="2"><option value="1">1 guest</option><option value="2">2 guests</option><option value="3">3 guests</option><option value="4">4 guests</option><option value="5">5 guests</option><option value="6">6 guests</option><option value="7+">7 or more guests</option></select></label>
+          <label>Occasion or dietary needs<input name="diningPreferences" data-enquiry-detail data-enquiry-label="Occasion or dietary needs" maxLength={300} placeholder="Optional" /></label>
+        </>}
+        {['spa', 'beauty', 'fitness', 'wellness', 'pool'].includes(requestedEnquiryTopic) && <>
+          <label>What would you like to ask about?<select name="serviceInterest" data-enquiry-detail data-enquiry-label="Service interest" defaultValue="Availability and arrangements"><option>Availability and arrangements</option><option>Services and facilities</option><option>Accessibility and guest guidance</option><option>Other</option></select></label>
+          <label>Preferred visit date<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Preferred visit date" min={dateInputValue()} /></label>
+          <label>Preferred time<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="Preferred time" /></label>
+          <label>Number of guests<input type="number" name="partySize" data-enquiry-detail data-enquiry-label="Number of guests" min={1} max={20} defaultValue={1} /></label>
+        </>}
+        {requestedEnquiryTopic === 'services' && <>
+          <label>Service you’re asking about<select name="serviceInterest" data-enquiry-detail data-enquiry-label="Service interest" defaultValue=""><option value="" disabled>Select a service area</option><option>Arrival and departure arrangements</option><option>Accessibility arrangements</option><option>Transport or transfers</option><option>Guest services</option><option>Other</option></select></label>
+          <label>Arrival date, if known<input type="date" name="arrivalDate" data-enquiry-detail data-enquiry-label="Arrival date" min={dateInputValue()} /></label>
+        </>}
+        {requestedEnquiryTopic === 'facilities' && <>
+          <label>Facility you’re asking about<input name="facility" data-enquiry-detail data-enquiry-label="Facility" maxLength={120} placeholder="e.g. meeting or fitness facilities" required /></label>
+          <label>Visit date, if known<input type="date" name="visitDate" data-enquiry-detail data-enquiry-label="Visit date" min={dateInputValue()} /></label>
+        </>}
+        {requestedEnquiryTopic === 'careers' && <>
+          <label>Role or department of interest<input name="roleInterest" data-enquiry-detail data-enquiry-label="Role or department of interest" maxLength={120} required /></label>
+          <label>Relevant experience<textarea name="experience" data-enquiry-detail data-enquiry-label="Relevant experience" rows={3} maxLength={500} placeholder="A short overview; do not include sensitive personal information." /></label>
+        </>}
+        {requestedEnquiryTopic === 'faqs' && <label>Question topic<input name="questionTopic" data-enquiry-detail data-enquiry-label="Question topic" maxLength={120} placeholder="e.g. check-in, accessibility, or hotel services" /></label>}
+        {requestedEnquiryTopic === 'location' && <>
+          <label>What do you need help with?<select name="arrivalHelp" data-enquiry-detail data-enquiry-label="Arrival question" defaultValue="Directions"><option>Directions</option><option>Airport or local transport</option><option>Arrival arrangements</option><option>Other</option></select></label>
+          <label>Arrival date, if known<input type="date" name="arrivalDate" data-enquiry-detail data-enquiry-label="Arrival date" min={dateInputValue()} /></label>
+        </>}
+        {requestedEnquiryTopic === 'general' && <label>Subject<input name="subject" data-enquiry-detail data-enquiry-label="Subject" maxLength={120} required /></label>}
+        <label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label>
+        <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
+        <label>Phone number <span className="booking-field-optional">Optional</span><input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label>
+        <label className="booking-message-field">{requestedEnquiryTopic === 'careers' ? 'Anything else you’d like us to know?' : 'Your message'}<textarea name="message" rows={5} maxLength={requestedEnquiryTopic === 'careers' ? 1000 : 1500} placeholder={requestedEnquiryTopic === 'careers' ? 'Share any additional context; please do not include identification, financial, or other sensitive information.' : 'Tell us a little more so the right team can help.'} required /></label>
+        <div className="booking-form-note"><ShieldCheck size={16} /> Your enquiry is routed to the hotel team responsible for this service. We’ll use your contact details only to respond.</div>
+        <button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending your enquiry…' : <>{enquiryConfig.submit} <ArrowRight size={16} /></>}</button>
+      </form>
+      <div className="editorial-content"><p>For a general question, use our hotel contact page. Guests with an active, verified stay can also reach the hotel team through the guest dashboard.</p>{routeLink('/contact', 'General contact', 'public-inline-button')} <button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div>
+    </main>}
+    {pathname === '/contact' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WE’RE HERE TO HELP</span><h1>Contact the <em>hotel.</em></h1><p>For a service-specific question, choose the relevant team so your enquiry reaches the right people directly.</p></div><form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}><input type="hidden" name="enquiryCategory" value="general" /><label>Subject<input name="subject" data-enquiry-detail data-enquiry-label="Subject" maxLength={120} required /></label><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">How can we help?<textarea name="message" rows={5} maxLength={1500} required /></label><div className="booking-form-note"><ShieldCheck size={16} /> Your message is routed to Guest Services and hotel leadership for follow-up.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending message…' : <>Send message <ArrowRight size={16} /></>}</button></form><div className="editorial-content"><p>Guests with an active, verified stay can also contact the hotel team through the guest dashboard.</p><button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div></main>}
     {pathname === '/privacy' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> YOUR INFORMATION</span><h1>Privacy & <em>guest access.</em></h1><p>How access to guest services and booking details is handled in this application.</p></div><div className="editorial-content"><h2>Stay access</h2><p>Guest dashboard access requires an authenticated account linked to a reservation. The hotel platform is designed to enforce guest access against the reservation and scheduled checkout time.</p><h2>Booking information</h2><p>Booking requests may include contact details, residential and emergency-contact addresses, identification details, and optional arrival, language, accessibility, and dietary preferences. In the live system, sensitive reservation information is restricted to authorized hotel employees. Please share only details needed to arrange your stay and do not enter medical history.</p><p>This website preview is not a published legal privacy policy. The hotel must provide and review its full privacy, retention, and data-processing terms before launch.</p></div></main>}
     {!pageTitles[pathname] && !selectedRoom && pathname !== '/rooms' && <main className="public-page not-found-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET HOUSE</span><h1>We can’t find<br /><em>that page.</em></h1><p>The page may have moved, or the address may be incorrect.</p>{routeLink('/', 'Return home', 'public-book-link')}</div></main>}
     <footer className="public-footer">

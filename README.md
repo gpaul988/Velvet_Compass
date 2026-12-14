@@ -57,6 +57,7 @@ The app opens on the **public hotel website**. Use **Hotel team** for employee s
 
 ## Guest and employee onboarding
 
+- **Guest enquiries:** Room, restaurant, bar, spa, beauty, fitness, wellness, pool, hotel services, facilities, careers, location, and general enquiries use context-specific forms. Submissions are tagged and emailed to active staff in the responsible department plus hotel leadership; notification failures are reported rather than shown as delivered. General contact remains available for questions without a specific service.
 - **Guest booking:** The public booking form collects the primary guest’s legal/contact details, identification document details, and next-of-kin contact information. It does not accept ID images. A submission is an enquiry, not a confirmed reservation. Authorized reservation staff review the request; acceptance creates the booking, links or provisions the guest account, and sends a unique secure sign-in link by email. Guests cannot create accounts directly.
 - **Guest identity:** Pending booking identity details are available only to authorized reservation staff. After acceptance, the document number is removed from the enquiry record and stored with the reservation; staff enquiry responses mask it to the last four characters. Review retention and deletion requirements with the hotel’s privacy/legal lead before using real guest data.
 - **Employee authorization:** Public employee applications create requests only; they do not create an account. GM/HR approval assigns the department, level, and subsection, provisions the employee account, and emails a one-time code. The employee verifies the code and submits a profile photo, legal name, date of birth, address, personal phone, qualifications, next-of-kin details, and referee details. Profile photos are stored in the private `staff-onboarding` bucket.
@@ -71,7 +72,7 @@ Permission codes for subsection staff are stored on their membership and should 
 
 ## Public website API
 
-The Node API listens on `127.0.0.1:3001`; Vite proxies `/api` requests to it during development. For production, route `/api` to the Node service and configure the frontend host to serve the SPA routes (`/about`, `/rooms`, `/restaurant`, `/spa`, `/services`, `/facilities`, `/careers`, `/faqs`, `/gallery`, `/testimonials`, `/news`, `/location`, `/booking`, and `/contact`) through the app entry point. The brand logo links back to the home page; Home is intentionally not a menu item.
+The Node API listens on `127.0.0.1:3001`; Vite proxies `/api` requests to it during development. For production, route `/api` to the Node service and configure the frontend host to serve the SPA routes (`/about`, `/rooms`, `/restaurant`, `/spa`, `/services`, `/facilities`, `/careers`, `/faqs`, `/gallery`, `/testimonials`, `/news`, `/location`, `/booking`, `/enquiry`, and `/contact`) through the app entry point. The brand logo links back to the home page; Home is intentionally not a menu item.
 
 - `GET /api/health` — API and database configuration status.
 - `GET /api/public/site-content` — published hotel identity and public navigation.
@@ -79,7 +80,7 @@ The Node API listens on `127.0.0.1:3001`; Vite proxies `/api` requests to it dur
 - `GET /api/public/services`, `/api/public/facilities`, `/api/public/careers`, and `/api/public/faqs` — page-specific content for the Services, Facilities, Careers, and FAQs pages. Each response is explicitly marked `preview` until hotel-published editorial content is connected.
 - `GET /api/public/rooms` — published room types, or clearly marked preview rooms when no backend is configured.
 - `GET /api/public/availability?checkIn=YYYY-MM-DD&checkOut=YYYY-MM-DD&adults=2&children=0&rooms=1` — checks live inventory and reservation overlaps when configured; otherwise returns an explicit preview result.
-- `POST /api/public/enquiries` — validates and saves booking enquiries and contact messages to `public_hotel_enquiries`, atomically creating a matching website lead for the hotel CRM. A booking enquiry is not a confirmed reservation and does not take payment.
+- `POST /api/public/enquiries` — validates and saves booking and categorized service enquiries to `public_hotel_enquiries`, atomically creating a matching website lead for the hotel CRM. Service enquiries notify the corresponding active department and hotel leadership; notification status is returned to the frontend. A booking enquiry is not a confirmed reservation and does not take payment.
 - `POST /api/public/staff-account-requests` — accepts an employee access request for GM/HR review; it does not provision an account.
 - `GET /api/staff/enquiries` and `GET /api/staff/guest-identities` — authenticated, reservation-scoped review data; document numbers are masked in responses.
 - Authenticated employee onboarding routes — GM/HR request review and approval, employee profile submission, and referee confirmation are server-authorized and require the onboarding migration plus configured Supabase and email services.

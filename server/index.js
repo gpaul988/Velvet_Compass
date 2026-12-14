@@ -12,6 +12,50 @@ const MAX_BODY_BYTES = 16 * 1024
 const RATE_LIMIT_WINDOW_MS = 60_000
 const RATE_LIMIT_MAX_REQUESTS = 8
 const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' })
+const enquiryDepartments = {
+  general: ['guest_services'],
+  room: ['guest_services'],
+  restaurant: ['food_beverage'],
+  bar: ['food_beverage'],
+  spa: ['spa_wellness'],
+  beauty: ['spa_wellness'],
+  fitness: ['spa_wellness'],
+  wellness: ['spa_wellness'],
+  pool: ['spa_wellness'],
+  services: ['guest_services'],
+  facilities: ['guest_services', 'maintenance'],
+  careers: ['human_resources'],
+  faqs: ['guest_services'],
+  location: ['guest_services'],
+  about: ['guest_services'],
+  gallery: ['guest_services'],
+  experience: ['guest_services'],
+  guest_stories: ['guest_services'],
+  journal: ['guest_services'],
+  privacy: ['guest_services'],
+}
+const enquiryCategoryLabels = {
+  general: 'General hotel enquiry',
+  room: 'Room enquiry',
+  restaurant: 'Restaurant enquiry',
+  bar: 'Bar enquiry',
+  spa: 'Spa enquiry',
+  beauty: 'Beauty treatment enquiry',
+  fitness: 'Fitness enquiry',
+  wellness: 'Wellness enquiry',
+  pool: 'Pool enquiry',
+  services: 'Hotel services enquiry',
+  facilities: 'Facilities enquiry',
+  careers: 'Careers enquiry',
+  faqs: 'Question about the hotel',
+  location: 'Location and directions enquiry',
+  about: 'About the hotel enquiry',
+  gallery: 'Photography enquiry',
+  experience: 'Hotel experience enquiry',
+  guest_stories: 'Guest stories enquiry',
+  journal: 'Journal enquiry',
+  privacy: 'Privacy enquiry',
+}
 const previewRooms = [
   { slug: 'garden-room', name: 'The Garden Room', detail: 'A softer landing · 2 guests · 34 m²', price: 'From ₦185,000 / night', image: 'public-room-one', description: 'A calm, light-filled retreat with considered details and a private view of the garden.', features: ['34 m²', 'Up to 2 guests', 'King bed', 'Garden view'], maxGuests: 2, baseRate: 185000 },
   { slug: 'terrace-suite', name: 'The Terrace Suite', detail: 'Room to linger · 2 guests · 58 m²', price: 'From ₦320,000 / night', image: 'public-room-two', description: 'A generous suite with a private terrace, made for slow mornings and unhurried evenings.', features: ['58 m²', 'Up to 2 guests', 'King bed', 'Private terrace'], maxGuests: 2, baseRate: 320000 },
@@ -76,9 +120,10 @@ const publicEditorialPages = {
       { title: 'Support throughout your stay', body: 'Guests with an active, verified reservation can use the secure guest dashboard to contact hotel departments during their stay. Access closes at the scheduled checkout time.' },
     ],
     cards: [
-      { title: 'Before you arrive', description: 'Ask about arrival arrangements, accessibility needs, or a detail that would make your stay more comfortable.', link: '/contact', action: 'Plan ahead' },
-      { title: 'While you are here', description: 'Reach the appropriate hotel team from your verified guest dashboard while your stay is active.', link: '/contact', action: 'Contact the hotel' },
-      { title: 'A table or treatment', description: 'Ask the hotel to confirm current dining and wellness services, schedules, and availability.', link: '/contact', action: 'Make an enquiry' },
+      { title: 'Before you arrive', description: 'Ask about arrival arrangements, accessibility needs, or a detail that would make your stay more comfortable.', link: '/enquiry?topic=services', action: 'Plan ahead' },
+      { title: 'While you are here', description: 'Reach the appropriate hotel team from your verified guest dashboard while your stay is active.', link: '/enquiry?topic=services', action: 'Ask about services' },
+      { title: 'A table at the restaurant', description: 'Ask about dining reservations, menus, dietary needs, or a special occasion.', link: '/enquiry?topic=restaurant', action: 'Ask the restaurant' },
+      { title: 'Time to unwind', description: 'Ask the Spa & Wellness team about treatments, facilities, and appointment availability.', link: '/enquiry?topic=spa', action: 'Ask the spa team' },
     ],
   },
   facilities: {
@@ -215,10 +260,12 @@ function isValidPhoneNumber(value) {
 export function validateEnquiry(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'Enter valid enquiry details.'
   const { name, email, phone = '', roomSlug = '', roomName = '', checkIn = '', checkOut = '', message, type = 'booking' } = payload
+  const enquiryCategory = payload.enquiryCategory ?? (roomSlug ? 'room' : 'general')
   const adults = Number(payload.adults ?? payload.guests ?? 1)
   const children = Number(payload.children ?? 0)
   const requestedRooms = Number(payload.rooms ?? 1)
   if (type !== 'booking' && type !== 'contact') return 'Enquiry type must be booking or contact.'
+  if (type === 'contact' && (typeof enquiryCategory !== 'string' || !Object.prototype.hasOwnProperty.call(enquiryDepartments, enquiryCategory))) return 'Choose a valid enquiry category.'
   if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 120) return 'Name must be between 2 and 120 characters.'
   if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'Enter a valid email address.'
   if (typeof phone !== 'string' || phone.length > 40) return 'Phone number must be 40 characters or fewer.'
@@ -452,6 +499,48 @@ async function notifyRoomEnquiry({ enquiryId, targetHotelId, hotelName, guestNam
   const failedDeliveries = deliveryResults.filter((result) => result.status === 'rejected').length
   if (failedDeliveries || recipientLookups.some((result) => result.failed || !result.email)) {
     return { status: 'failed', error: 'One or more eligible hotel staff notifications could not be delivered.' }
+  }
+  return { status: 'sent', error: null }
+}
+
+async function notifyServiceEnquiry({ enquiryId, targetHotelId, hotelName, guestName, guestEmail, guestPhone, category, message }) {
+  if (!supabase) return { status: 'failed', error: 'Hotel staff notifications are not configured.' }
+  const departments = enquiryDepartments[category]
+  if (!departments) return { status: 'failed', error: 'The enquiry category is not configured for staff routing.' }
+  const { data: members, error: membersError } = await supabase.from('hotel_members')
+    .select('user_id, department, access_level')
+    .eq('hotel_id', targetHotelId)
+    .eq('active', true)
+  if (membersError) return { status: 'failed', error: 'Could not load eligible hotel enquiry recipients.' }
+
+  const recipients = (members || []).filter((member) =>
+    departments.includes(member.department)
+      || ['general_manager', 'managing_director'].includes(member.access_level))
+  const recipientLookups = await Promise.all(recipients.map(async (member) => {
+    const { data, error } = await supabase.auth.admin.getUserById(member.user_id)
+    return { email: error ? null : data.user?.email?.trim().toLowerCase() || null, failed: Boolean(error) }
+  }))
+  const emails = [...new Set(recipientLookups.map((result) => result.email).filter(Boolean))]
+  if (!emails.length) return { status: 'failed', error: 'No eligible department or hotel leader email addresses are available.' }
+
+  const categoryLabel = enquiryCategoryLabels[category]
+  const safeHotelName = escapeHtml(hotelName)
+  const safeGuestName = escapeHtml(guestName)
+  const safeGuestEmail = escapeHtml(guestEmail)
+  const safeGuestPhone = escapeHtml(guestPhone || 'Not provided')
+  const safeCategory = escapeHtml(categoryLabel)
+  const safeMessage = escapeHtml(message)
+  const staffUrl = `${publicSiteUrl}/`
+  const deliveryResults = await Promise.allSettled(emails.map((email) => sendEmail({
+    to: email,
+    subject: `${categoryLabel} · ${safeHotelName}`,
+    idempotencyKey: `public-enquiry-${enquiryId}-${createHash('sha256').update(email).digest('hex').slice(0, 12)}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>A guest enquiry needs a reply.</h1><p><strong>Category:</strong> ${safeCategory}<br><strong>Hotel:</strong> ${safeHotelName}</p><p><strong>Guest:</strong> ${safeGuestName}<br><strong>Email:</strong> ${safeGuestEmail}<br><strong>Phone:</strong> ${safeGuestPhone}</p><p style="white-space:pre-wrap"><strong>Details:</strong><br>${safeMessage}</p><p><a href="${escapeHtml(staffUrl)}">Open the hotel team workspace</a></p></div>`,
+    text: `A guest enquiry needs a reply.\nCategory: ${categoryLabel}\nHotel: ${hotelName}\nGuest: ${guestName}\nEmail: ${guestEmail}\nPhone: ${guestPhone || 'Not provided'}\n\nDetails:\n${message}\n\nOpen the hotel team workspace: ${staffUrl}`,
+  })))
+  const failedDeliveries = deliveryResults.filter((result) => result.status === 'rejected').length
+  if (failedDeliveries || recipientLookups.some((result) => result.failed || !result.email)) {
+    return { status: 'failed', error: 'One or more eligible department staff notifications could not be delivered.' }
   }
   return { status: 'sent', error: null }
 }
@@ -1504,6 +1593,12 @@ async function handleApiRequest(request, response) {
       if (validationError) return sendJson(response, 400, { error: validationError })
       const preferencesError = validateBookingPreferences(payload)
       if (preferencesError) return sendJson(response, 400, { error: preferencesError })
+      const enquiryCategory = payload.enquiryCategory ?? (payload.roomSlug ? 'room' : 'general')
+      const categoryLabel = enquiryCategoryLabels[enquiryCategory]
+      const enquiryMessage = payload.type === 'contact' && !payload.roomSlug
+        ? `${categoryLabel}\n\n${payload.message.trim()}`
+        : payload.message.trim() || 'No special requests'
+      if (enquiryMessage.length > 2000) return sendJson(response, 400, { error: 'Enquiry details must be 2,000 characters or fewer.' })
       if (!supabase || !hotelId) return sendJson(response, 503, { error: 'Enquiry submission is not configured. Please contact the hotel directly.' })
       const { hotel, error: hotelError } = await loadPublishedHotel()
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
@@ -1544,7 +1639,7 @@ async function handleApiRequest(request, response) {
         p_adults: Number(payload.adults ?? payload.guests ?? 1),
         p_children: Number(payload.children ?? 0),
         p_requested_rooms: Number(payload.rooms ?? 1),
-        p_message: payload.message.trim() || 'No special requests',
+        p_message: enquiryMessage,
         p_identity_document_type: payload.identityDocumentType || null,
         p_identity_document_number: payload.identityDocumentNumber?.trim() || null,
         p_identity_document_country: payload.identityDocumentCountry?.trim() || null,
@@ -1602,6 +1697,44 @@ async function handleApiRequest(request, response) {
           if (notificationUpdateError) throw notificationUpdateError
         } catch (error) {
           console.error('Could not persist room enquiry notification status:', error)
+          notification.status = 'failed'
+          notification.error = 'Could not confirm hotel staff notification status.'
+        }
+        return sendJson(response, 202, {
+          received: true,
+          enquiryId: savedEnquiry.enquiry_id,
+          leadId: savedEnquiry.lead_id,
+          createdAt: savedEnquiry.created_at,
+          notificationStatus: notification.status,
+        })
+      }
+      if (payload.type === 'contact') {
+        let notification
+        try {
+          notification = await notifyServiceEnquiry({
+            enquiryId: savedEnquiry.enquiry_id,
+            targetHotelId: hotelId,
+            hotelName: hotel.name,
+            guestName: payload.name.trim(),
+            guestEmail: payload.email.trim().toLowerCase(),
+            guestPhone: payload.phone.trim(),
+            category: enquiryCategory,
+            message: enquiryMessage,
+          })
+        } catch (error) {
+          console.error('Public service enquiry staff notification failed:', error)
+          notification = { status: 'failed', error: 'Hotel staff could not be notified.' }
+        }
+        try {
+          const { error: notificationUpdateError } = await supabase.from('public_hotel_enquiries')
+            .update({
+              notification_status: notification.status,
+              notification_error: notification.error,
+            })
+            .eq('id', savedEnquiry.enquiry_id)
+          if (notificationUpdateError) throw notificationUpdateError
+        } catch (error) {
+          console.error('Could not persist public enquiry notification status:', error)
           notification.status = 'failed'
           notification.error = 'Could not confirm hotel staff notification status.'
         }
