@@ -44,7 +44,7 @@ type BookingEnquiry = { id: string; guest_name: string; guest_email: string; gue
 type GuestIdentitySummary = { reservation_id: string; document_type: string | null; document_number_masked: string; document_country: string | null; document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null } & BookingPreferences & AddressFields<'guest_address'> & AddressFields<'next_of_kin_address'>
 type StaffAccountRequest = { id: string; display_name: string; email: string; phone: string; requested_department: string; preferred_position: string; experience_summary: string; status: string; notification_status: string; created_at: string }
 type CareerOpening = { id: string; title: string; location: string; employment_type: string; description: string; required_skills?: string[]; minimum_experience_years?: number; active: boolean }
-type CareerApplication = { id: string; opening_id: string | null; candidate_type: 'application' | 'introduction'; applicant_name: string; email: string; phone: string; desired_role: string; candidate_location: string; years_experience: number; education: string; skills: string[]; experience_summary: string; cover_letter: string; availability_date: string | null; resumeUrl: string | null; status: 'new' | 'reviewing' | 'declined' | 'closed'; created_at: string; hotel_career_openings?: { title: string } | null }
+type CareerApplication = { id: string; opening_id: string | null; candidate_type: 'application' | 'introduction'; applicant_name: string; email: string; phone: string; desired_role: string; candidate_location: string; years_experience: number; education: string; skills: string[]; experience_summary: string; cover_letter: string; availability_date: string | null; resumeUrl: string | null; coverLetterDocumentUrl: string | null; supportingDocumentUrls: string[]; status: 'new' | 'reviewing' | 'declined' | 'closed'; created_at: string; hotel_career_openings?: { title: string } | null }
 type CareerMatchAlert = { openingId: string; openingTitle: string; candidates: { id: string; name: string; desiredRole: string; skills: string[]; yearsExperience: number; resumeUrl: string | null; score: number; matchedSkills: string[]; meetsExperienceMinimum: boolean }[] }
 type StaffTask = { id: string; hotel_id: string; department: string; subsection: string | null; title: string; description: string; assigned_to: string; assigned_by: string; due_at: string | null; priority: 'low' | 'normal' | 'high' | 'urgent'; status: 'assigned' | 'acknowledged' | 'completed' | 'verified' | 'cancelled'; created_at: string; completed_at: string | null }
 type TaskAssignee = { userId: string; displayName: string; department: string; subsection: string | null; accessLevel: DepartmentAccess['access_level'] }
@@ -2896,6 +2896,8 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
               <p className="employee-request-experience"><strong>Experience</strong><br />{application.experience_summary}</p>
               {application.cover_letter && <p className="employee-request-experience"><strong>{application.candidate_type === 'introduction' ? 'Introduction' : 'Cover letter'}</strong><br />{application.cover_letter}</p>}
               {application.resumeUrl && <a className="career-resume-link career-application-resume" href={application.resumeUrl} target="_blank" rel="noopener noreferrer">View private résumé (link expires in 5 minutes) <ExternalLink size={14} /></a>}
+              {application.coverLetterDocumentUrl && <a className="career-resume-link career-application-resume" href={application.coverLetterDocumentUrl} target="_blank" rel="noopener noreferrer">View cover letter document (link expires in 5 minutes) <ExternalLink size={14} /></a>}
+              {application.supportingDocumentUrls.map((documentUrl, index) => <a className="career-resume-link career-application-resume" href={documentUrl} target="_blank" rel="noopener noreferrer" key={documentUrl}>View supporting document {index + 1} (link expires in 5 minutes) <ExternalLink size={14} /></a>)}
               <label className="career-application-status">Update application status<select value={application.status} disabled={actingId === application.id} onChange={(event) => void updateCareerApplication(application, event.target.value as CareerApplication['status'])}><option value="new">New</option><option value="reviewing">Reviewing</option><option value="declined">Declined</option><option value="closed">Closed</option></select></label>
             </article>)}</div>
               : <div className="empty-state"><BriefcaseBusiness size={22} /><strong>No candidate applications yet</strong><span>Applications to published openings will appear here for private review.</span></div>}
@@ -3489,6 +3491,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [availability, setAvailability] = useState<PublicAvailability | null>(null)
   const [searching, setSearching] = useState(false)
   const [submittingEnquiry, setSubmittingEnquiry] = useState(false)
+  const [careerIntroductionOpen, setCareerIntroductionOpen] = useState(false)
+  const [careerIntroductionError, setCareerIntroductionError] = useState('')
   const [roomSliderPaused, setRoomSliderPaused] = useState(false)
   const extraServicesCarouselRef = useRef<HTMLDivElement>(null)
   const roomGalleryCloseButtonRef = useRef<HTMLButtonElement>(null)
@@ -3671,6 +3675,20 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [selectedGalleryItem])
+
+  useEffect(() => {
+    if (!careerIntroductionOpen) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !submittingEnquiry) setCareerIntroductionOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [careerIntroductionOpen, submittingEnquiry])
 
   useEffect(() => {
     if (pathname !== '/restaurant') {
@@ -3882,8 +3900,17 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   async function submitCareerCandidate(formData: FormData, openingId: string | null) {
     const resume = formData.get('resume')
     if (!(resume instanceof File) || resume.size === 0) throw new Error('Attach your résumé as a PDF before submitting.')
-    if (resume.size > 5 * 1024 * 1024) throw new Error('Your résumé PDF must be 5 MB or smaller.')
-    if (resume.type !== 'application/pdf' || !resume.name.toLowerCase().endsWith('.pdf')) throw new Error('Your résumé must be a PDF file.')
+    const coverLetterDocument = formData.get('coverLetterDocument')
+    const supportingDocuments = formData.getAll('supportingDocuments').filter((file): file is File => file instanceof File && file.size > 0)
+    const uploadedFiles = [
+      resume,
+      ...(coverLetterDocument instanceof File && coverLetterDocument.size > 0 ? [coverLetterDocument] : []),
+      ...supportingDocuments,
+    ]
+    if (supportingDocuments.length > 3) throw new Error('Attach no more than three supporting documents or certificates.')
+    if (uploadedFiles.some((file) => file.size > 5 * 1024 * 1024)) throw new Error('Each career document must be 5 MB or smaller.')
+    if (uploadedFiles.some((file) => file.type !== 'application/pdf' || !file.name.toLowerCase().endsWith('.pdf'))) throw new Error('Career documents must be PDF files.')
+    if (uploadedFiles.reduce((total, file) => total + file.size, 0) > 20 * 1024 * 1024) throw new Error('Career documents must total 20 MB or less.')
     const skills = String(formData.get('skills') ?? '').split(',').map((skill) => skill.trim()).filter(Boolean)
     const payload = {
       openingId,
@@ -3900,15 +3927,18 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       availabilityDate: String(formData.get('availabilityDate') ?? ''),
       consent: formData.get('careerDataConsent') === 'on',
     }
+    const submission = new FormData()
+    submission.append('resume', resume, resume.name)
+    if (coverLetterDocument instanceof File && coverLetterDocument.size > 0) submission.append('coverLetterDocument', coverLetterDocument, coverLetterDocument.name)
+    supportingDocuments.forEach((file) => submission.append('supportingDocuments', file, file.name))
     const response = await fetch('/api/public/career-applications', {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/pdf',
         'X-Career-Submission': JSON.stringify(payload),
       },
-      body: resume,
+      body: submission,
     })
-    const result = await response.json() as { applicationId?: string; error?: string }
+    const result = await response.json() as { applicationId?: string; notification?: 'sent' | 'failed'; estimatedResponseTime?: string; error?: string }
     if (!response.ok) throw new Error(result.error || 'Your career submission could not be sent.')
     return result
   }
@@ -3918,20 +3948,19 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     if (submittingEnquiry) return
     const form = event.currentTarget
     setSubmittingEnquiry(true)
+    setCareerIntroductionError('')
     try {
       const result = await submitCareerCandidate(new FormData(form), null)
+      const responseTime = result.estimatedResponseTime || '5–7 business days'
       setActionRequest({
         title: 'Introduction received',
-        detail: 'Your introduction and résumé are now in the private HR and General Manager talent pool. We’ll compare your stated skills and experience with future openings.',
-        nextStep: result.applicationId ? `Profile reference: ${result.applicationId}` : 'The People & Culture team can contact you if a suitable role becomes available.',
+        detail: `Your introduction and documents are securely in the private HR and General Manager talent pool. The People & Culture team usually reviews submissions within ${responseTime}.${result.notification === 'sent' ? ' An acknowledgement email has been sent to your address.' : ' We could not deliver the acknowledgement email, so please keep this on-screen confirmation.'}`,
+        nextStep: result.applicationId ? `Profile reference: ${result.applicationId}` : 'Only shortlisted candidates may receive a further response.',
       })
       form.reset()
+      setCareerIntroductionOpen(false)
     } catch (error) {
-      setActionRequest({
-        title: 'Introduction could not be submitted',
-        detail: error instanceof Error ? error.message : 'The career service could not save your introduction.',
-        nextStep: 'Please check the form and try again.',
-      })
+      setCareerIntroductionError(error instanceof Error ? error.message : 'The career service could not save your introduction.')
     } finally {
       setSubmittingEnquiry(false)
     }
@@ -3965,10 +3994,11 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     try {
       if (type === 'contact' && enquiryCategory === 'careers' && careerOpeningId) {
         const applicationResult = await submitCareerCandidate(formData, careerOpeningId)
+        const responseTime = applicationResult.estimatedResponseTime || '5–7 business days'
         setActionRequest({
           title: 'Application received',
-          detail: 'Your application and résumé have been added to the private HR and General Manager review queue. Candidate applications are separate from employee account requests.',
-          nextStep: applicationResult.applicationId ? `Application reference: ${applicationResult.applicationId}` : 'The People & Culture team will follow up using your email address.',
+          detail: `Your application and documents are securely in the private HR and General Manager review queue. The People & Culture team usually reviews submissions within ${responseTime}.${applicationResult.notification === 'sent' ? ' An acknowledgement email has been sent to your address.' : ' We could not deliver the acknowledgement email, so please keep this on-screen confirmation.'}`,
+          nextStep: applicationResult.applicationId ? `Application reference: ${applicationResult.applicationId}` : 'Only shortlisted candidates may receive a further response.',
         })
         form.reset()
         return
@@ -4515,25 +4545,47 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         </section>
         <section className="careers-introduction-section" aria-labelledby="career-introduction-title">
           <div className="careers-introduction-heading"><span className="public-eyebrow"><i /> KEEP THE DOOR OPEN</span><h2 id="career-introduction-title">No role for you today?</h2><p>Introduce yourself and share your résumé. Your profile joins a private talent pool; HR and the General Manager can review it when a suitable opening appears.</p></div>
-          <form className="career-public-form" onSubmit={(event) => void submitCareerIntroduction(event)}>
-            <div className="career-form-section-title"><span>01</span><div><h3>Your details</h3><p>Tell us how the People & Culture team can reach you.</p></div></div>
-            <label>Full name<input name="name" autoComplete="name" maxLength={120} required /></label>
-            <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
-            <label>Phone number<input name="phone" type="tel" autoComplete="tel" maxLength={40} required /></label>
-            <label>Current location<input name="location" maxLength={120} placeholder="City, country" /></label>
-            <div className="career-form-section-title"><span>02</span><div><h3>Your experience</h3><p>These details help us compare your profile with future roles.</p></div></div>
-            <label>Role or work area of interest<input name="desiredRole" maxLength={160} placeholder="e.g. Front desk, culinary, housekeeping" required /></label>
-            <label>Years of relevant experience<input name="yearsExperience" type="number" min={0} max={60} defaultValue={0} required /></label>
-            <label>Education or professional qualification<input name="education" maxLength={160} placeholder="Optional" /></label>
-            <label className="career-form-wide">Skills, comma separated<input name="skills" maxLength={1200} placeholder="e.g. guest relations, Opera PMS, food safety" required /></label>
-            <label className="career-form-wide">Relevant experience<textarea name="experienceSummary" rows={4} minLength={20} maxLength={2000} placeholder="Summarize your relevant experience, responsibilities, and achievements." required /></label>
-            <label className="career-form-wide">A short introduction<textarea name="coverLetter" rows={4} minLength={20} maxLength={3000} placeholder="Tell us what kind of hospitality work you are looking for and why you would like to join us." required /></label>
-            <label>Earliest availability<input name="availabilityDate" type="date" min={dateInputValue()} /></label>
-            <label className="career-resume-field">Résumé (PDF, max 5 MB)<input name="resume" type="file" accept=".pdf,application/pdf" required /><small>Your résumé is stored privately and can only be opened by authorized HR and General Manager accounts.</small></label>
-            <label className="career-consent-check career-form-wide"><input name="careerDataConsent" type="checkbox" required /> I consent to the hotel securely storing these details and résumé for recruitment consideration and contacting me about suitable opportunities.</label>
-            <div className="career-form-footer"><span><ShieldCheck size={16} /> Introductions are confidential and do not create an employee account.</span><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending introduction…' : <>Introduce yourself <ArrowRight size={15} /></>}</button></div>
-          </form>
+          <button type="button" className="public-action-button career-introduction-trigger" onClick={() => { setCareerIntroductionError(''); setCareerIntroductionOpen(true) }}>Introduce Yourself <ArrowRight size={16} /></button>
         </section>
+        {careerIntroductionOpen && <div className="career-introduction-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !submittingEnquiry) setCareerIntroductionOpen(false) }}>
+          <section className="career-introduction-dialog" role="dialog" aria-modal="true" aria-labelledby="career-introduction-dialog-title" onKeyDown={(event) => {
+            if (event.key !== 'Tab') return
+            const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href]'))
+              .filter((element) => element.tabIndex >= 0)
+            const first = focusable[0]
+            const last = focusable[focusable.length - 1]
+            if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault()
+              last?.focus()
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault()
+              first?.focus()
+            }
+          }}>
+            <header className="career-introduction-dialog-heading"><div><span className="public-eyebrow"><i /> PRIVATE TALENT INTRODUCTION</span><h2 id="career-introduction-dialog-title">Tell us about yourself.</h2><p>Share your experience and documents for confidential consideration by People &amp; Culture.</p></div><button type="button" className="career-introduction-close" aria-label="Close introduction form" disabled={submittingEnquiry} onClick={() => setCareerIntroductionOpen(false)}><X size={19} /></button></header>
+            <form className="career-public-form career-introduction-form" onSubmit={(event) => void submitCareerIntroduction(event)}>
+              <div className="career-form-section-title"><span>01</span><div><h3>Your details</h3><p>Tell us how the People &amp; Culture team can reach you.</p></div></div>
+              <label>Full name<input name="name" autoComplete="name" maxLength={120} required autoFocus /></label>
+              <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
+              <label>Phone number<input name="phone" type="tel" autoComplete="tel" maxLength={40} required /></label>
+              <label>Current location<input name="location" maxLength={120} placeholder="City, country" /></label>
+              <div className="career-form-section-title"><span>02</span><div><h3>Your experience</h3><p>These details help us compare your profile with future roles.</p></div></div>
+              <label>Role or work area of interest<input name="desiredRole" maxLength={160} placeholder="e.g. Front desk, culinary, housekeeping" required /></label>
+              <label>Years of relevant experience<input name="yearsExperience" type="number" min={0} max={60} defaultValue={0} required /></label>
+              <label>Education or professional qualification<input name="education" maxLength={160} placeholder="Qualification or institution" /></label>
+              <label className="career-form-wide">Skills, comma separated<input name="skills" maxLength={1200} placeholder="e.g. guest relations, Opera PMS, food safety" required /></label>
+              <label className="career-form-wide">Relevant experience<textarea name="experienceSummary" rows={4} minLength={20} maxLength={2000} placeholder="Summarize your relevant experience, responsibilities, and achievements." required /></label>
+              <label className="career-form-wide">Cover letter<textarea name="coverLetter" rows={4} minLength={20} maxLength={3000} placeholder="Tell us what kind of hospitality work you are looking for and why you would like to join us." required /></label>
+              <label>Earliest availability<input name="availabilityDate" type="date" min={dateInputValue()} /></label>
+              <label className="career-resume-field">CV / résumé (PDF, max 5 MB)<input name="resume" type="file" accept=".pdf,application/pdf" required /><small>Required. Stored privately; only authorized HR and the General Manager can access it.</small></label>
+              <label className="career-resume-field career-form-wide">Cover letter document (optional PDF)<input name="coverLetterDocument" type="file" accept=".pdf,application/pdf" /><small>You can include a separate cover letter file in addition to the written cover letter above.</small></label>
+              <label className="career-resume-field career-form-wide">Certificates or supporting documents (optional, up to 3 PDFs)<input name="supportingDocuments" type="file" accept=".pdf,application/pdf" multiple /><small>Combine related pages into one PDF where practical. Maximum 5 MB per file and 20 MB total.</small></label>
+              <label className="career-consent-check career-form-wide"><input name="careerDataConsent" type="checkbox" required /> I consent to the hotel securely storing these details and documents for recruitment consideration and contacting me about suitable opportunities.</label>
+              {careerIntroductionError && <p className="career-introduction-error" role="alert">{careerIntroductionError}</p>}
+              <div className="career-form-footer"><span><ShieldCheck size={16} /> Confidential submission. We usually review introductions within 5–7 business days; only shortlisted candidates may receive a further response.</span><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending introduction…' : <>Send Introduction <ArrowRight size={15} /></>}</button></div>
+            </form>
+          </section>
+        </div>}
         <section className="careers-values-band"><div><span className="public-eyebrow"><i /> OUR APPROACH</span><h2>Care is in the details.</h2><p>We value warmth, curiosity, reliability, and the quiet pride of doing the small things well. Our team creates a place where guests and colleagues can feel at home.</p></div><div className="careers-values-list"><span><i>01</i> Genuine welcome</span><span><i>02</i> Thoughtful teamwork</span><span><i>03</i> Room to grow</span></div></section>
       </> : editorialPage.slug === 'facilities' ? <>
         <div className="public-page-heading facilities-page-heading"><span className="public-eyebrow"><i /> {editorialPage.eyebrow}</span><h1>{editorialPage.title.slice(0, editorialPage.title.length - editorialPage.accent.length)}<em>{editorialPage.accent}</em></h1><p>{editorialPage.intro}</p><span className="page-preview-label">HOTEL INFORMATION · PLEASE CONFIRM AVAILABILITY</span></div>
@@ -4997,6 +5049,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <label className="career-form-wide">Cover letter<textarea name="coverLetter" rows={5} minLength={20} maxLength={3000} placeholder="Explain why you are interested in this role and what you would bring to the team." required /></label>
           <label>Earliest availability<input name="availabilityDate" type="date" min={dateInputValue()} /></label>
           <label className="career-resume-field">Résumé (PDF, max 5 MB)<input name="resume" type="file" accept=".pdf,application/pdf" required /><small>Your résumé is stored privately and can only be opened by authorized HR and General Manager accounts.</small></label>
+          <label className="career-resume-field career-form-wide">Cover letter document (optional PDF)<input name="coverLetterDocument" type="file" accept=".pdf,application/pdf" /></label>
+          <label className="career-resume-field career-form-wide">Certificates or supporting documents (optional, up to 3 PDFs)<input name="supportingDocuments" type="file" accept=".pdf,application/pdf" multiple /><small>Maximum 5 MB per file and 20 MB total.</small></label>
           <label className="career-consent-check career-form-wide"><input name="careerDataConsent" type="checkbox" required /> I consent to the hotel securely storing these details and résumé to assess this application and contact me about this role.</label>
         </> : <>
           <label>Role or department of interest<input name="roleInterest" data-enquiry-detail data-enquiry-label="Role or department of interest" maxLength={120} required /></label>

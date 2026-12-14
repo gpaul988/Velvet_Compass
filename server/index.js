@@ -4,12 +4,15 @@ import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
+import Busboy from 'busboy'
 import WebSocket from 'ws'
 
 const serverDirectory = dirname(fileURLToPath(import.meta.url))
 const projectDirectory = resolve(serverDirectory, '..')
 const MAX_BODY_BYTES = 16 * 1024
 const MAX_RESUME_BYTES = 5 * 1024 * 1024
+const MAX_CAREER_SUBMISSION_BYTES = 20 * 1024 * 1024
+const CAREER_RESPONSE_WINDOW = '5–7 business days'
 const RATE_LIMIT_WINDOW_MS = 60_000
 const RATE_LIMIT_MAX_REQUESTS = 8
 const countryDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' })
@@ -292,28 +295,87 @@ function readJsonBody(request) {
   })
 }
 
-function readBinaryBody(request, limit) {
-  return new Promise((resolveBody, rejectBody) => {
-    const chunks = []
-    let bytes = 0
-    let tooLarge = false
+export function readCareerFiles(request) {
+  return new Promise((resolveFiles, rejectFiles) => {
+    let parser
+    try {
+      parser = Busboy({ headers: request.headers, limits: { fileSize: MAX_RESUME_BYTES, files: 5, fields: 0, parts: 5 } })
+    } catch {
+      rejectFiles(Object.assign(new Error('Send your career documents using the application form.'), { status: 400 }))
+      return
+    }
+
+    const files = { resume: null, coverLetterDocument: null, supportingDocuments: [] }
+    let failure = null
+    let totalBytes = 0
+    let settled = false
+    const rejectOnce = (error) => {
+      if (settled) return
+      settled = true
+      rejectFiles(error)
+    }
     request.on('data', (chunk) => {
-      bytes += chunk.length
-      if (bytes > limit) {
-        tooLarge = true
-        chunks.length = 0
+      totalBytes += chunk.length
+      if (totalBytes > MAX_CAREER_SUBMISSION_BYTES && !failure) {
+        failure = Object.assign(new Error('Career documents must total 20 MB or less.'), { status: 413 })
+        parser.destroy(failure)
+      }
+    })
+    request.on('error', rejectOnce)
+    parser.on('file', (fieldName, stream, info) => {
+      if (!['resume', 'coverLetterDocument', 'supportingDocuments'].includes(fieldName)) {
+        failure ||= Object.assign(new Error('The career form contains an unsupported document field.'), { status: 400 })
+        stream.resume()
         return
       }
-      if (!tooLarge) chunks.push(chunk)
+      const chunks = []
+      let fileBytes = 0
+      stream.on('limit', () => {
+        failure ||= Object.assign(new Error('Each career document must be 5 MB or smaller.'), { status: 413 })
+      })
+      stream.on('data', (chunk) => {
+        fileBytes += chunk.length
+        chunks.push(chunk)
+      })
+      stream.on('end', () => {
+        if (!info.filename) return
+        if (info.mimeType !== 'application/pdf' || !info.filename.toLowerCase().endsWith('.pdf')) {
+          failure ||= Object.assign(new Error('Career documents must be PDF files.'), { status: 415 })
+          return
+        }
+        const file = { buffer: Buffer.concat(chunks), size: fileBytes }
+        if (fieldName === 'resume') {
+          if (files.resume) failure ||= Object.assign(new Error('Attach only one CV or résumé.'), { status: 400 })
+          else files.resume = file
+        } else if (fieldName === 'coverLetterDocument') {
+          if (files.coverLetterDocument) failure ||= Object.assign(new Error('Attach only one cover letter document.'), { status: 400 })
+          else files.coverLetterDocument = file
+        } else {
+          files.supportingDocuments.push(file)
+        }
+      })
     })
-    request.on('end', () => {
-      if (tooLarge) {
-        rejectBody(Object.assign(new Error('Résumé PDF must be 5 MB or smaller.'), { status: 413 }))
-        return
+    parser.on('filesLimit', () => {
+      failure ||= Object.assign(new Error('Attach no more than one CV, one cover letter, and three supporting documents.'), { status: 400 })
+    })
+    parser.on('partsLimit', () => {
+      failure ||= Object.assign(new Error('The career form contains too many document parts.'), { status: 400 })
+    })
+    parser.on('error', (error) => rejectOnce(failure || Object.assign(error, { status: error.status || 400 })))
+    parser.on('finish', () => {
+      if (settled) return
+      if (failure) return rejectOnce(failure)
+      if (!files.resume || files.resume.size === 0 || files.resume.buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+        return rejectOnce(Object.assign(new Error('Attach a valid PDF CV or résumé.'), { status: 400 }))
       }
-      resolveBody(Buffer.concat(chunks))
+      const allFiles = [files.resume, files.coverLetterDocument, ...files.supportingDocuments].filter(Boolean)
+      if (allFiles.some((file) => file.buffer.subarray(0, 5).toString('ascii') !== '%PDF-')) {
+        return rejectOnce(Object.assign(new Error('One or more uploaded documents are not valid PDFs.'), { status: 400 }))
+      }
+      settled = true
+      resolveFiles(files)
     })
-    request.on('error', rejectBody)
+    request.pipe(parser)
   })
 }
 
@@ -521,7 +583,7 @@ async function authorizeHotelStaff(request, targetHotelId, authorize, { allowInc
 
 function emailConfigurationError() {
   return !resendApiKey || !emailFrom
-    ? 'Transactional email is not configured. Set RESEND_API_KEY and HOTEL_EMAIL_FROM before sending invitations or booking confirmations.'
+    ? 'Transactional email is not configured. Set RESEND_API_KEY and HOTEL_EMAIL_FROM before sending applicant acknowledgements, invitations, or booking confirmations.'
     : null
 }
 
@@ -549,6 +611,21 @@ async function sendEmployeeVerificationCode({ email, displayName, department, ho
     subject: `Your approved ${safeHotelName} employee account`,
     html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>Your employee account is approved.</h1><p>Hello ${safeName},</p><p>Your request to join <strong>${safeHotelName}</strong> in ${safeDepartment} has been approved. Enter this one-time code on the Hotel team sign-in page to begin your secure onboarding:</p><p style="font-size:30px;font-weight:700;letter-spacing:8px">${escapeHtml(code)}</p><p>This code expires shortly and is for your use only. The hotel will never ask you to forward it.</p></div>`,
     text: `Hello ${displayName}, your employee account for ${hotelName} (${department}) is approved. Enter this one-time code on the Hotel team sign-in page: ${code}. The code expires shortly. Do not forward it.`,
+  })
+}
+
+async function sendCareerAcknowledgement({ email, displayName, hotelName, candidateType, applicationId }) {
+  const safeName = escapeHtml(displayName)
+  const safeHotelName = escapeHtml(hotelName)
+  const safeResponseWindow = escapeHtml(CAREER_RESPONSE_WINDOW)
+  const isIntroduction = candidateType === 'introduction'
+  const referenceLabel = isIntroduction ? 'Talent profile reference' : 'Application reference'
+  await sendEmail({
+    to: email,
+    subject: `${isIntroduction ? 'Talent introduction' : 'Career application'} received · ${hotelName}`,
+    idempotencyKey: `career-acknowledgement-${applicationId}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#26382f"><p style="letter-spacing:.14em;color:#927348;font-size:12px">THE VELVET HOUSE · PEOPLE &amp; CULTURE</p><h1>Thank you for reaching out.</h1><p>Hello ${safeName},</p><p>We’ve received your ${isIntroduction ? 'talent introduction' : 'career application'} and securely shared it with the authorized People &amp; Culture team at ${safeHotelName}.</p><p><strong>What happens next?</strong> Our team usually reviews submissions within ${safeResponseWindow}. If your experience aligns with a current or future opportunity, we’ll contact you using the details you provided. Please note that timelines can vary and only shortlisted candidates may receive a further response.</p><p>${referenceLabel}: <strong>${escapeHtml(applicationId)}</strong></p><p>This message confirms receipt only; it is not an offer of employment.</p></div>`,
+    text: `Hello ${displayName},\n\nWe’ve received your ${isIntroduction ? 'talent introduction' : 'career application'} and securely shared it with the authorized People & Culture team at ${hotelName}.\n\nOur team usually reviews submissions within ${CAREER_RESPONSE_WINDOW}. If your experience aligns with a current or future opportunity, we’ll contact you using the details you provided. Timelines can vary and only shortlisted candidates may receive a further response.\n\n${referenceLabel}: ${applicationId}\n\nThis message confirms receipt only; it is not an offer of employment.`,
   })
 }
 
@@ -874,18 +951,17 @@ async function handleApiRequest(request, response) {
       if (education.length > 160 || coverLetter.length < 20 || coverLetter.length > 3000) return sendJson(response, 400, { error: 'Enter education details and a 20 to 3,000 character introduction or cover letter.' })
       if (availabilityDate && !isIsoDate(availabilityDate)) return sendJson(response, 400, { error: 'Enter a valid availability date.' })
       if (availabilityDate && availabilityDate < new Date().toISOString().slice(0, 10)) return sendJson(response, 400, { error: 'Availability date cannot be in the past.' })
-      if (typeof request.headers['content-type'] !== 'string' || !request.headers['content-type'].toLowerCase().startsWith('application/pdf')) {
-        return sendJson(response, 415, { error: 'Attach your résumé as a PDF file.' })
+      if (typeof request.headers['content-type'] !== 'string' || !request.headers['content-type'].toLowerCase().startsWith('multipart/form-data;')) {
+        return sendJson(response, 415, { error: 'Send your career submission using the application form.' })
       }
-      if (Number(request.headers['content-length'] || 0) > MAX_RESUME_BYTES) return sendJson(response, 413, { error: 'Résumé PDF must be 5 MB or smaller.' })
+      if (Number(request.headers['content-length'] || 0) > MAX_CAREER_SUBMISSION_BYTES) return sendJson(response, 413, { error: 'Career documents must total 20 MB or less.' })
       if (!supabase || !hotelId) return sendJson(response, 503, { error: 'Career applications are not configured. Please contact the hotel directly.' })
-      let resumeBuffer
+      let careerFiles
       try {
-        resumeBuffer = await readBinaryBody(request, MAX_RESUME_BYTES)
+        careerFiles = await readCareerFiles(request)
       } catch (error) {
-        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the résumé.' })
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read your career documents.' })
       }
-      if (resumeBuffer.length < 8 || resumeBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') return sendJson(response, 400, { error: 'The uploaded file is not a valid PDF résumé.' })
       const { hotel, error: hotelError } = await loadPublishedHotel()
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the hotel’s application status.' })
       if (!hotel) return sendJson(response, 404, { error: 'The hotel is not currently accepting applications online.' })
@@ -900,10 +976,29 @@ async function handleApiRequest(request, response) {
         if (!opening) return sendJson(response, 404, { error: 'This position is no longer accepting applications.' })
       }
       const applicationId = randomUUID()
-      const resumePath = `${hotelId}/${applicationId}.pdf`
-      const { error: uploadError } = await supabase.storage.from('career-resumes')
-        .upload(resumePath, resumeBuffer, { contentType: 'application/pdf', upsert: false })
-      if (uploadError) return sendJson(response, 502, { error: 'Could not securely save your résumé. Please try again.' })
+      const uploadedPaths = []
+      const uploadCareerFile = async (file) => {
+        const path = `${hotelId}/${randomUUID()}.pdf`
+        const { error } = await supabase.storage.from('career-resumes')
+          .upload(path, file.buffer, { contentType: 'application/pdf', upsert: false })
+        if (error) throw error
+        uploadedPaths.push(path)
+        return path
+      }
+      let resumePath
+      let coverLetterPath = null
+      let supportingDocumentPaths = []
+      try {
+        resumePath = await uploadCareerFile(careerFiles.resume)
+        if (careerFiles.coverLetterDocument) coverLetterPath = await uploadCareerFile(careerFiles.coverLetterDocument)
+        for (const file of careerFiles.supportingDocuments) supportingDocumentPaths.push(await uploadCareerFile(file))
+      } catch (error) {
+        if (uploadedPaths.length) {
+          const { error: cleanupError } = await supabase.storage.from('career-resumes').remove(uploadedPaths)
+          if (cleanupError) console.error('Career document cleanup failed after upload error:', cleanupError.message)
+        }
+        return sendJson(response, 502, { error: 'Could not securely save all career documents. Please try again.' })
+      }
       const { error: insertError } = await supabase.from('hotel_career_applications')
         .insert({
           id: applicationId,
@@ -922,14 +1017,34 @@ async function handleApiRequest(request, response) {
           cover_letter: coverLetter,
           availability_date: availabilityDate,
           resume_path: resumePath,
+          cover_letter_path: coverLetterPath,
+          supporting_document_paths: supportingDocumentPaths,
           consent_at: new Date().toISOString(),
         })
       if (insertError) {
-        const { error: cleanupError } = await supabase.storage.from('career-resumes').remove([resumePath])
-        if (cleanupError) console.error('Career résumé cleanup failed after application insert error:', cleanupError.message)
+        const { error: cleanupError } = await supabase.storage.from('career-resumes').remove(uploadedPaths)
+        if (cleanupError) console.error('Career document cleanup failed after application insert error:', cleanupError.message)
         return sendJson(response, 502, { error: 'Could not save your application. Please try again.' })
       }
-      return sendJson(response, 201, { received: true, applicationId })
+      let notification = 'sent'
+      try {
+        await sendCareerAcknowledgement({
+          email,
+          displayName: name,
+          hotelName: hotel.name,
+          candidateType,
+          applicationId,
+        })
+      } catch (error) {
+        notification = 'failed'
+        console.error('Career acknowledgement email failed:', error.message)
+      }
+      return sendJson(response, notification === 'sent' ? 201 : 202, {
+        received: true,
+        applicationId,
+        notification,
+        estimatedResponseTime: CAREER_RESPONSE_WINDOW,
+      })
     }
 
     if (method === 'GET' && url.pathname === '/api/staff/career-openings') {
@@ -1018,7 +1133,7 @@ async function handleApiRequest(request, response) {
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
       const [{ data: applications, error: applicationsError }, { data: openings, error: openingsError }] = await Promise.all([
         supabase.from('hotel_career_applications')
-          .select('id, opening_id, candidate_type, applicant_name, email, phone, desired_role, candidate_location, years_experience, education, skills, experience_summary, cover_letter, availability_date, resume_path, status, created_at, hotel_career_openings(title)')
+          .select('id, opening_id, candidate_type, applicant_name, email, phone, desired_role, candidate_location, years_experience, education, skills, experience_summary, cover_letter, availability_date, resume_path, cover_letter_path, supporting_document_paths, status, created_at, hotel_career_openings(title)')
           .eq('hotel_id', targetHotelId)
           .order('created_at', { ascending: false })
           .limit(200),
@@ -1029,12 +1144,30 @@ async function handleApiRequest(request, response) {
       ])
       if (applicationsError || openingsError) return sendJson(response, 502, { error: 'Could not load candidate applications and matching openings.' })
       const signedApplications = await Promise.all((applications || []).map(async (application) => {
-        if (!application.resume_path) return { application, resumeUrl: null, error: false }
-        const { data, error } = await supabase.storage.from('career-resumes').createSignedUrl(application.resume_path, 300)
-        return { application, resumeUrl: data?.signedUrl || null, error: Boolean(error || !data?.signedUrl) }
+        const signedUrls = await Promise.all([
+          application.resume_path,
+          application.cover_letter_path,
+          ...(application.supporting_document_paths || []),
+        ].map(async (path) => {
+          if (!path) return { url: null, error: false }
+          const { data, error } = await supabase.storage.from('career-resumes').createSignedUrl(path, 300)
+          return { url: data?.signedUrl || null, error: Boolean(error || !data?.signedUrl) }
+        }))
+        return {
+          application,
+          resumeUrl: signedUrls[0]?.url || null,
+          coverLetterDocumentUrl: signedUrls[1]?.url || null,
+          supportingDocumentUrls: signedUrls.slice(2).map((item) => item.url).filter((url) => url !== null),
+          error: signedUrls.some((item) => item.error),
+        }
       }))
-      if (signedApplications.some((item) => item.error)) return sendJson(response, 502, { error: 'Could not securely prepare candidate résumés for HR review. Please retry.' })
-      const privateApplications = signedApplications.map(({ application, resumeUrl }) => ({ ...application, resumeUrl }))
+      if (signedApplications.some((item) => item.error)) return sendJson(response, 502, { error: 'Could not securely prepare candidate documents for HR review. Please retry.' })
+      const privateApplications = signedApplications.map(({ application, resumeUrl, coverLetterDocumentUrl, supportingDocumentUrls }) => ({
+        ...application,
+        resumeUrl,
+        coverLetterDocumentUrl,
+        supportingDocumentUrls,
+      }))
       const introductions = privateApplications.filter((application) => application.candidate_type === 'introduction' && ['new', 'reviewing'].includes(application.status))
       const matchingAlerts = (openings || []).map((opening) => ({
         openingId: opening.id,

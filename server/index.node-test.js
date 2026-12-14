@@ -1,8 +1,9 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { PassThrough } from 'node:stream'
 
 process.env.NODE_ENV = 'test'
-const { canViewGuestRecords, createApiServer, scoreCareerMatch, validateBookingPreferences, validateEnquiry } = await import('./index.js')
+const { canViewGuestRecords, createApiServer, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -297,13 +298,58 @@ test('public career application endpoint requires consent and reports an unconfi
   assert.equal(missingConsent.status, 400)
   assert.match((await missingConsent.json()).error, /consent/i)
 
+  const careerDocuments = new FormData()
+  careerDocuments.append('resume', new Blob(['%PDF-1.4\n'], { type: 'application/pdf' }), 'resume.pdf')
   const unconfigured = await fetch(`${baseUrl}/api/public/career-applications`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/pdf', 'X-Career-Submission': JSON.stringify({ ...careerSubmission, consent: true }) },
-    body: Buffer.from('%PDF-1.4\n'),
+    headers: { 'X-Career-Submission': JSON.stringify({ ...careerSubmission, consent: true }) },
+    body: careerDocuments,
   })
   assert.equal(unconfigured.status, 503)
   assert.match((await unconfigured.json()).error, /not configured/i)
+})
+
+test('career document parser securely accepts the CV and optional PDF attachments', async () => {
+  const form = new FormData()
+  form.append('resume', new Blob(['%PDF-1.4\nresume'], { type: 'application/pdf' }), 'resume.pdf')
+  form.append('coverLetterDocument', new Blob(['%PDF-1.4\nletter'], { type: 'application/pdf' }), 'cover-letter.pdf')
+  form.append('supportingDocuments', new Blob(['%PDF-1.4\ncertificate'], { type: 'application/pdf' }), 'certificate.pdf')
+  const encoded = new Response(form)
+  const body = Buffer.from(await encoded.arrayBuffer())
+  const request = new PassThrough()
+  request.headers = { 'content-type': encoded.headers.get('content-type'), 'content-length': String(body.length) }
+  const parsed = readCareerFiles(request)
+  request.end(body)
+
+  const documents = await parsed
+  assert.ok(documents.resume)
+  assert.ok(documents.coverLetterDocument)
+  assert.equal(documents.supportingDocuments.length, 1)
+})
+
+test('career document parser rejects invalid PDFs and more than three supporting documents', async () => {
+  async function parseDocuments(attachments) {
+    const form = new FormData()
+    for (const [field, content, type, filename] of attachments) form.append(field, new Blob([content], { type }), filename)
+    const encoded = new Response(form)
+    const body = Buffer.from(await encoded.arrayBuffer())
+    const request = new PassThrough()
+    request.headers = { 'content-type': encoded.headers.get('content-type'), 'content-length': String(body.length) }
+    const parsed = readCareerFiles(request)
+    request.end(body)
+    return parsed
+  }
+
+  await assert.rejects(parseDocuments([
+    ['resume', 'not a pdf', 'application/pdf', 'resume.pdf'],
+  ]), (error) => error.status === 400 && /valid PDF/i.test(error.message))
+  await assert.rejects(parseDocuments([
+    ['resume', '%PDF-1.4\nresume', 'application/pdf', 'resume.pdf'],
+    ['supportingDocuments', '%PDF-1.4\none', 'application/pdf', 'one.pdf'],
+    ['supportingDocuments', '%PDF-1.4\ntwo', 'application/pdf', 'two.pdf'],
+    ['supportingDocuments', '%PDF-1.4\nthree', 'application/pdf', 'three.pdf'],
+    ['supportingDocuments', '%PDF-1.4\nfour', 'application/pdf', 'four.pdf'],
+  ]), (error) => error.status === 400 && /too many|no more than/i.test(error.message))
 })
 
 test('career matching ranks candidates using declared skills and role fit', () => {

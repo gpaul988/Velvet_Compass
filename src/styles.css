@@ -1100,6 +1100,16 @@ a { color: inherit; }
 .careers-introduction-heading { max-width: 650px; margin: 0 auto 27px; text-align: center; }
 .careers-introduction-heading h2 { margin: 12px 0 10px; color: #344639; font-family: var(--serif); font-size: clamp(32px, 4vw, 45px); font-weight: 400; }
 .careers-introduction-heading p { margin: 0; color: #747a70; font-size: 12.5px; line-height: 1.8; }
+.career-introduction-trigger { margin: 0 auto; display: flex; min-width: 220px; }
+.career-introduction-backdrop { position: fixed; inset: 0; z-index: 150; display: grid; place-items: center; padding: 20px; background: #10191499; backdrop-filter: blur(11px); -webkit-backdrop-filter: blur(11px); }
+.career-introduction-dialog { width: min(100%, 900px); max-height: min(90vh, 960px); overflow: auto; overscroll-behavior: contain; border: 1px solid #e1ddd2; background: #fbfaf6; box-shadow: 0 28px 90px #07110dcc; }
+.career-introduction-dialog-heading { position: sticky; z-index: 2; top: 0; display: flex; justify-content: space-between; gap: 20px; padding: 25px 30px 21px; border-bottom: 1px solid #e4e0d5; background: #fbfaf6ed; backdrop-filter: blur(10px); }
+.career-introduction-dialog-heading h2 { margin: 8px 0 5px; color: #344639; font-family: var(--serif); font-size: clamp(29px, 4vw, 38px); font-weight: 400; }
+.career-introduction-dialog-heading p { margin: 0; color: #747a70; font-size: 11px; line-height: 1.7; }
+.career-introduction-close { display: grid; flex: 0 0 38px; width: 38px; height: 38px; place-items: center; border: 1px solid #deded5; background: transparent; color: #344639; cursor: pointer; }
+.career-introduction-close:hover { background: #efede6; }
+.career-introduction-form { max-width: none; border: 0; box-shadow: none; }
+.career-introduction-error { grid-column: 1 / -1; margin: 0; padding: 11px 13px; border-left: 3px solid #a7483f; background: #f8ece9; color: #8c332b; font-size: 11px; line-height: 1.6; }
 .career-public-form { max-width: 850px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; margin: 0 auto; padding: 29px; border: 1px solid #e1ddd2; background: #fbfaf6; box-shadow: 0 16px 38px #28382f0b; }
 .career-public-form > label { display: grid; align-content: start; gap: 7px; color: #566357; font-size: 11px; font-weight: 650; }
 .career-public-form input:not([type="checkbox"]), .career-public-form textarea { width: 100%; min-height: 43px; padding: 10px 12px; border: 1px solid #deded5; border-radius: 2px; background: #fff; color: #344639; font: inherit; font-size: 12px; }
@@ -1178,6 +1188,13 @@ a { color: inherit; }
 .public-site[data-theme="night"] .careers-introduction-section { background: #19241d; }
 .public-site[data-theme="night"] .careers-introduction-heading h2, .public-site[data-theme="night"] .career-form-section-title h3 { color: #e6e9e1; }
 .public-site[data-theme="night"] .careers-introduction-heading p, .public-site[data-theme="night"] .career-form-section-title p, .public-site[data-theme="night"] .career-form-footer > span { color: #b2bdb1; }
+.public-site[data-theme="night"] .career-introduction-dialog { border-color: #344438; background: #121b16; }
+.public-site[data-theme="night"] .career-introduction-dialog-heading { border-color: #344438; background: #121b16ed; }
+.public-site[data-theme="night"] .career-introduction-dialog-heading h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .career-introduction-dialog-heading p { color: #b2bdb1; }
+.public-site[data-theme="night"] .career-introduction-close { border-color: #46564a; color: #e0e5dc; }
+.public-site[data-theme="night"] .career-introduction-close:hover { background: #19241d; }
+.public-site[data-theme="night"] .career-introduction-error { border-color: #d98679; background: #37211e; color: #f0c1b9; }
 .public-site[data-theme="night"] .career-public-form { border-color: #344438; background: #121b16; }
 .public-site[data-theme="night"] .career-public-form > label { color: #d3dbd0; }
 .public-site[data-theme="night"] .career-public-form input:not([type="checkbox"]), .public-site[data-theme="night"] .career-public-form textarea { border-color: #46564a; background: #19241d; color: #e0e5dc; color-scheme: dark; }
@@ -1193,6 +1210,10 @@ a { color: inherit; }
   .careers-openings-section { padding: 55px 6%; }
   .careers-introduction-section { padding: 52px 6%; }
   .career-public-form { grid-template-columns: 1fr; gap: 13px; padding: 20px; }
+  .career-introduction-backdrop { align-items: end; padding: 0; }
+  .career-introduction-dialog { width: 100%; max-height: 94vh; }
+  .career-introduction-dialog-heading { padding: 20px 20px 16px; }
+  .career-introduction-form { padding: 18px 20px 22px; }
   .career-public-form .career-form-wide, .career-public-form .career-form-section-title, .career-public-form .career-form-footer { grid-column: 1; }
   .career-form-footer { align-items: stretch; flex-direction: column; }
   .career-form-footer .public-book-link { justify-content: center; }
