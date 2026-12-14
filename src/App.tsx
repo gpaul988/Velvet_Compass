@@ -18,6 +18,7 @@ import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { DepartmentDashboard } from './components/DepartmentDashboard'
 import { SpaWellnessDashboard, type SpaAppointment, type SpaTreatment } from './components/SpaWellnessDashboard'
 import { departmentDashboardProfiles } from './data/departmentDashboards'
+import { fallbackRoomGallery, roomPhotoGalleries } from './data/roomGalleries'
 
 type IconName = typeof navigation[number]['icon']
 type Modal = 'reservation' | 'help' | null
@@ -2146,6 +2147,10 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [searching, setSearching] = useState(false)
   const [submittingEnquiry, setSubmittingEnquiry] = useState(false)
   const extraServicesCarouselRef = useRef<HTMLDivElement>(null)
+  const roomGalleryCloseButtonRef = useRef<HTMLButtonElement>(null)
+  const roomGalleryTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const [activeRoomPhotoIndex, setActiveRoomPhotoIndex] = useState<number | null>(null)
+  const [selectedRoomPhotoIndex, setSelectedRoomPhotoIndex] = useState(0)
   const [extraServicesPage, setExtraServicesPage] = useState(0)
   const [extraServicesPageCount, setExtraServicesPageCount] = useState(1)
   const [hotelProfile, setHotelProfile] = useState({ name: 'The Velvet House', city: 'Lagos', country: 'Nigeria' })
@@ -2477,11 +2482,43 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const isRoomPreview = roomDataMode !== 'live' || rooms.length === 0
   const roomCatalog = isRoomPreview ? previewPublicRooms : rooms
   const selectedRoom = roomCatalog.find((room) => room.slug === roomSlug)
+  const selectedRoomGallery = selectedRoom
+    ? roomPhotoGalleries[selectedRoom.slug] ?? fallbackRoomGallery
+    : []
+  const activeRoomPhoto = activeRoomPhotoIndex === null ? null : selectedRoomGallery[activeRoomPhotoIndex]
   const requestedEnquiryRoomSlug = pathname === '/room-enquiry' ? searchParams.get('room') ?? '' : ''
   const selectedEnquiryRoom = roomCatalog.find((room) => room.slug === requestedEnquiryRoomSlug)
   const displayedRooms = !isRoomPreview && availability?.mode === 'live' && availability.liveAvailability
     ? roomCatalog.filter((room) => availability.rooms.some((result) => result.slug === room.slug && result.available))
     : roomCatalog
+
+  useEffect(() => {
+    setActiveRoomPhotoIndex(null)
+    setSelectedRoomPhotoIndex(0)
+  }, [roomSlug])
+
+  useEffect(() => {
+    if (activeRoomPhotoIndex === null) return
+    roomGalleryCloseButtonRef.current?.focus()
+
+    function handleGalleryKeys(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        closeRoomGallery()
+      } else if (event.key === 'ArrowLeft') {
+        setActiveRoomPhotoIndex((index) => index === null ? null : (index - 1 + selectedRoomGallery.length) % selectedRoomGallery.length)
+      } else if (event.key === 'ArrowRight') {
+        setActiveRoomPhotoIndex((index) => index === null ? null : (index + 1) % selectedRoomGallery.length)
+      }
+    }
+
+    window.addEventListener('keydown', handleGalleryKeys)
+    return () => window.removeEventListener('keydown', handleGalleryKeys)
+  }, [activeRoomPhotoIndex, selectedRoomGallery.length])
+
+  function closeRoomGallery() {
+    setActiveRoomPhotoIndex(null)
+    roomGalleryTriggerRef.current?.focus()
+  }
 
   return <div className="public-site" data-theme={theme}>
     <div className="hotel-utility-bar"><span>{hotelProfile.name.toUpperCase()} <i /> {hotelProfile.city.toUpperCase()}, {hotelProfile.country.toUpperCase()}</span><span>A quieter kind of luxury <i /> Thoughtful stays, beautifully run</span>{siteContentUnavailable && <span className="hotel-api-warning">Hotel profile unavailable · preview details shown</span>}</div>
@@ -2637,6 +2674,30 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <span className="rooms-masthead-index">THE VELVET HOUSE <i /> LAGOS, NIGERIA</span>
       </section>
       <div className="room-detail-body">
+        <section className="room-detail-gallery" aria-label={`${selectedRoom.name} photo gallery`}>
+          <div className="room-gallery-heading">
+            <div><span className="public-eyebrow"><i /> A CLOSER LOOK</span><h2>Room <em>gallery.</em></h2></div>
+            <p>Representative preview photography · {selectedRoomGallery.length} images</p>
+          </div>
+          <div className="room-gallery-grid">
+            {selectedRoomGallery.map((photo, index) => <button
+              className={`room-gallery-photo${index === selectedRoomPhotoIndex ? ' is-selected' : ''}`}
+              key={photo.src}
+              type="button"
+              onClick={(event) => {
+                roomGalleryTriggerRef.current = event.currentTarget
+                setSelectedRoomPhotoIndex(index)
+                setActiveRoomPhotoIndex(index)
+              }}
+              aria-label={`Open photo ${index + 1} of ${selectedRoomGallery.length}: ${photo.alt}`}
+              aria-haspopup="dialog"
+            >
+              <img src={photo.src} alt={photo.alt} loading={index > 2 ? 'lazy' : 'eager'} />
+              <span>{String(index + 1).padStart(2, '0')}</span>
+            </button>)}
+          </div>
+          <p className="room-gallery-disclaimer">These images are illustrative and may not depict the room or suite offered. Confirm room features and photography with the hotel.</p>
+        </section>
         <div className="room-detail-overview">
           <article className="room-story">
             <span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span>
@@ -2652,7 +2713,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
             <div className="room-booking-rule" />
             <div className="room-booking-stat"><Users size={16} /><span>Maximum occupancy</span><b>{selectedRoom.maxGuests} guests</b></div>
             <div className="room-booking-stat"><BedDouble size={16} /><span>Room type</span><b>{selectedRoom.name}</b></div>
-            {routeLink(`/booking?room=${selectedRoom.slug}&arrival=${encodeURIComponent(arrival)}&departure=${encodeURIComponent(departure)}&adults=${encodeURIComponent(adultCount)}&children=${encodeURIComponent(childCount)}&rooms=${encodeURIComponent(roomCount)}`, <>Enquire about this room <ArrowRight size={16} /></>, 'public-book-link')}
+            {routeLink(`/room-enquiry?room=${encodeURIComponent(selectedRoom.slug)}`, <>Enquire about this room <ArrowRight size={16} /></>, 'public-book-link')}
             <small>No payment is taken with a booking enquiry.</small>
           </aside>
         </div>
@@ -2663,6 +2724,45 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <div className="room-detail-bottom-nav">{routeLink('/rooms', <> <ArrowRight size={14} /> Back to all rooms</>, 'room-detail-back room-detail-back-dark')}{routeLink(`/room-enquiry?room=${encodeURIComponent(selectedRoom.slug)}`, <>Ask us about this room <ArrowRight size={15} /></>, 'home-text-link')}</div>
       </div>
     </main>}
+    {activeRoomPhoto && selectedRoom && <div
+      className="room-gallery-lightbox"
+      role="presentation"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) closeRoomGallery() }}
+    >
+      <section
+        className="room-gallery-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${selectedRoom.name} photo ${activeRoomPhotoIndex! + 1} of ${selectedRoomGallery.length}`}
+        onKeyDown={(event) => {
+          if (event.key !== 'Tab') return
+          const controls = event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled)')
+          const firstControl = controls[0]
+          const lastControl = controls[controls.length - 1]
+          if (event.shiftKey && document.activeElement === firstControl) {
+            event.preventDefault()
+            lastControl?.focus()
+          } else if (!event.shiftKey && document.activeElement === lastControl) {
+            event.preventDefault()
+            firstControl?.focus()
+          }
+        }}
+      >
+        <header className="room-gallery-dialog-header">
+          <div><span>THE VELVET HOUSE</span><strong>{selectedRoom.name}</strong></div>
+          <button ref={roomGalleryCloseButtonRef} type="button" onClick={closeRoomGallery} aria-label="Close photo gallery"><X size={21} /></button>
+        </header>
+        <div className="room-gallery-viewer">
+          <button type="button" className="room-gallery-arrow" aria-label="Previous photo" onClick={() => setActiveRoomPhotoIndex((index) => index === null ? null : (index - 1 + selectedRoomGallery.length) % selectedRoomGallery.length)}><ChevronLeft size={24} /></button>
+          <img src={activeRoomPhoto.src} alt={activeRoomPhoto.alt} />
+          <button type="button" className="room-gallery-arrow" aria-label="Next photo" onClick={() => setActiveRoomPhotoIndex((index) => index === null ? null : (index + 1) % selectedRoomGallery.length)}><ChevronRight size={24} /></button>
+        </div>
+        <footer className="room-gallery-dialog-footer">
+          <span>{activeRoomPhoto.alt}</span>
+          <strong>{String(activeRoomPhotoIndex! + 1).padStart(2, '0')} <i /> {String(selectedRoomGallery.length).padStart(2, '0')}</strong>
+        </footer>
+      </section>
+    </div>}
     {['/services', '/facilities', '/careers', '/faqs'].includes(pathname) && <main className={`public-page editorial-page public-editorial-route public-${pathname.slice(1)}-page`}>
       {editorialPageLoading && <div className="page-empty-state" role="status"><span className="public-eyebrow"><i /> LOADING HOTEL INFORMATION</span><h2>One moment, please.</h2><p>This page is loading its latest content from the hotel service.</p></div>}
       {editorialPageError && <div className="page-empty-state" role="alert"><CircleHelp size={25} /><h2>We couldn’t load this page</h2><p>The hotel page service is unavailable right now. Please try again.</p><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
