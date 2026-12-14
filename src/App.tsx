@@ -4174,7 +4174,15 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       {editorialPageError && <div className="page-empty-state" role="alert"><CircleHelp size={25} /><h2>We couldn’t load this page</h2><p>The hotel page service is unavailable right now. Please try again.</p><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
       {editorialPage?.slug === pathname.slice(1) && (editorialPage.slug === 'services' && editorialPage.features?.length ? <>
         <section className="services-page-banner" aria-labelledby="services-page-title">
-          <img className="services-page-banner-image" src={editorialPage.heroImage || '/images/services/services-hero.jpg'} alt="" />
+          <img
+            className="services-page-banner-image"
+            src={editorialPage.heroImage || '/images/services/services-hero.jpg'}
+            alt=""
+            onError={(event) => {
+              const fallback = '/images/services/services-hero.jpg'
+              if (event.currentTarget.getAttribute('src') !== fallback) event.currentTarget.src = fallback
+            }}
+          />
           <span className="services-page-banner-shade" />
           <div className="services-page-banner-copy">
             <span>{editorialPage.eyebrow}</span>
@@ -4186,7 +4194,15 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <div className="services-feature-container">
             {editorialPage.features.map((feature, index) => <article className="services-feature-row" key={`${feature.title}-${index}`}>
               {routeLink(feature.link, <>
-                <img src={feature.image} alt={`${feature.title} at the hotel`} loading={index < 2 ? 'eager' : 'lazy'} />
+                <img
+                  src={feature.image}
+                  alt={`${feature.title} at the hotel`}
+                  loading={index < 2 ? 'eager' : 'lazy'}
+                  onError={(event) => {
+                    const fallback = previewServicePage.features[index]?.image
+                    if (fallback && event.currentTarget.getAttribute('src') !== fallback) event.currentTarget.src = fallback
+                  }}
+                />
               </>, 'services-feature-image')}
               <div className="services-feature-copy"><div className="services-feature-content"><span className="services-feature-eyebrow">{feature.eyebrow}</span><h2>{feature.title}</h2><p>{feature.description}</p>{routeLink(feature.link, <>Learn More <ArrowRight size={15} /></>, 'services-feature-link')}</div></div>
             </article>)}
