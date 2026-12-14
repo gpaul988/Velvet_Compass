@@ -4,7 +4,7 @@ import {
   CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Coffee, CreditCard,
   Building2, Ellipsis, ExternalLink, Facebook, FileBarChart, Filter, Globe2, Headphones, House,
   Instagram, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, PhoneCall, Plus, Search, Settings2, Shirt,
-  Share2, ShieldCheck, Sparkles, Star, Sun, Moon, Users, WalletCards, X, Youtube, Printer,
+  Share2, ShieldCheck, Sparkles, Star, Sun, Moon, Users, WalletCards, X, Youtube, Printer, Pause, Play,
 } from 'lucide-react'
 import {
   Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
@@ -2146,9 +2146,11 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [availability, setAvailability] = useState<PublicAvailability | null>(null)
   const [searching, setSearching] = useState(false)
   const [submittingEnquiry, setSubmittingEnquiry] = useState(false)
+  const [roomSliderPaused, setRoomSliderPaused] = useState(false)
   const extraServicesCarouselRef = useRef<HTMLDivElement>(null)
   const roomGalleryCloseButtonRef = useRef<HTMLButtonElement>(null)
   const roomGalleryTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const roomDetailContentRef = useRef<HTMLElement>(null)
   const [activeRoomPhotoIndex, setActiveRoomPhotoIndex] = useState<number | null>(null)
   const [selectedRoomPhotoIndex, setSelectedRoomPhotoIndex] = useState(0)
   const [extraServicesPage, setExtraServicesPage] = useState(0)
@@ -2493,31 +2495,56 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     : roomCatalog
 
   useEffect(() => {
+    if (selectedRoom) document.title = `${selectedRoom.name} | The Velvet House`
+  }, [selectedRoom?.name])
+
+  useEffect(() => {
     setActiveRoomPhotoIndex(null)
     setSelectedRoomPhotoIndex(0)
+    setRoomSliderPaused(false)
   }, [roomSlug])
 
   useEffect(() => {
     if (activeRoomPhotoIndex === null) return
-    roomGalleryCloseButtonRef.current?.focus()
+    if (!document.activeElement?.closest('.room-gallery-dialog')) roomGalleryCloseButtonRef.current?.focus()
 
     function handleGalleryKeys(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         closeRoomGallery()
       } else if (event.key === 'ArrowLeft') {
-        setActiveRoomPhotoIndex((index) => index === null ? null : (index - 1 + selectedRoomGallery.length) % selectedRoomGallery.length)
+        moveRoomPhoto(-1)
       } else if (event.key === 'ArrowRight') {
-        setActiveRoomPhotoIndex((index) => index === null ? null : (index + 1) % selectedRoomGallery.length)
+        moveRoomPhoto(1)
       }
     }
 
     window.addEventListener('keydown', handleGalleryKeys)
     return () => window.removeEventListener('keydown', handleGalleryKeys)
-  }, [activeRoomPhotoIndex, selectedRoomGallery.length])
+  }, [activeRoomPhotoIndex, selectedRoomGallery.length, selectedRoomPhotoIndex])
+
+  useEffect(() => {
+    if (!selectedRoom || roomSliderPaused || activeRoomPhotoIndex !== null || selectedRoomGallery.length < 2) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const timer = window.setInterval(() => {
+      setSelectedRoomPhotoIndex((index) => (index + 1) % selectedRoomGallery.length)
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [selectedRoom, roomSliderPaused, activeRoomPhotoIndex, selectedRoomGallery.length])
 
   function closeRoomGallery() {
     setActiveRoomPhotoIndex(null)
     roomGalleryTriggerRef.current?.focus()
+  }
+
+  function showRoomPhoto(index: number) {
+    setSelectedRoomPhotoIndex(index)
+    setActiveRoomPhotoIndex(index)
+  }
+
+  function moveRoomPhoto(direction: -1 | 1) {
+    const index = (selectedRoomPhotoIndex + direction + selectedRoomGallery.length) % selectedRoomGallery.length
+    setSelectedRoomPhotoIndex(index)
+    setActiveRoomPhotoIndex(index)
   }
 
   return <div className="public-site" data-theme={theme}>
@@ -2661,68 +2688,108 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         </div>
       </section>
     </main>}
-    {selectedRoom && <main className="public-page room-detail-page">
-      <section className={`room-detail-masthead ${selectedRoom.image}`}>
-        <div className="rooms-masthead-shade" />
-        <div className="room-detail-masthead-copy">
-          {routeLink('/rooms', <> <ArrowRight size={14} /> Rooms & suites</>, 'room-detail-back')}
-          <span className="rooms-masthead-kicker"><i /> A PRIVATE PLACE TO UNWIND</span>
-          <h1>{selectedRoom.name}</h1>
-          <p>{selectedRoom.detail}</p>
-          <span className="room-detail-masthead-rate">{selectedRoom.price}</span>
+    {selectedRoom && <main className={`public-page room-detail-page${isRoomPreview ? ' is-preview' : ''}`}>
+      <section className="room-detail-slider" aria-label={`${selectedRoom.name} photo slideshow`} aria-roledescription="carousel">
+        <button
+          className="room-slider-image"
+          type="button"
+          onClick={(event) => {
+            roomGalleryTriggerRef.current = event.currentTarget
+            showRoomPhoto(selectedRoomPhotoIndex)
+          }}
+          aria-label={`View photo ${selectedRoomPhotoIndex + 1} of ${selectedRoomGallery.length}: ${selectedRoomGallery[selectedRoomPhotoIndex]?.alt}`}
+          aria-haspopup="dialog"
+        >
+          <img key={selectedRoomGallery[selectedRoomPhotoIndex]?.src} src={selectedRoomGallery[selectedRoomPhotoIndex]?.src} alt={selectedRoomGallery[selectedRoomPhotoIndex]?.alt ?? `${selectedRoom.name} room`} />
+        </button>
+        <div className="room-slider-shade" />
+        <div className="room-slider-caption">
+          <span>THE VELVET HOUSE <i /> LAGOS, NIGERIA</span>
+          <small>{isRoomPreview ? 'Representative preview photography · images may not depict the actual room' : 'Representative photography · confirm images and room details with the hotel'}</small>
         </div>
-        <span className="rooms-masthead-index">THE VELVET HOUSE <i /> LAGOS, NIGERIA</span>
+        <div className="room-slider-controls" aria-label="Photo slideshow controls">
+          <button type="button" aria-label="Previous room photo" onClick={() => setSelectedRoomPhotoIndex((index) => (index - 1 + selectedRoomGallery.length) % selectedRoomGallery.length)}><ChevronLeft size={17} /></button>
+          <span>{String(selectedRoomPhotoIndex + 1).padStart(2, '0')} <i /> {String(selectedRoomGallery.length).padStart(2, '0')}</span>
+          <button type="button" aria-label="Next room photo" onClick={() => setSelectedRoomPhotoIndex((index) => (index + 1) % selectedRoomGallery.length)}><ChevronRight size={17} /></button>
+          <button type="button" aria-label={roomSliderPaused ? 'Play photo slideshow' : 'Pause photo slideshow'} aria-pressed={roomSliderPaused} onClick={() => setRoomSliderPaused((paused) => !paused)}>{roomSliderPaused ? <Play size={14} /> : <Pause size={14} />}</button>
+        </div>
+        <a className="room-slider-down" href="#room-detail-content" aria-label="Scroll to room information"><ArrowRight size={18} /></a>
       </section>
-      <div className="room-detail-body">
-        <section className="room-detail-gallery" aria-label={`${selectedRoom.name} photo gallery`}>
-          <div className="room-gallery-heading">
-            <div><span className="public-eyebrow"><i /> A CLOSER LOOK</span><h2>Room <em>gallery.</em></h2></div>
-            <p>Representative preview photography · {selectedRoomGallery.length} images</p>
+      <section className="room-detail-content-section" id="room-detail-content" ref={roomDetailContentRef}>
+        <div className="room-detail-container">
+          <div className="room-detail-heading">
+            <span className="room-detail-rating" aria-label="Luxury hotel"><Star size={13} fill="currentColor" /><Star size={13} fill="currentColor" /><Star size={13} fill="currentColor" /><Star size={13} fill="currentColor" /><Star size={13} fill="currentColor" /></span>
+            <span className="room-detail-subtitle">LUXURY HOTEL · {hotelProfile.name.toUpperCase()}</span>
+            <h1>{selectedRoom.name}</h1>
           </div>
-          <div className="room-gallery-grid">
-            {selectedRoomGallery.map((photo, index) => <button
-              className={`room-gallery-photo${index === selectedRoomPhotoIndex ? ' is-selected' : ''}`}
-              key={photo.src}
-              type="button"
-              onClick={(event) => {
-                roomGalleryTriggerRef.current = event.currentTarget
-                setSelectedRoomPhotoIndex(index)
-                setActiveRoomPhotoIndex(index)
-              }}
-              aria-label={`Open photo ${index + 1} of ${selectedRoomGallery.length}: ${photo.alt}`}
-              aria-haspopup="dialog"
-            >
-              <img src={photo.src} alt={photo.alt} loading={index > 2 ? 'lazy' : 'eager'} />
-              <span>{String(index + 1).padStart(2, '0')}</span>
-            </button>)}
+          <div className="room-detail-columns">
+            <article className="room-detail-main-copy">
+              <p>{selectedRoom.description}</p>
+              <p>Every stay is arranged with the hotel team. Ask us to confirm the room details, current rate, availability, and any arrangements you may need before booking.</p>
+              <div className="room-detail-checkin-grid">
+                <section>
+                  <h2>Check-in</h2>
+                  <ul>
+                    <li><Check size={15} /><span>Arrival time is confirmed with your reservation.</span></li>
+                    <li><Check size={15} /><span>Contact the front desk if you need to arrange an early arrival.</span></li>
+                  </ul>
+                </section>
+                <section>
+                  <h2>Check-out</h2>
+                  <ul>
+                    <li><Check size={15} /><span>Check-out details are provided when your stay is confirmed.</span></li>
+                    <li><Check size={15} /><span>Ask the team about late check-out availability.</span></li>
+                  </ul>
+                </section>
+              </div>
+              <section className="room-detail-policy">
+                <h2>Arrival information</h2>
+                <p>The front desk can confirm arrival instructions and help with any questions before your visit.</p>
+              </section>
+              <section className="room-detail-policy">
+                <h2>Pets</h2>
+                <p>Please contact the hotel to confirm the current pet policy before booking.</p>
+              </section>
+              <section className="room-detail-policy">
+                <h2>Children & extra beds</h2>
+                <p>Ask the hotel to confirm child occupancy and extra-bed arrangements for your dates.</p>
+              </section>
+              <div className="room-detail-cta">
+                {routeLink(`/room-enquiry?room=${encodeURIComponent(selectedRoom.slug)}`, <>Enquire about this room <ArrowRight size={16} /></>, 'public-book-link')}
+                <small>No payment is taken when you send an enquiry.</small>
+              </div>
+            </article>
+            <aside className="room-detail-amenities">
+              <h2>Amenities</h2>
+              {selectedRoom.features.length > 0
+                ? <ul>{selectedRoom.features.map((feature, index) => {
+                  const FeatureIcon = /guest|person|occupancy/i.test(feature) ? Users : /bed/i.test(feature) ? BedDouble : /bath/i.test(feature) ? Bath : /breakfast|coffee/i.test(feature) ? Coffee : Check
+                  return <li key={`${feature}-${index}`}><span><FeatureIcon size={16} /></span><p>{feature}</p></li>
+                })}</ul>
+                : <p className="room-detail-amenities-empty">Room amenities have not been published yet. Please ask the hotel for current details.</p>}
+              <div className="room-detail-rate-note"><span>ROOM RATE</span><strong>{selectedRoom.price}</strong><small>Rates and availability are confirmed by the hotel.</small></div>
+            </aside>
           </div>
-          <p className="room-gallery-disclaimer">These images are illustrative and may not depict the room or suite offered. Confirm room features and photography with the hotel.</p>
-        </section>
-        <div className="room-detail-overview">
-          <article className="room-story">
-            <span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span>
-            <h2>A considered space<br />to <em>settle in.</em></h2>
-            <p>{selectedRoom.description}</p>
-            <p>Designed for unhurried mornings and restful evenings, this is a place to make your own. For current availability and confirmed rates, send the hotel a booking enquiry.</p>
-            <div className="room-story-signoff">THE VELVET HOUSE <i /> LAGOS</div>
-          </article>
-          <aside className="room-booking-card">
-            <span className="room-booking-kicker">PLAN YOUR STAY</span>
-            <strong>{selectedRoom.price}</strong>
-            <span className="room-booking-caption">Final rates and availability are confirmed by the hotel.</span>
-            <div className="room-booking-rule" />
-            <div className="room-booking-stat"><Users size={16} /><span>Maximum occupancy</span><b>{selectedRoom.maxGuests} guests</b></div>
-            <div className="room-booking-stat"><BedDouble size={16} /><span>Room type</span><b>{selectedRoom.name}</b></div>
-            {routeLink(`/room-enquiry?room=${encodeURIComponent(selectedRoom.slug)}`, <>Enquire about this room <ArrowRight size={16} /></>, 'public-book-link')}
-            <small>No payment is taken with a booking enquiry.</small>
-          </aside>
         </div>
-        <section className="room-detail-features">
-          <div className="room-detail-section-heading"><span className="public-eyebrow"><i /> THE DETAILS</span><h2>Thoughtful in<br /><em>every way.</em></h2></div>
-          <ul>{selectedRoom.features.map((feature, index) => <li key={`${feature}-${index}`}><span>{String(index + 1).padStart(2, '0')}</span><strong>{feature}</strong><ArrowUpRight size={15} /></li>)}</ul>
-        </section>
-        <div className="room-detail-bottom-nav">{routeLink('/rooms', <> <ArrowRight size={14} /> Back to all rooms</>, 'room-detail-back room-detail-back-dark')}{routeLink(`/room-enquiry?room=${encodeURIComponent(selectedRoom.slug)}`, <>Ask us about this room <ArrowRight size={15} /></>, 'home-text-link')}</div>
-      </div>
+      </section>
+      <section className="room-similar-section">
+        <div className="room-similar-container">
+          <div className="room-similar-heading"><span>LUXURY HOTEL</span><h2>Similar Rooms</h2></div>
+          <div className="room-similar-grid">
+            {roomCatalog.filter((room) => room.slug !== selectedRoom.slug).slice(0, 3).map((room) => <article className="room-similar-card" key={room.slug}>
+              <a className={`room-similar-image ${room.image}`} href={`/rooms/${room.slug}`} onClick={handleRouteLink} aria-label={`View ${room.name} details`} />
+              {routeLink(`/room-enquiry?room=${encodeURIComponent(room.slug)}`, 'Enquire', 'room-similar-enquire')}
+              <div className="room-similar-copy">
+                <span>{room.price}</span>
+                <h3>{routeLink(`/rooms/${room.slug}`, room.name)}</h3>
+                <div className="room-similar-rule" />
+                <div className="room-similar-meta"><span><Users size={14} /> Up to {room.maxGuests} guests</span>{routeLink(`/rooms/${room.slug}`, <>Details <ArrowRight size={14} /></>, 'room-similar-link')}</div>
+              </div>
+            </article>)}
+          </div>
+          <p className="room-similar-note">Room imagery and details are illustrative previews until confirmed by the hotel.</p>
+        </div>
+      </section>
     </main>}
     {activeRoomPhoto && selectedRoom && <div
       className="room-gallery-lightbox"
@@ -2753,9 +2820,9 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <button ref={roomGalleryCloseButtonRef} type="button" onClick={closeRoomGallery} aria-label="Close photo gallery"><X size={21} /></button>
         </header>
         <div className="room-gallery-viewer">
-          <button type="button" className="room-gallery-arrow" aria-label="Previous photo" onClick={() => setActiveRoomPhotoIndex((index) => index === null ? null : (index - 1 + selectedRoomGallery.length) % selectedRoomGallery.length)}><ChevronLeft size={24} /></button>
+          <button type="button" className="room-gallery-arrow" aria-label="Previous photo" onClick={() => moveRoomPhoto(-1)}><ChevronLeft size={24} /></button>
           <img src={activeRoomPhoto.src} alt={activeRoomPhoto.alt} />
-          <button type="button" className="room-gallery-arrow" aria-label="Next photo" onClick={() => setActiveRoomPhotoIndex((index) => index === null ? null : (index + 1) % selectedRoomGallery.length)}><ChevronRight size={24} /></button>
+          <button type="button" className="room-gallery-arrow" aria-label="Next photo" onClick={() => moveRoomPhoto(1)}><ChevronRight size={24} /></button>
         </div>
         <footer className="room-gallery-dialog-footer">
           <span>{activeRoomPhoto.alt}</span>
