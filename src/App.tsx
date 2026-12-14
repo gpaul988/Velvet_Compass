@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type UIEvent } from 'react'
 import {
   ArrowDownLeft, ArrowRight, ArrowUpRight, Bath, Bell, BedDouble, BriefcaseBusiness,
-  CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Coffee, CreditCard,
+  CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Clock3, Coffee, CreditCard,
   Building2, Ellipsis, ExternalLink, Facebook, FileBarChart, Filter, Globe2, Headphones, House,
   Instagram, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, PhoneCall, Plus, Search, Settings2, Shirt,
   Share2, ShieldCheck, Sparkles, Star, Sun, Moon, Users, WalletCards, X, Youtube, Printer, Pause, Play,
@@ -25,14 +25,16 @@ type Modal = 'reservation' | 'help' | null
 type AuthPortal = 'staff' | 'guest'
 type RoomOption = { id: string; label: string; baseRate: number }
 type ActionRequest = { title: string; detail: string; nextStep: string }
-type PublicRoom = { id?: string; slug: string; name: string; detail: string; price: string; image: string; description: string; features: string[]; maxGuests: number; baseRate: number }
+type PublicRoom = { id?: string; slug: string; name: string; detail: string; price: string; image: string; description: string; features: string[]; imagePaths?: string[]; checkInDetails?: string; checkOutDetails?: string; arrivalInstructions?: string; petPolicy?: string; childrenPolicy?: string; maxGuests: number; baseRate: number }
+type RestaurantProfile = { restaurantName: string; restaurantDescription: string; restaurantHours: string[]; dressCode: string; terraceDetails: string; barName: string; barDescription: string; barHours: string[]; barHighlights: string[]; imagePaths: string[]; published: boolean }
+type SpaProfile = { spaDescription: string; spaHours: string[]; beautyDescription: string; beautyHours: string[]; fitnessDescription: string; fitnessHours: string[]; wellnessDescription: string; wellnessHours: string[]; poolDescription: string; poolHours: string[]; etiquette: string[]; imagePaths: string[]; published: boolean }
 type PublicAvailability = { mode: 'live' | 'preview' | 'offline'; liveAvailability: boolean; rooms: { slug: string; availableRooms: number; available: boolean }[] }
 type DepartmentAccess = { access_level: 'general_manager' | 'managing_director' | 'department_manager' | 'subsection_manager' | 'department_staff'; department: string | null; subsection: string | null; permissions: string[] }
 type HotelDepartment = { code: string; name: string; description: string; sort_order: number }
 type HotelDepartmentSection = { department_code: string; code: string; name: string }
 type ManagedMember = { user_id: string; department: string | null; subsection: string | null; access_level: DepartmentAccess['access_level']; permissions: string[]; display_name: string }
-type RoomCategory = { id: string; name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; units: number; available: number; occupied: number }
-type NewRoomInventory = { name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; roomNumbers: string[] }
+type RoomCategory = { id: string; name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; imagePaths: string[]; checkInDetails: string; checkOutDetails: string; arrivalInstructions: string; petPolicy: string; childrenPolicy: string; active: boolean; units: number; available: number; occupied: number }
+type NewRoomInventory = { name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; imagePaths: string[]; checkInDetails: string; checkOutDetails: string; arrivalInstructions: string; petPolicy: string; childrenPolicy: string; roomNumbers?: string[] }
 type HotelServiceRequest = { id: string; title: string; details: string; status: 'new' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'; department: string; createdAt: string }
 type AddressField = 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'
 type AddressFields<Prefix extends string> = { [Field in AddressField as `${Prefix}_${Field}`]: string | null }
@@ -59,6 +61,39 @@ const previewPublicRooms: PublicRoom[] = [
   { slug: 'terrace-suite', name: 'The Terrace Suite', detail: 'Room to linger · 2 guests · 58 m²', price: 'From ₦320,000 / night', image: 'public-room-two', description: 'A generous suite with a private terrace, made for slow mornings and unhurried evenings.', features: ['58 m²', 'Up to 2 guests', 'King bed', 'Private terrace'], maxGuests: 2, baseRate: 320000 },
   { slug: 'velvet-residence', name: 'The Velvet Residence', detail: 'A world of your own · 4 guests · 92 m²', price: 'From ₦540,000 / night', image: 'public-room-three', description: 'A spacious private residence with room to gather, unwind, and make the stay your own.', features: ['92 m²', 'Up to 4 guests', 'Two bedrooms', 'Separate living area'], maxGuests: 4, baseRate: 540000 },
 ]
+
+const previewRestaurantProfile: RestaurantProfile = {
+  restaurantName: 'The Restaurant',
+  restaurantDescription: 'Restaurant details and menus are awaiting confirmation by the hotel.',
+  restaurantHours: [],
+  dressCode: 'Please contact the hotel to confirm current dress guidance.',
+  terraceDetails: 'Terrace access and service details are awaiting confirmation by the hotel.',
+  barName: 'The Bar',
+  barDescription: 'Bar details and offerings are awaiting confirmation by the hotel.',
+  barHours: [],
+  barHighlights: [],
+  imagePaths: [],
+  published: false,
+}
+
+type DiningEditorAccess = { restaurant: boolean; bar: boolean; canPublish: boolean }
+type SpaEditorAccess = { spa: boolean; beauty: boolean; fitness: boolean; wellness: boolean; etiquette: boolean; images: boolean; canPublish: boolean }
+
+const previewSpaProfile: SpaProfile = {
+  spaDescription: 'Spa treatments and current service details are awaiting confirmation by the hotel.',
+  spaHours: [],
+  beautyDescription: 'Beauty services and current service details are awaiting confirmation by the hotel.',
+  beautyHours: [],
+  fitnessDescription: 'Fitness and movement facilities are awaiting confirmation by the hotel.',
+  fitnessHours: [],
+  wellnessDescription: 'Wellness experiences are being prepared and will be described here once confirmed.',
+  wellnessHours: [],
+  poolDescription: 'Health club and pool access details are awaiting confirmation by the hotel.',
+  poolHours: [],
+  etiquette: [],
+  imagePaths: [],
+  published: false,
+}
 
 function requestAction(title: string, detail: string, nextStep: string) {
   window.dispatchEvent(new CustomEvent<ActionRequest>('vc:action', { detail: { title, detail, nextStep } }))
@@ -170,6 +205,8 @@ function App() {
   const [spaDashboardError, setSpaDashboardError] = useState('')
   const [savingRoomInventory, setSavingRoomInventory] = useState(false)
   const [roomInventoryError, setRoomInventoryError] = useState('')
+  const [restaurantSetupOpen, setRestaurantSetupOpen] = useState(false)
+  const [spaSetupOpen, setSpaSetupOpen] = useState(false)
   const [dataError, setDataError] = useState('')
   const [savingReservation, setSavingReservation] = useState(false)
   const [reservationActionId, setReservationActionId] = useState('')
@@ -360,14 +397,14 @@ function App() {
           const [{ data: bookingRows, error: bookingError }, { data: roomRows, error: roomError }, { data: typeRows, error: typeError }, { data: requestRows, error: requestError }] = await Promise.all([
             supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true }),
             supabase!.from('rooms').select('id, room_number, room_type_id, status').eq('hotel_id', membership.hotel_id),
-            supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities').eq('hotel_id', membership.hotel_id).order('base_rate'),
+            supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities, image_paths, check_in_details, check_out_details, arrival_instructions, pet_policy, children_policy, active').eq('hotel_id', membership.hotel_id).order('base_rate'),
             supabase!.from('service_requests').select('id, title, details, status, department, created_at').eq('hotel_id', membership.hotel_id).order('created_at', { ascending: false }),
           ])
           if (bookingError) throw bookingError
           if (roomError) throw roomError
           if (typeError) throw typeError
           if (requestError) throw requestError
-          const typeMap = new Map((typeRows ?? []).map((roomType) => [roomType.id, { name: roomType.name, baseRate: Number(roomType.base_rate) }]))
+          const typeMap = new Map((typeRows ?? []).map((roomType) => [roomType.id, { name: roomType.name, baseRate: Number(roomType.base_rate), active: roomType.active }]))
           roomNames = new Map((roomRows ?? []).map((room) => [room.id, `${typeMap.get(room.room_type_id)?.name ?? 'Room'} ${room.room_number}`]))
           liveRoomCategories = (typeRows ?? []).map((roomType) => {
             const assignedRooms = (roomRows ?? []).filter((room) => room.room_type_id === roomType.id)
@@ -379,6 +416,13 @@ function App() {
               baseRate: Number(roomType.base_rate),
               currency: roomType.currency || 'NGN',
               amenities: roomType.amenities ?? [],
+              imagePaths: roomType.image_paths ?? [],
+              checkInDetails: roomType.check_in_details ?? '',
+              checkOutDetails: roomType.check_out_details ?? '',
+              arrivalInstructions: roomType.arrival_instructions ?? '',
+              petPolicy: roomType.pet_policy ?? '',
+              childrenPolicy: roomType.children_policy ?? '',
+              active: roomType.active,
               units: assignedRooms.length,
               available: assignedRooms.filter((room) => room.status === 'available').length,
               occupied: assignedRooms.filter((room) => room.status === 'occupied').length,
@@ -401,7 +445,7 @@ function App() {
             status: reservationStatusLabel[booking.status] ?? 'Pending',
             color: ['plum', 'blue', 'green', 'amber', 'rose'][booking.guest_name.length % 5],
           }))
-          liveRoomOptions = (roomRows ?? []).map((room) => ({ id: room.id, label: roomNames.get(room.id) ?? room.room_number, baseRate: typeMap.get(room.room_type_id)?.baseRate ?? 0 }))
+          liveRoomOptions = (roomRows ?? []).filter((room) => typeMap.get(room.room_type_id)?.active).map((room) => ({ id: room.id, label: roomNames.get(room.id) ?? room.room_number, baseRate: typeMap.get(room.room_type_id)?.baseRate ?? 0 }))
           liveServiceRequests = (requestRows ?? []).map((request) => ({
             id: request.id,
             title: request.title,
@@ -436,13 +480,13 @@ function App() {
           if (canViewRooms) {
             const [{ data: roomRows, error: roomError }, { data: typeRows, error: typeError }] = await Promise.all([
               supabase!.from('rooms').select('id, room_number, room_type_id, status').eq('hotel_id', membership.hotel_id),
-              supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities').eq('hotel_id', membership.hotel_id).order('base_rate'),
+              supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities, image_paths, check_in_details, check_out_details, arrival_instructions, pet_policy, children_policy, active').eq('hotel_id', membership.hotel_id).order('base_rate'),
             ])
             if (roomError) throw roomError
             if (typeError) throw typeError
-            const typeMap = new Map((typeRows ?? []).map((roomType) => [roomType.id, { name: roomType.name, baseRate: Number(roomType.base_rate) }]))
+            const typeMap = new Map((typeRows ?? []).map((roomType) => [roomType.id, { name: roomType.name, baseRate: Number(roomType.base_rate), active: roomType.active }]))
             roomNames = new Map((roomRows ?? []).map((room) => [room.id, `${typeMap.get(room.room_type_id)?.name ?? 'Room'} ${room.room_number}`]))
-            liveRoomOptions = (roomRows ?? []).map((room) => ({ id: room.id, label: roomNames.get(room.id) ?? room.room_number, baseRate: typeMap.get(room.room_type_id)?.baseRate ?? 0 }))
+            liveRoomOptions = (roomRows ?? []).filter((room) => typeMap.get(room.room_type_id)?.active).map((room) => ({ id: room.id, label: roomNames.get(room.id) ?? room.room_number, baseRate: typeMap.get(room.room_type_id)?.baseRate ?? 0 }))
             liveRoomCategories = (typeRows ?? []).map((roomType) => {
               const assignedRooms = (roomRows ?? []).filter((room) => room.room_type_id === roomType.id)
               return {
@@ -453,6 +497,13 @@ function App() {
                 baseRate: Number(roomType.base_rate),
                 currency: roomType.currency || 'NGN',
                 amenities: roomType.amenities ?? [],
+                imagePaths: roomType.image_paths ?? [],
+                checkInDetails: roomType.check_in_details ?? '',
+                checkOutDetails: roomType.check_out_details ?? '',
+                arrivalInstructions: roomType.arrival_instructions ?? '',
+                petPolicy: roomType.pet_policy ?? '',
+                childrenPolicy: roomType.children_policy ?? '',
+                active: roomType.active,
                 units: assignedRooms.length,
                 available: assignedRooms.filter((room) => room.status === 'available').length,
                 occupied: assignedRooms.filter((room) => room.status === 'occupied').length,
@@ -551,6 +602,29 @@ function App() {
   const isManagingDirector = departmentAccess?.access_level === 'managing_director'
   const isSpaWellnessMember = departmentAccess?.department === 'spa_wellness'
   const isWorkspaceAdmin = !isSupabaseConfigured || isGeneralManager
+  const canEditDiningRestaurant = isGeneralManager
+    || (departmentAccess?.department === 'food_beverage'
+      && (departmentAccess.access_level === 'department_manager'
+        || (departmentAccess.subsection === 'restaurant' && departmentAccess.permissions.includes('content.manage'))))
+  const canEditDiningBar = isGeneralManager
+    || (departmentAccess?.department === 'food_beverage'
+      && (departmentAccess.access_level === 'department_manager'
+        || (departmentAccess.subsection === 'bar' && departmentAccess.permissions.includes('content.manage'))))
+  const canManageDining = canEditDiningRestaurant || canEditDiningBar
+  const spaAccessFor = (subsection: string) => isGeneralManager
+    || (departmentAccess?.department === 'spa_wellness'
+      && (departmentAccess.access_level === 'department_manager'
+        || (departmentAccess.subsection === subsection && departmentAccess.permissions.includes('spa.content.manage'))))
+  const spaEditorAccess: SpaEditorAccess = {
+    spa: spaAccessFor('spa_reception') || spaAccessFor('massage_therapy'),
+    beauty: spaAccessFor('beauty_treatments'),
+    fitness: spaAccessFor('fitness'),
+    wellness: spaAccessFor('wellness_experiences'),
+    etiquette: spaAccessFor('spa_reception'),
+    images: ['spa_reception', 'massage_therapy', 'beauty_treatments', 'wellness_experiences', 'fitness'].some(spaAccessFor),
+    canPublish: isGeneralManager,
+  }
+  const canManageSpa = spaEditorAccess.spa || spaEditorAccess.beauty || spaEditorAccess.fitness || spaEditorAccess.wellness || spaEditorAccess.etiquette
   const activeDepartmentName = isManagingDirector ? 'Hotel leadership' : isSpaWellnessMember
     ? 'Spa & Wellness'
     : departmentDashboardProfiles[departmentAccess?.department ?? '']?.department ?? 'Department'
@@ -712,7 +786,7 @@ function App() {
     setSavingRoomInventory(true)
     setRoomInventoryError('')
     try {
-      const { data: roomTypeId, error } = await supabase.rpc('create_hotel_room_inventory', {
+      const { data: roomTypeId, error } = await supabase.rpc('create_hotel_room_listing_draft', {
         target_hotel_id: activeHotelId,
         room_name: input.name,
         room_description: input.description,
@@ -721,6 +795,12 @@ function App() {
         room_currency: input.currency,
         room_amenities: input.amenities,
         room_numbers: input.roomNumbers,
+        room_image_paths: input.imagePaths,
+        room_check_in_details: input.checkInDetails,
+        room_check_out_details: input.checkOutDetails,
+        room_arrival_instructions: input.arrivalInstructions,
+        room_pet_policy: input.petPolicy,
+        room_children_policy: input.childrenPolicy,
       })
       if (error) throw error
       if (typeof roomTypeId !== 'string') throw new Error('Room inventory was created without a room category reference.')
@@ -744,12 +824,85 @@ function App() {
         baseRate: input.baseRate,
         currency: input.currency,
         amenities: input.amenities,
+        imagePaths: input.imagePaths,
+        checkInDetails: input.checkInDetails,
+        checkOutDetails: input.checkOutDetails,
+        arrivalInstructions: input.arrivalInstructions,
+        petPolicy: input.petPolicy,
+        childrenPolicy: input.childrenPolicy,
+        active: false,
         units: createdRoomOptions.length,
         available: createdRoomOptions.length,
         occupied: 0,
       }])
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Room inventory could not be saved.'
+      setRoomInventoryError(message)
+      throw new Error(message)
+    } finally {
+      setSavingRoomInventory(false)
+    }
+  }
+
+  async function updateRoomListing(roomId: string, input: NewRoomInventory) {
+    if (!supabase || !activeHotelId || departmentAccess?.access_level !== 'general_manager') {
+      throw new Error('Only the authenticated hotel general manager can configure room listings.')
+    }
+    setSavingRoomInventory(true)
+    setRoomInventoryError('')
+    try {
+      const { data, error } = await supabase.from('room_types').update({
+        name: input.name,
+        description: input.description,
+        max_guests: input.maxGuests,
+        base_rate: input.baseRate,
+        currency: input.currency,
+        amenities: input.amenities,
+        image_paths: input.imagePaths,
+        check_in_details: input.checkInDetails,
+        check_out_details: input.checkOutDetails,
+        arrival_instructions: input.arrivalInstructions,
+        pet_policy: input.petPolicy,
+        children_policy: input.childrenPolicy,
+      }).eq('id', roomId).eq('hotel_id', activeHotelId).eq('active', false).select('id').maybeSingle()
+      if (error) throw error
+      if (!data) throw new Error('This room is no longer an unpublished draft. Refresh the room list before editing.')
+      setRoomCategories((current) => current.map((room) => room.id === roomId ? {
+        ...room,
+        name: input.name,
+        description: input.description,
+        maxGuests: input.maxGuests,
+        baseRate: input.baseRate,
+        currency: input.currency,
+        amenities: input.amenities,
+        imagePaths: input.imagePaths,
+        checkInDetails: input.checkInDetails,
+        checkOutDetails: input.checkOutDetails,
+        arrivalInstructions: input.arrivalInstructions,
+        petPolicy: input.petPolicy,
+        childrenPolicy: input.childrenPolicy,
+      } : room))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Room listing could not be updated.'
+      setRoomInventoryError(message)
+      throw new Error(message)
+    } finally {
+      setSavingRoomInventory(false)
+    }
+  }
+
+  async function publishRoomListing(roomId: string) {
+    if (!supabase || departmentAccess?.access_level !== 'general_manager') {
+      throw new Error('Only the authenticated hotel general manager can publish room listings.')
+    }
+    setSavingRoomInventory(true)
+    setRoomInventoryError('')
+    try {
+      const { error } = await supabase.rpc('publish_room_listing', { target_room_type_id: roomId })
+      if (error) throw error
+      setRoomCategories((current) => current.map((room) => room.id === roomId ? { ...room, active: true } : room))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Room listing could not be published.'
       setRoomInventoryError(message)
       throw new Error(message)
     } finally {
@@ -923,10 +1076,12 @@ function App() {
             )
           })}
         </nav>
-        {(!isSpaWellnessMember || isWorkspaceAdmin) && <>
-          <div className="nav-caption tools-caption">{isWorkspaceAdmin ? 'MANAGE' : 'SUPPORT'}</div>
+        {(!isSpaWellnessMember || isWorkspaceAdmin || canManageSpa) && <>
+          <div className="nav-caption tools-caption">{isWorkspaceAdmin || canManageSpa ? 'MANAGE' : 'SUPPORT'}</div>
           <nav className="main-nav" aria-label="Management navigation">
             {isWorkspaceAdmin && <button className={`nav-item ${activePage === 'Settings' ? 'nav-item-active' : ''}`} onClick={() => setActivePage('Settings')}><Settings2 size={17} /><span>Settings</span></button>}
+            {canManageDining && <button className="nav-item" onClick={() => setRestaurantSetupOpen(true)}><Coffee size={17} /><span>Restaurant & Bar content</span></button>}
+            {canManageSpa && <button className="nav-item" onClick={() => setSpaSetupOpen(true)}><Sparkles size={17} /><span>Spa & Wellness content</span></button>}
             <button className="nav-item" onClick={() => setModal('help')}><CircleHelp size={17} /><span>Help & support</span></button>
           </nav>
         </>}
@@ -974,7 +1129,7 @@ function App() {
           {activePage === 'Tasks' && canAccessPage('Tasks') && activeHotelId && departmentAccess && <TasksPage hotelId={activeHotelId} access={departmentAccess} session={session} />}
           {activePage === 'Departments' && canAccessPage('Departments') && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
           {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} enquiries={bookingEnquiries} guestIdentitySummaries={guestIdentitySummaries} canAccept={Boolean(session)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
-          {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={isGeneralManager} onCreateRoom={createRoomInventory} saving={savingRoomInventory} error={roomInventoryError} />}
+          {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={isGeneralManager} onCreateRoom={createRoomInventory} onUpdateRoom={updateRoomListing} onPublishRoom={publishRoomListing} saving={savingRoomInventory} error={roomInventoryError} />}
           {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage requests={isSupabaseConfigured ? serviceRequests : undefined} canManage={isGeneralManager || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage')} onUpdate={updateServiceRequest} />}
           {activePage === 'CRM & pipeline' && canAccessPage('CRM & pipeline') && <CrmPage />}
           {activePage === 'People & HR' && canAccessPage('People & HR') && activeHotelId && <PeoplePage hotelId={activeHotelId} access={departmentAccess!} session={session} />}
@@ -986,6 +1141,18 @@ function App() {
       </main>
       {modal === 'reservation' && <ReservationModal onClose={() => setModal(null)} onSubmit={createReservation} rooms={session ? roomOptions : undefined} isSaving={savingReservation} serverError={dataError} />}
       {modal === 'help' && <InfoModal onClose={() => setModal(null)} />}
+      {restaurantSetupOpen && activeHotelId && <RestaurantSetupModal
+        hotelId={activeHotelId}
+        session={session}
+        access={{ restaurant: canEditDiningRestaurant, bar: canEditDiningBar, canPublish: isGeneralManager }}
+        onClose={() => setRestaurantSetupOpen(false)}
+      />}
+      {spaSetupOpen && activeHotelId && <SpaSetupModal
+        hotelId={activeHotelId}
+        session={session}
+        access={spaEditorAccess}
+        onClose={() => setSpaSetupOpen(false)}
+      />}
       {actionRequest && <ActionModal action={actionRequest} onClose={() => setActionRequest(null)} />}
     </div>
   )
@@ -1458,42 +1625,89 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, l
     <section className="panel bookings-panel full-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div><button className="button button-outline" onClick={() => requestAction('Reservation filters', 'Search by guest, room or booking ID using the search field. Advanced status and channel filters are not connected in this preview.', 'Connect the reservations API before relying on advanced operational filters.') }><Filter size={15} /> Filters</button><button className="button button-outline" onClick={() => requestAction('Reservation calendar', 'The list is not yet linked to an interactive availability calendar.', 'Connect the live inventory calendar to view dates and room availability.') }><CalendarDays size={15} /> Dec 2026 <ChevronDown size={14} /></button></div><ReservationTable reservations={reservations} onAccept={liveMode && canAccept ? onAcceptReservation : undefined} onRetryConfirmation={liveMode && canAccept ? onRetryConfirmation : undefined} emailStatuses={emailStatuses} guestIdentitySummaries={guestIdentitySummaries} actionId={actionId} />  {!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{reservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</section></>
 }
 
-function RoomsPage({ roomCategories, canCreate, onCreateRoom, saving, error }: {
+function RoomsPage({ roomCategories, canCreate, onCreateRoom, onUpdateRoom, onPublishRoom, saving, error }: {
   roomCategories: RoomCategory[]
   canCreate: boolean
   onCreateRoom: (input: NewRoomInventory) => Promise<void>
+  onUpdateRoom: (roomId: string, input: NewRoomInventory) => Promise<void>
+  onPublishRoom: (roomId: string) => Promise<void>
   saving: boolean
   error: string
 }) {
   const [formOpen, setFormOpen] = useState(false)
   const [formError, setFormError] = useState('')
+  const [editingRoom, setEditingRoom] = useState<RoomCategory | null>(null)
 
   async function submitRoomType(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
     const roomNumbers = String(formData.get('roomNumbers') ?? '').split(/[\n,]+/).map((value) => value.trim()).filter(Boolean)
     const name = String(formData.get('name') ?? '').trim()
+    const description = String(formData.get('description') ?? '').trim()
     const baseRate = Number(formData.get('baseRate'))
     const maxGuests = Number(formData.get('maxGuests'))
-    if (!name || roomNumbers.length === 0 || !Number.isFinite(baseRate) || baseRate < 0 || !Number.isInteger(maxGuests) || maxGuests < 1) {
-      setFormError('Enter a category, valid guest capacity and nightly rate, and at least one room number.')
+    const imagePaths = String(formData.get('imagePaths') ?? '').split(/\r?\n/).map((value) => value.trim()).filter(Boolean)
+    const checkInDetails = String(formData.get('checkInDetails') ?? '').trim()
+    const checkOutDetails = String(formData.get('checkOutDetails') ?? '').trim()
+    const arrivalInstructions = String(formData.get('arrivalInstructions') ?? '').trim()
+    const petPolicy = String(formData.get('petPolicy') ?? '').trim()
+    const childrenPolicy = String(formData.get('childrenPolicy') ?? '').trim()
+    const amenities = String(formData.get('amenities') ?? '').split(',').map((value) => value.trim()).filter(Boolean)
+    const validImagePaths = imagePaths.every((path) => /^https:\/\/[^\s]+$/i.test(path) || /^\/(?!\/)[^\s]+$/.test(path))
+    if (!name || !Number.isFinite(baseRate) || baseRate < 0 || !Number.isInteger(maxGuests) || maxGuests < 1
+      || (editingRoom === null && roomNumbers.length === 0)) {
+      setFormError('Enter a category, valid guest capacity and nightly rate, and room numbers for new inventory.')
+      return
+    }
+    if (description.length < 40) {
+      setFormError('Add a room description of at least 40 characters.')
+      return
+    }
+    if (imagePaths.length < 6 || new Set(imagePaths.map((path) => path.toLocaleLowerCase())).size !== imagePaths.length || !validImagePaths) {
+      setFormError('Add at least six unique public image URLs or site-root image paths, one per line.')
+      return
+    }
+    if (amenities.length === 0) {
+      setFormError('Add at least one amenity.')
+      return
+    }
+    if (!checkInDetails || !checkOutDetails || !arrivalInstructions || !petPolicy || !childrenPolicy) {
+      setFormError('Complete check-in, check-out, arrival, pet, and child information before saving the room setup.')
       return
     }
     setFormError('')
     try {
-      await onCreateRoom({
+      const input: NewRoomInventory = {
         name,
-        description: String(formData.get('description') ?? '').trim(),
+        description,
         maxGuests,
         baseRate,
         currency: String(formData.get('currency') ?? 'NGN'),
-        amenities: String(formData.get('amenities') ?? '').split(',').map((value) => value.trim()).filter(Boolean),
-        roomNumbers,
-      })
+        amenities,
+        imagePaths,
+        checkInDetails,
+        checkOutDetails,
+        arrivalInstructions,
+        petPolicy,
+        childrenPolicy,
+        ...(editingRoom ? {} : { roomNumbers }),
+      }
+      if (editingRoom) await onUpdateRoom(editingRoom.id, input)
+      else await onCreateRoom(input)
       event.currentTarget.reset()
       setFormOpen(false)
+      setEditingRoom(null)
     } catch (submitError) {
       setFormError(submitError instanceof Error ? submitError.message : 'Room inventory could not be saved.')
+    }
+  }
+
+  async function publishRoom(room: RoomCategory) {
+    try {
+      setFormError('')
+      await onPublishRoom(room.id)
+    } catch (publishError) {
+      setFormError(publishError instanceof Error ? publishError.message : 'Room listing could not be published.')
     }
   }
 
@@ -1501,37 +1715,42 @@ function RoomsPage({ roomCategories, canCreate, onCreateRoom, saving, error }: {
   const availableRooms = roomCategories.reduce((total, category) => total + category.available, 0)
 
   return <>
-    <PageHeading eyebrow="ROOMS & REVENUE" title="Make every room count." description="Live room categories, room counts and rates. New accommodation can only be added by the hotel general manager." action={canCreate ? <button className="button button-primary" onClick={() => { setFormError(''); setFormOpen(true) }}><Plus size={16} /> Add room inventory</button> : undefined} />
+    <PageHeading eyebrow="ROOMS & REVENUE" title="Make every room count." description="Configure room content and inventory in the General Manager setup modal. Public listings remain hidden until all details are complete and the General Manager publishes them." action={canCreate ? <button className="button button-primary" onClick={() => { setFormError(''); setEditingRoom(null); setFormOpen(true) }}><Plus size={16} /> Add room inventory</button> : undefined} />
     {!canCreate && <div className="privacy-note"><ShieldCheck size={17} /><p><strong>Room inventory is GM-controlled.</strong> You can view the room information your department needs, but only the general manager can create room categories or add physical rooms.</p></div>}
     {error && <div className="inline-error" role="alert">{error}</div>}
     <div className="metrics-grid compact-metrics">
       <MetricCard title="Physical rooms" value={String(totalRooms)} change={`${roomCategories.length} categories`} icon={<BedDouble size={17} />} detail="in hotel inventory" />
       <MetricCard title="Available now" value={String(availableRooms)} change={totalRooms ? `${Math.round(availableRooms / totalRooms * 100)}% of inventory` : 'No rooms recorded'} icon={<Check size={17} />} detail="room status from the hotel" />
-      <MetricCard title="Room categories" value={String(roomCategories.length)} change="Published inventory" icon={<House size={17} />} detail="configured by the GM" />
+      <MetricCard title="Room categories" value={String(roomCategories.filter((room) => room.active).length)} change={`${roomCategories.filter((room) => !room.active).length} drafts`} icon={<House size={17} />} detail="published by the GM" />
     </div>
     <div className="section-title-row"><div><h2>Inventory overview</h2><p>As recorded in the hotel management system</p></div><span className="soft-count">{totalRooms} physical rooms</span></div>
     {roomCategories.length ? <div className="room-grid">{roomCategories.map((room, index) => <article className="room-card" key={room.id}>
-      <div className={`room-image room-image-${index % 4 + 1}`}><span className="room-type-tag">{room.maxGuests} {room.maxGuests === 1 ? 'guest' : 'guests'}</span><span className="room-image-count">{room.units} {room.units === 1 ? 'room' : 'rooms'}</span></div>
+      <div className={`room-image room-image-${index % 4 + 1}`} style={room.imagePaths[0] ? { backgroundImage: `linear-gradient(180deg, #17241b12, #17241b30), url("${room.imagePaths[0].replaceAll('"', '%22')}")` } : undefined}><span className="room-type-tag">{room.maxGuests} {room.maxGuests === 1 ? 'guest' : 'guests'}</span><span className="room-image-count">{room.units} {room.units === 1 ? 'room' : 'rooms'}</span></div>
       <div className="room-info"><div className="room-title-line"><h3>{room.name}</h3><span className="room-rate">{new Intl.NumberFormat('en-NG', { style: 'currency', currency: room.currency, maximumFractionDigits: 0 }).format(room.baseRate)}<small> / night</small></span></div>
         <p>{room.description || 'No description has been added.'}</p>{room.amenities.length > 0 && <p className="room-amenities-list">{room.amenities.join(' · ')}</p>}
         <div className="room-inventory"><span><strong>{room.available}</strong> available</span><span><strong>{room.occupied}</strong> occupied</span></div>
         <div className="inventory-track"><i style={{ width: `${room.units ? room.occupied / room.units * 100 : 0}%` }} /></div>
-        <div className="room-foot"><span className="room-note">{room.units} physical {room.units === 1 ? 'room' : 'rooms'} · live inventory</span></div>
+        <div className="room-foot"><span className="room-note">{room.units} physical {room.units === 1 ? 'room' : 'rooms'} · {room.active ? 'Published' : 'Draft · hidden from guests'}</span></div>
+        {canCreate && <div className="room-listing-actions">{!room.active && <button className="button button-outline" disabled={saving} onClick={() => { setFormError(''); setEditingRoom(room); setFormOpen(true) }}>Complete setup</button>}{!room.active && <button className="button button-primary" disabled={saving} onClick={() => void publishRoom(room)}>{saving ? 'Publishing…' : 'Publish room'}</button>}</div>}
       </div>
     </article>)}</div> : <div className="page-empty-state"><BedDouble size={25} /><h2>No hotel rooms have been added</h2><p>{canCreate ? 'Create a room category and add the physical room numbers in one step.' : 'The general manager has not added room inventory yet.'}</p>{canCreate && <button className="button button-primary" onClick={() => setFormOpen(true)}><Plus size={15} /> Add the first rooms</button>}</div>}
-    {formOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setFormOpen(false) }}>
+    {formOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) { setFormOpen(false); setEditingRoom(null) } }}>
       <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="room-inventory-title">
-        <div className="modal-header"><div><span className="eyebrow">GENERAL MANAGER · ROOM SETUP</span><h2 id="room-inventory-title">Add room inventory</h2><p>Create a category and its physical room numbers atomically.</p></div><button className="icon-button" aria-label="Close dialog" disabled={saving} onClick={() => setFormOpen(false)}><X size={18} /></button></div>
+        <div className="modal-header"><div><span className="eyebrow">GENERAL MANAGER · ROOM SETUP</span><h2 id="room-inventory-title">{editingRoom ? 'Complete room listing' : 'Add room inventory'}</h2><p>{editingRoom ? 'Add verified room details and photography. This draft stays private until you publish it.' : 'Create the inventory and complete its guest-facing details. The new listing remains a draft until published.'}</p></div><button className="icon-button" aria-label="Close dialog" disabled={saving} onClick={() => { setFormOpen(false); setEditingRoom(null) }}><X size={18} /></button></div>
         <form onSubmit={(event) => void submitRoomType(event)}>
-          <label>Room category<input name="name" maxLength={100} placeholder="e.g. Garden Room" required /></label>
-          <label>Description<textarea name="description" rows={2} maxLength={2000} placeholder="Describe this room category." /></label>
-          <div className="form-two"><label>Maximum guests<input name="maxGuests" type="number" min="1" max="20" defaultValue="2" required /></label><label>Nightly base rate<input name="baseRate" type="number" min="0" step="0.01" required /></label></div>
-          <label>Currency<select name="currency" defaultValue="NGN"><option value="NGN">NGN · Nigerian naira</option><option value="USD">USD · US dollar</option><option value="GBP">GBP · British pound</option><option value="EUR">EUR · Euro</option></select></label>
-          <label>Amenities<input name="amenities" maxLength={500} placeholder="King bed, garden view, Wi-Fi" /></label>
-          <label>Physical room numbers<textarea name="roomNumbers" rows={3} placeholder={'One per line or comma-separated, e.g.\n101, 102, 103'} required /></label>
-          <div className="modal-note"><ShieldCheck size={15} /> The database checks GM privileges, unique room numbers, and saves the category and units in a single transaction.</div>
+          <label>Room category<input name="name" maxLength={100} defaultValue={editingRoom?.name ?? ''} placeholder="e.g. Garden Room" required /></label>
+          <label>Guest-facing description<textarea name="description" rows={3} minLength={40} maxLength={2000} defaultValue={editingRoom?.description ?? ''} placeholder="Describe the verified room features, layout, and guest experience (at least 40 characters)." required /></label>
+          <div className="form-two"><label>Maximum guests<input name="maxGuests" type="number" min="1" max="20" defaultValue={editingRoom?.maxGuests ?? 2} required /></label><label>Nightly base rate<input name="baseRate" type="number" min="0" step="0.01" defaultValue={editingRoom?.baseRate ?? ''} required /></label></div>
+          <label>Currency<select name="currency" defaultValue={editingRoom?.currency ?? 'NGN'}><option value="NGN">NGN · Nigerian naira</option><option value="USD">USD · US dollar</option><option value="GBP">GBP · British pound</option><option value="EUR">EUR · Euro</option></select></label>
+          <label>Amenities<input name="amenities" maxLength={500} defaultValue={editingRoom?.amenities.join(', ') ?? ''} placeholder="King bed, garden view, Wi-Fi" required /></label>
+          <label>Room photos · at least 6 public HTTPS URLs or site paths, one per line<textarea name="imagePaths" rows={5} maxLength={12000} defaultValue={editingRoom?.imagePaths.join('\n') ?? ''} placeholder={'https://…\nhttps://…\n/images/rooms/…'} required /></label>
+          <div className="form-two"><label>Check-in details<textarea name="checkInDetails" rows={2} maxLength={500} defaultValue={editingRoom?.checkInDetails ?? ''} placeholder="Verified check-in time and arrival arrangements" required /></label><label>Check-out details<textarea name="checkOutDetails" rows={2} maxLength={500} defaultValue={editingRoom?.checkOutDetails ?? ''} placeholder="Verified check-out time and process" required /></label></div>
+          <label>Arrival instructions<textarea name="arrivalInstructions" rows={2} maxLength={1000} defaultValue={editingRoom?.arrivalInstructions ?? ''} placeholder="What should guests know before arrival?" required /></label>
+          <div className="form-two"><label>Pet policy<textarea name="petPolicy" rows={2} maxLength={500} defaultValue={editingRoom?.petPolicy ?? ''} placeholder="Verified pet policy" required /></label><label>Children & extra-bed policy<textarea name="childrenPolicy" rows={2} maxLength={500} defaultValue={editingRoom?.childrenPolicy ?? ''} placeholder="Verified child occupancy and extra-bed details" required /></label></div>
+          {!editingRoom && <label>Physical room numbers<textarea name="roomNumbers" rows={3} placeholder={'One per line or comma-separated, e.g.\n101, 102, 103'} required /></label>}
+          <div className="modal-note"><ShieldCheck size={15} /> Only the General Manager can configure and publish listings. Drafts are excluded from the public rooms API and booking availability. Publication is blocked until all required setup is complete.</div>
           {(formError || error) && <div className="form-error" role="alert">{formError || error}</div>}
-          <div className="modal-actions"><button type="button" className="button button-outline" disabled={saving} onClick={() => setFormOpen(false)}>Cancel</button><button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Saving inventory…' : <><Plus size={15} /> Create rooms</>}</button></div>
+          <div className="modal-actions"><button type="button" className="button button-outline" disabled={saving} onClick={() => { setFormOpen(false); setEditingRoom(null) }}>Cancel</button><button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Saving setup…' : editingRoom ? <><Check size={15} /> Save draft setup</> : <><Plus size={15} /> Create room draft</>}</button></div>
         </form>
       </section>
     </div>}
@@ -1683,8 +1902,8 @@ function DepartmentsPage({ hotelId, access }: { hotelId: string; access: Departm
         <label>Department<select name="department" value={selectedDepartment} onChange={(event) => { setSelectedDepartment(event.target.value); setSelectedSubsection('') }} required>{departments.map((department) => <option value={department.code} key={department.code}>{department.name}</option>)}</select></label>
         <label>Access level<select name="accessLevel" value={selectedAccessLevel} onChange={(event) => setSelectedAccessLevel(event.target.value as DepartmentAccess['access_level'])}><option value="department_manager">Department manager</option><option value="subsection_manager">Subsection manager</option><option value="department_staff">Department staff</option></select></label>
         <label>Department subsection<select name="subsection" value={selectedAccessLevel === 'department_manager' ? '' : selectedSubsection} onChange={(event) => setSelectedSubsection(event.target.value)} required={selectedAccessLevel !== 'department_manager'} disabled={selectedAccessLevel === 'department_manager'}><option value="">Select a subsection</option>{sections.filter((section) => section.department_code === selectedDepartment).map((section) => <option value={section.code} key={section.code}>{section.name}</option>)}</select></label>
-        <label className="department-permissions-field">Additional permissions<textarea name="permissions" rows={2} defaultValue={editingMember?.permissions.join('\n') ?? ''} placeholder={'One permission per line, e.g.\nrequests.view'} /></label>
-        <div className="field-note department-permissions-note">Department managers receive access to their department. Subsection staff can only use the permission codes explicitly granted here. General manager access must be provisioned through a trusted administrator.</div>
+        <label className="department-permissions-field">Additional permissions<textarea name="permissions" rows={2} defaultValue={editingMember?.permissions.join('\n') ?? ''} placeholder={'One permission per line, e.g.\ncontent.manage'} /></label>
+        <div className="field-note department-permissions-note">Department managers receive access to their department. For subsection editors, grant <strong>content.manage</strong> to a restaurant or bar editor, or <strong>spa.content.manage</strong> to a Spa & Wellness editor; access remains limited to the assigned subsection. General manager access must be provisioned through a trusted administrator.</div>
         <div className="department-form-actions">{editingMember && <button type="button" className="button button-outline" onClick={() => setEditingMember(null)}>Cancel edit</button>}<button type="submit" className="button button-primary" disabled={saving || !departments.length}>{saving ? 'Saving access…' : editingMember ? 'Update department access' : 'Assign staff account'} <ArrowRight size={14} /></button></div>
       </form>
       <div className="department-member-list">{members.map((member) => <button type="button" className="department-member-row" key={member.user_id} onClick={() => setEditingMember(member)}><span className="department-member-avatar">{member.display_name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')}</span><span><strong>{member.display_name}</strong><small>{departments.find((department) => department.code === member.department)?.name ?? member.department} · {member.access_level.replaceAll('_', ' ')}</small></span><ArrowRight size={15} /></button>)}</div>
@@ -1873,6 +2092,379 @@ const departmentLabels: Record<string, string> = {
   information_technology: 'Information Technology',
   maintenance: 'Maintenance',
   human_resources: 'Human Resource',
+}
+
+function RestaurantSetupModal({ hotelId, session, access, onClose }: {
+  hotelId: string
+  session: Session | null
+  access: DiningEditorAccess
+  onClose: () => void
+}) {
+  const [profile, setProfile] = useState({
+    id: '',
+    restaurantName: 'The Restaurant',
+    restaurantDescription: '',
+    restaurantHours: '',
+    dressCode: '',
+    terraceDetails: '',
+    barName: 'The Bar',
+    barDescription: '',
+    barHours: '',
+    barHighlights: '',
+    imagePaths: '',
+    published: false,
+  })
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    let active = true
+    async function loadProfile() {
+      try {
+        if (!supabase || !session) {
+          setError('Sign in to the hotel workspace to configure dining content.')
+          return
+        }
+        const { data, error: loadError } = await supabase
+          .from('hotel_dining_profiles')
+          .select('*')
+          .eq('hotel_id', hotelId)
+          .maybeSingle()
+        if (!active) return
+        if (loadError) {
+          setError(`Could not load restaurant and bar details: ${loadError.message}`)
+        } else if (data) {
+          setProfile({
+            id: data.id,
+            restaurantName: data.restaurant_name,
+            restaurantDescription: data.restaurant_description,
+            restaurantHours: (data.restaurant_hours ?? []).join('\n'),
+            dressCode: data.restaurant_dress_code ?? '',
+            terraceDetails: data.restaurant_terrace ?? '',
+            barName: data.bar_name,
+            barDescription: data.bar_description,
+            barHours: (data.bar_hours ?? []).join('\n'),
+            barHighlights: (data.bar_highlights ?? []).join('\n'),
+            imagePaths: (data.image_paths ?? []).join('\n'),
+            published: data.active,
+          })
+        }
+      } catch (loadError) {
+        if (active) setError(`Could not load restaurant and bar details: ${loadError instanceof Error ? loadError.message : 'Unexpected error'}`)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void loadProfile()
+    return () => { active = false }
+  }, [hotelId, session])
+
+  function updateField(field: keyof typeof profile, value: string) {
+    setDirty(true)
+    setProfile((current) => ({ ...current, [field]: value }))
+  }
+
+  async function saveDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !session) {
+      setError('Sign in to the hotel workspace before saving dining content.')
+      return
+    }
+    if ((!access.restaurant && !access.bar) || (profile.published && !access.canPublish)) {
+      setError('You do not have permission to edit this dining profile.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const payload = {
+      hotel_id: hotelId,
+      restaurant_name: profile.restaurantName.trim(),
+      restaurant_description: profile.restaurantDescription.trim(),
+      restaurant_hours: profile.restaurantHours.split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
+      restaurant_dress_code: profile.dressCode.trim(),
+      restaurant_terrace: profile.terraceDetails.trim(),
+      bar_name: profile.barName.trim(),
+      bar_description: profile.barDescription.trim(),
+      bar_hours: profile.barHours.split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
+      bar_highlights: profile.barHighlights.split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
+      image_paths: profile.imagePaths.split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
+      active: profile.published && access.canPublish,
+      updated_by: session.user.id,
+    }
+    try {
+      const result = profile.id
+        ? await supabase.from('hotel_dining_profiles').update(payload).eq('id', profile.id).select('id, active').single()
+        : await supabase.from('hotel_dining_profiles').insert({ ...payload, created_by: session.user.id }).select('id, active').single()
+      if (result.error) {
+        setError(`Could not save dining content: ${result.error.message}`)
+      } else {
+        setProfile((current) => ({ ...current, id: result.data.id, published: result.data.active }))
+        setDirty(false)
+        setNotice(result.data.active ? 'Published content updated.' : 'Draft saved. It will remain private until the General Manager publishes it.')
+      }
+    } catch (saveError) {
+      setError(`Could not save dining content: ${saveError instanceof Error ? saveError.message : 'Unexpected error'}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function publishProfile() {
+    if (!supabase || !access.canPublish) return
+    if (dirty) {
+      setError('Save your latest edits before publishing them.')
+      return
+    }
+    setPublishing(true)
+    setError('')
+    setNotice('')
+    try {
+      const { error: publishError } = await supabase.rpc('publish_hotel_dining_profile', { target_hotel_id: hotelId })
+      if (publishError) {
+        setError(`Could not publish restaurant and bar content: ${publishError.message}`)
+      } else {
+        setProfile((current) => ({ ...current, published: true }))
+        setNotice('Restaurant & Bar content is now published on the hotel website.')
+      }
+    } catch (publishError) {
+      setError(`Could not publish restaurant and bar content: ${publishError instanceof Error ? publishError.message : 'Unexpected error'}`)
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  const locked = profile.published && !access.canPublish
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="modal-card dining-setup-modal" role="dialog" aria-modal="true" aria-labelledby="dining-setup-title">
+      <div className="modal-header"><div><span className="eyebrow">FOOD & BEVERAGE · WEBSITE CONTENT</span><h2 id="dining-setup-title">Restaurant & Bar setup</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
+      <p className="modal-description">Prepare verified descriptions, hours, guest guidance, highlights, and photography. Drafts stay private until the General Manager publishes them.</p>
+      {loading ? <div className="page-empty-state" role="status"><p>Loading dining profile…</p></div> : <form className="dining-setup-form" onSubmit={(event) => void saveDraft(event)}>
+        {error && <div className="inline-error" role="alert">{error}</div>}
+        {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
+        {profile.published && <div className="employee-account-security"><ShieldCheck size={16} /><span>This profile is live. Only the General Manager can change published copy or images.</span></div>}
+        <fieldset disabled={locked || saving || publishing}>
+          <legend>Restaurant</legend>
+          <label>Restaurant name<input value={profile.restaurantName} onChange={(event) => updateField('restaurantName', event.target.value)} required maxLength={100} disabled={!access.restaurant && !access.canPublish} /></label>
+          <label>Restaurant story<textarea value={profile.restaurantDescription} onChange={(event) => updateField('restaurantDescription', event.target.value)} rows={4} maxLength={3000} placeholder="Describe the verified restaurant concept, service, and guest experience." disabled={!access.restaurant && !access.canPublish} /></label>
+          <label>Opening hours <small>Enter one confirmed schedule per line.</small><textarea value={profile.restaurantHours} onChange={(event) => updateField('restaurantHours', event.target.value)} rows={3} placeholder="Enter confirmed restaurant hours." disabled={!access.restaurant && !access.canPublish} /></label>
+          <label>Dress code<textarea value={profile.dressCode} onChange={(event) => updateField('dressCode', event.target.value)} rows={2} placeholder="Add confirmed guest guidance." disabled={!access.restaurant && !access.canPublish} /></label>
+          <label>Terrace details<textarea value={profile.terraceDetails} onChange={(event) => updateField('terraceDetails', event.target.value)} rows={2} placeholder="Describe verified terrace access and service." disabled={!access.restaurant && !access.canPublish} /></label>
+        </fieldset>
+        <fieldset disabled={locked || saving || publishing}>
+          <legend>Bar</legend>
+          <label>Bar name<input value={profile.barName} onChange={(event) => updateField('barName', event.target.value)} required maxLength={100} disabled={!access.bar && !access.canPublish} /></label>
+          <label>Bar story<textarea value={profile.barDescription} onChange={(event) => updateField('barDescription', event.target.value)} rows={4} maxLength={3000} placeholder="Describe verified bar service and atmosphere." disabled={!access.bar && !access.canPublish} /></label>
+          <label>Opening hours <small>Enter one confirmed schedule per line.</small><textarea value={profile.barHours} onChange={(event) => updateField('barHours', event.target.value)} rows={3} placeholder="Enter confirmed bar hours." disabled={!access.bar && !access.canPublish} /></label>
+          <label>Highlights <small>Enter one verified offering per line.</small><textarea value={profile.barHighlights} onChange={(event) => updateField('barHighlights', event.target.value)} rows={3} placeholder="Enter one confirmed offering per line." disabled={!access.bar && !access.canPublish} /></label>
+        </fieldset>
+        <label className="dining-image-field">Dining image URLs or site paths <small>Use one image per line; at least three are required to publish.</small><textarea value={profile.imagePaths} onChange={(event) => updateField('imagePaths', event.target.value)} rows={4} placeholder={'/images/dining-room.jpg\\nhttps://example.com/bar.jpg'} disabled={locked || saving || publishing || (!access.restaurant && !access.bar && !access.canPublish)} /></label>
+        <div className="dining-publish-note"><ShieldCheck size={15} /> Publishing requires complete descriptions, service information, and at least three images.</div>
+        <div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose} disabled={saving || publishing}>Close</button>{!locked && <button type="submit" className="button button-primary" disabled={saving || publishing}>{saving ? 'Saving…' : profile.published ? 'Save changes' : 'Save draft'} <Check size={15} /></button>}{access.canPublish && !profile.published && <button type="button" className="button button-primary" onClick={() => void publishProfile()} disabled={saving || publishing || !profile.id || dirty}>{publishing ? 'Publishing…' : 'Publish profile'} <ArrowRight size={15} /></button>}</div>
+      </form>}
+    </section>
+  </div>
+}
+
+function SpaSetupModal({ hotelId, session, access, onClose }: {
+  hotelId: string
+  session: Session | null
+  access: SpaEditorAccess
+  onClose: () => void
+}) {
+  const [profile, setProfile] = useState({
+    id: '',
+    spaDescription: '',
+    spaHours: '',
+    beautyDescription: '',
+    beautyHours: '',
+    fitnessDescription: '',
+    fitnessHours: '',
+    wellnessDescription: '',
+    wellnessHours: '',
+    poolDescription: '',
+    poolHours: '',
+    etiquette: '',
+    imagePaths: '',
+    published: false,
+  })
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    let active = true
+    async function loadProfile() {
+      try {
+        if (!supabase || !session) {
+          setError('Sign in to the hotel workspace to configure Spa & Wellness content.')
+          return
+        }
+        const { data, error: loadError } = await supabase
+          .from('hotel_spa_profiles')
+          .select('*')
+          .eq('hotel_id', hotelId)
+          .maybeSingle()
+        if (!active) return
+        if (loadError) {
+          setError(`Could not load Spa & Wellness details: ${loadError.message}`)
+        } else if (data) {
+          setProfile({
+            id: data.id,
+            spaDescription: data.spa_description,
+            spaHours: (data.spa_hours ?? []).join('\n'),
+            beautyDescription: data.beauty_description,
+            beautyHours: (data.beauty_hours ?? []).join('\n'),
+            fitnessDescription: data.fitness_description,
+            fitnessHours: (data.fitness_hours ?? []).join('\n'),
+            wellnessDescription: data.wellness_description,
+            wellnessHours: (data.wellness_hours ?? []).join('\n'),
+            poolDescription: data.pool_description,
+            poolHours: (data.pool_hours ?? []).join('\n'),
+            etiquette: (data.spa_etiquette ?? []).join('\n'),
+            imagePaths: (data.image_paths ?? []).join('\n'),
+            published: data.active,
+          })
+        }
+      } catch (loadError) {
+        if (active) setError(`Could not load Spa & Wellness details: ${loadError instanceof Error ? loadError.message : 'Unexpected error'}`)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void loadProfile()
+    return () => { active = false }
+  }, [hotelId, session])
+
+  function updateField(field: keyof typeof profile, value: string) {
+    setDirty(true)
+    setProfile((current) => ({ ...current, [field]: value }))
+  }
+
+  function lines(value: string) {
+    return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  }
+
+  async function saveDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !session) {
+      setError('Sign in to the hotel workspace before saving Spa & Wellness content.')
+      return
+    }
+    if (profile.published && !access.canPublish) {
+      setError('Only the General Manager can change published Spa & Wellness content.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const payload = {
+      hotel_id: hotelId,
+      spa_description: profile.spaDescription.trim(),
+      spa_hours: lines(profile.spaHours),
+      beauty_description: profile.beautyDescription.trim(),
+      beauty_hours: lines(profile.beautyHours),
+      fitness_description: profile.fitnessDescription.trim(),
+      fitness_hours: lines(profile.fitnessHours),
+      wellness_description: profile.wellnessDescription.trim(),
+      wellness_hours: lines(profile.wellnessHours),
+      pool_description: profile.poolDescription.trim(),
+      pool_hours: lines(profile.poolHours),
+      spa_etiquette: lines(profile.etiquette),
+      image_paths: lines(profile.imagePaths),
+      active: profile.published && access.canPublish,
+      updated_by: session.user.id,
+    }
+    try {
+      const result = profile.id
+        ? await supabase.from('hotel_spa_profiles').update(payload).eq('id', profile.id).select('id, active').single()
+        : await supabase.from('hotel_spa_profiles').insert({ ...payload, created_by: session.user.id }).select('id, active').single()
+      if (result.error) {
+        setError(`Could not save Spa & Wellness content: ${result.error.message}`)
+      } else {
+        setProfile((current) => ({ ...current, id: result.data.id, published: result.data.active }))
+        setDirty(false)
+        setNotice(result.data.active ? 'Published Spa & Wellness content updated.' : 'Draft saved privately. The General Manager can publish it when complete.')
+      }
+    } catch (saveError) {
+      setError(`Could not save Spa & Wellness content: ${saveError instanceof Error ? saveError.message : 'Unexpected error'}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function publishProfile() {
+    if (!supabase || !access.canPublish) return
+    if (dirty || !profile.id) {
+      setError(dirty ? 'Save your latest edits before publishing them.' : 'Save the draft before publishing it.')
+      return
+    }
+    setPublishing(true)
+    setError('')
+    setNotice('')
+    try {
+      const { error: publishError } = await supabase.rpc('publish_hotel_spa_profile', { target_hotel_id: hotelId })
+      if (publishError) {
+        setError(`Could not publish Spa & Wellness content: ${publishError.message}`)
+      } else {
+        setProfile((current) => ({ ...current, published: true }))
+        setNotice('Spa & Wellness content is now published on the hotel website.')
+      }
+    } catch (publishError) {
+      setError(`Could not publish Spa & Wellness content: ${publishError instanceof Error ? publishError.message : 'Unexpected error'}`)
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  const locked = profile.published && !access.canPublish
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="modal-card spa-setup-modal" role="dialog" aria-modal="true" aria-labelledby="spa-setup-title">
+      <div className="modal-header"><div><span className="eyebrow">SPA & WELLNESS · WEBSITE CONTENT</span><h2 id="spa-setup-title">Experiences & guest guidance</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
+      <p className="modal-description">Prepare verified service descriptions, hours, guest etiquette, and photography. Department and subsection permissions determine which sections you can edit; only the General Manager can publish.</p>
+      {loading ? <div className="page-empty-state" role="status"><p>Loading Spa & Wellness profile…</p></div> : <form className="spa-setup-form" onSubmit={(event) => void saveDraft(event)}>
+        {error && <div className="inline-error" role="alert">{error}</div>}
+        {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
+        {profile.published && <div className="employee-account-security"><ShieldCheck size={16} /><span>This profile is live. Only the General Manager can change published details.</span></div>}
+        <fieldset disabled={locked || saving || publishing || !access.spa}>
+          <legend>Spa treatments</legend>
+          <label>Service description<textarea value={profile.spaDescription} onChange={(event) => updateField('spaDescription', event.target.value)} rows={3} maxLength={3000} placeholder="Describe confirmed spa treatments and the guest experience." /></label>
+          <label>Opening hours <small>Enter one confirmed schedule per line.</small><textarea value={profile.spaHours} onChange={(event) => updateField('spaHours', event.target.value)} rows={2} placeholder="Enter confirmed spa hours." /></label>
+        </fieldset>
+        <fieldset disabled={locked || saving || publishing || !access.beauty}>
+          <legend>Beauty treatments</legend>
+          <label>Service description<textarea value={profile.beautyDescription} onChange={(event) => updateField('beautyDescription', event.target.value)} rows={3} maxLength={3000} placeholder="List only confirmed beauty services." /></label>
+          <label>Opening hours <small>Enter one confirmed schedule per line.</small><textarea value={profile.beautyHours} onChange={(event) => updateField('beautyHours', event.target.value)} rows={2} placeholder="Enter confirmed hours." /></label>
+        </fieldset>
+        <fieldset disabled={locked || saving || publishing || !access.fitness}>
+          <legend>Fitness & movement</legend>
+          <label>Service description<textarea value={profile.fitnessDescription} onChange={(event) => updateField('fitnessDescription', event.target.value)} rows={3} maxLength={3000} placeholder="Describe confirmed fitness facilities and access." /></label>
+          <label>Opening hours <small>Enter one confirmed schedule per line.</small><textarea value={profile.fitnessHours} onChange={(event) => updateField('fitnessHours', event.target.value)} rows={2} placeholder="Enter confirmed hours." /></label>
+        </fieldset>
+        <fieldset disabled={locked || saving || publishing || !access.wellness}>
+          <legend>Wellness experiences</legend>
+          <label>Service description<textarea value={profile.wellnessDescription} onChange={(event) => updateField('wellnessDescription', event.target.value)} rows={3} maxLength={3000} placeholder="Describe confirmed wellness experiences." /></label>
+          <label>Opening hours <small>Enter one confirmed schedule per line.</small><textarea value={profile.wellnessHours} onChange={(event) => updateField('wellnessHours', event.target.value)} rows={2} placeholder="Enter confirmed hours." /></label>
+        </fieldset>
+        <fieldset disabled={locked || saving || publishing || !access.fitness}>
+          <legend>Health club & pool</legend>
+          <label>Facility description<textarea value={profile.poolDescription} onChange={(event) => updateField('poolDescription', event.target.value)} rows={3} maxLength={3000} placeholder="Describe confirmed health club or pool access and safety details." /></label>
+          <label>Opening hours <small>Enter one confirmed schedule per line.</small><textarea value={profile.poolHours} onChange={(event) => updateField('poolHours', event.target.value)} rows={2} placeholder="Enter confirmed hours." /></label>
+        </fieldset>
+        <label className="spa-editor-wide">Spa etiquette <small>Enter one guest guideline per line as “Heading | Guidance”. Only confirmed policies should be published.</small><textarea value={profile.etiquette} onChange={(event) => updateField('etiquette', event.target.value)} rows={5} maxLength={6000} placeholder={'Arriving at the spa | Share confirmed arrival guidance.\\nMobile phones | Add the hotel’s confirmed policy.'} disabled={locked || saving || publishing || !access.etiquette} /></label>
+        <label className="spa-editor-wide">Spa & Wellness image URLs or site paths <small>Use one image per line; at least three unique images are required to publish.</small><textarea value={profile.imagePaths} onChange={(event) => updateField('imagePaths', event.target.value)} rows={4} placeholder={'/images/spa/spa-center.jpg\\nhttps://example.com/wellness.jpg'} disabled={locked || saving || publishing || !access.images} /></label>
+        <div className="dining-publish-note"><ShieldCheck size={15} /> Publishing requires complete descriptions and hours for each experience, three images, and at least three guest etiquette entries.</div>
+        <div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose} disabled={saving || publishing}>Close</button>{!locked && <button type="submit" className="button button-primary" disabled={saving || publishing}>{saving ? 'Saving…' : profile.published ? 'Save changes' : 'Save draft'} <Check size={15} /></button>}{access.canPublish && !profile.published && <button type="button" className="button button-primary" onClick={() => void publishProfile()} disabled={saving || publishing || !profile.id || dirty}>{publishing ? 'Publishing…' : 'Publish profile'} <ArrowRight size={15} /></button>}</div>
+      </form>}
+    </section>
+  </div>
 }
 
 function GuestExperiencePage({ requests, canManage, onUpdate }: {
@@ -2128,6 +2720,75 @@ function ActionModal({ action, onClose }: { action: ActionRequest; onClose: () =
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="modal-card info-modal" role="dialog" aria-modal="true" aria-labelledby="action-title"><div className="modal-header"><div><span className="eyebrow">ACTION STATUS</span><h2 id="action-title">{action.title}</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div><p className="info-copy">{action.detail}</p><div className="modal-note"><ShieldCheck size={15} /> {action.nextStep}</div><button className="button button-primary info-button" onClick={onClose}>Done</button></section></div>
 }
 
+function SpaWellnessPage({ profile, photos, activePhotoIndex, onPhotoChange, loading, error, onRetry, hotelName, routeLink }: {
+  profile: SpaProfile
+  photos: string[]
+  activePhotoIndex: number
+  onPhotoChange: (index: number) => void
+  loading: boolean
+  error: string
+  onRetry: () => void
+  hotelName: string
+  routeLink: (path: string, label: ReactNode, className?: string) => ReactNode
+}) {
+  const experiences = [
+    { title: 'Spa Center', eyebrow: 'RESTORE & RECONNECT', description: profile.spaDescription, hours: profile.spaHours, imageIndex: 0 },
+    { title: 'Fitness & Movement', eyebrow: 'MOVE AT YOUR PACE', description: profile.fitnessDescription, hours: profile.fitnessHours, imageIndex: 1 },
+    { title: 'Wellness Experiences', eyebrow: 'A MORE MINDFUL MOMENT', description: profile.wellnessDescription, hours: profile.wellnessHours, imageIndex: 2 },
+    { title: 'Health Club & Pool', eyebrow: 'SPACE TO RESET', description: profile.poolDescription, hours: profile.poolHours, imageIndex: 1 },
+    { title: 'Beauty Treatments', eyebrow: 'THOUGHTFUL RITUALS', description: profile.beautyDescription, hours: profile.beautyHours, imageIndex: 0 },
+  ]
+  const previewDescriptions = [
+    'Spa treatments and service details are being prepared by the hotel.',
+    'Fitness and movement facilities will be described once the hotel confirms the available equipment and access.',
+    'Wellness experiences are being shaped around the services the hotel can provide.',
+    'Health club and pool facilities, access conditions, and service hours are awaiting confirmation.',
+    'Beauty services and available treatments will be listed after confirmation by the hotel.',
+  ]
+  function getEtiquette(entry: string) {
+    const separator = entry.indexOf('|')
+    return separator > -1
+      ? { title: entry.slice(0, separator).trim(), body: entry.slice(separator + 1).trim() }
+      : { title: 'Spa guidance', body: entry }
+  }
+  return <main className="spa-public-page">
+    <section className="spa-public-hero" aria-label="Spa and wellness photography">
+      <img key={photos[activePhotoIndex % photos.length]} src={photos[activePhotoIndex % photos.length]} alt={profile.published ? 'Spa and wellness facilities at the hotel' : 'Representative spa and wellness photography'} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+      <div className="spa-public-hero-shade" />
+      <div className="spa-public-hero-copy"><span className="public-eyebrow"><i /> SO MANY WAYS TO UNWIND</span><h1>Spa &<br /><em>Wellness.</em></h1><p>A little space to restore, move, and feel more like yourself.</p></div>
+      <div className="spa-public-hero-caption"><span>{hotelName.toUpperCase()} <i /> LAGOS, NIGERIA</span><span>{profile.published ? `EXPERIENCE ${String(activePhotoIndex + 1).padStart(2, '0')}` : 'REPRESENTATIVE PREVIEW PHOTOGRAPHY'}</span></div>
+      <div className="spa-public-hero-controls" aria-label="Spa photo slideshow">
+        <button type="button" aria-label="Previous spa photo" onClick={() => onPhotoChange((activePhotoIndex - 1 + photos.length) % photos.length)}><ChevronLeft size={18} /></button>
+        <span>{String(activePhotoIndex + 1).padStart(2, '0')} <i /> {String(photos.length).padStart(2, '0')}</span>
+        <button type="button" aria-label="Next spa photo" onClick={() => onPhotoChange((activePhotoIndex + 1) % photos.length)}><ChevronRight size={18} /></button>
+      </div>
+    </section>
+    {error && <div className="spa-public-error" role="alert"><span>{error}</span><button type="button" onClick={onRetry}>Retry <ArrowRight size={14} /></button></div>}
+    {loading && <div className="spa-public-loading" role="status">Loading the latest Spa & Wellness details…</div>}
+    {!profile.published && !loading && <div className="spa-public-preview-note"><ShieldCheck size={16} /> This is a preview. The hotel is preparing its verified treatments, facilities, hours, and guest guidance.</div>}
+    <section className="spa-public-intro">
+      <span className="public-eyebrow"><i /> A MORE CONSIDERED KIND OF CARE</span>
+      <h2>Make room for<br /><em>feeling well.</em></h2>
+      <p>Discover restorative treatments, mindful movement, and wellness experiences. Each offering and its current availability will be confirmed by the hotel before your visit.</p>
+    </section>
+    <section className="spa-experiences-section">
+      <div className="spa-experiences-heading"><div><span className="public-eyebrow"><i /> EXPERIENCES</span><h2>Find your own<br /><em>way to unwind.</em></h2></div><p>From a moment of stillness to a little more movement, explore the spaces and services that make up Spa & Wellness.</p></div>
+      <div className="spa-experience-grid">{experiences.map((experience, index) => <article className={`spa-experience-card ${index % 2 ? 'spa-experience-card-reverse' : ''}`} key={experience.title}>
+        <div className="spa-experience-image"><img src={photos[experience.imageIndex % photos.length]} alt={profile.published ? experience.title : `Representative ${experience.title.toLowerCase()} photography`} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} /><span>{String(index + 1).padStart(2, '0')} / 05</span></div>
+        <div className="spa-experience-copy"><span className="spa-experience-kicker">{experience.eyebrow}</span><h3>{experience.title}</h3><p>{profile.published ? experience.description : previewDescriptions[index]}</p><div className="spa-experience-hours"><Clock3 size={15} /><strong>HOURS</strong>{profile.published && experience.hours.length ? <span>{experience.hours.join(' · ')}</span> : <span>To be confirmed by the hotel</span>}</div>{routeLink('/contact', <>Ask about this experience <ArrowRight size={14} /></>, 'spa-experience-link')}</div>
+      </article>)}</div>
+    </section>
+    <section className="spa-etiquette-section">
+      <div className="spa-etiquette-heading"><span className="public-eyebrow"><i /> A FEW HELPFUL DETAILS</span><h2>Spa <em>etiquette.</em></h2><p>Good-to-know guidance for a comfortable visit.</p></div>
+      {profile.published && profile.etiquette.length ? <div className="spa-etiquette-list">{profile.etiquette.map((entry, index) => {
+        const item = getEtiquette(entry)
+        return <details key={`${item.title}-${index}`}><summary><span>{String(index + 1).padStart(2, '0')}</span><strong>{item.title}</strong><ChevronDown size={17} /></summary><p>{item.body}</p></details>
+      })}</div> : <div className="spa-etiquette-empty"><ShieldCheck size={17} /><span>Guest guidance will appear here once the hotel confirms its spa policies.</span></div>}
+    </section>
+    <section className="spa-public-cta"><span className="public-eyebrow"><i /> YOUR MOMENT, YOUR WAY</span><h2>Ready to find<br /><em>your stillness?</em></h2><p>Contact the hotel to ask about services, availability, accessibility, or an experience that feels right for you.</p>{routeLink('/contact', <>Enquire about Spa & Wellness <ArrowRight size={15} /></>, 'public-book-link')}</section>
+  </main>
+}
+
 function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; onGuestLogin: () => void }) {
   const [pathname, setPathname] = useState(() => window.location.pathname.replace(/\/$/, '') || '/')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -2142,6 +2803,14 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   })
   const [actionRequest, setActionRequest] = useState<ActionRequest | null>(null)
   const [rooms, setRooms] = useState<PublicRoom[]>(previewPublicRooms)
+  const [restaurantProfile, setRestaurantProfile] = useState<RestaurantProfile>(previewRestaurantProfile)
+  const [restaurantProfileLoading, setRestaurantProfileLoading] = useState(false)
+  const [restaurantProfileError, setRestaurantProfileError] = useState('')
+  const [activeRestaurantPhotoIndex, setActiveRestaurantPhotoIndex] = useState(0)
+  const [spaProfile, setSpaProfile] = useState<SpaProfile>(previewSpaProfile)
+  const [spaProfileLoading, setSpaProfileLoading] = useState(false)
+  const [spaProfileError, setSpaProfileError] = useState('')
+  const [activeSpaPhotoIndex, setActiveSpaPhotoIndex] = useState(0)
   const [roomDataMode, setRoomDataMode] = useState<'live' | 'preview' | 'offline'>('preview')
   const [availability, setAvailability] = useState<PublicAvailability | null>(null)
   const [searching, setSearching] = useState(false)
@@ -2166,7 +2835,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     '/about': 'About | The Velvet House',
     '/rooms': 'Rooms & Suites | The Velvet House',
     '/experience': 'The Experience | The Velvet House',
-    '/restaurant': 'Restaurant | The Velvet House',
+    '/restaurant': 'Restaurant & Bar | The Velvet House',
     '/spa': 'Spa & Wellness | The Velvet House',
     '/services': 'Hotel Services | The Velvet House',
     '/facilities': 'Hotel Facilities | The Velvet House',
@@ -2282,6 +2951,91 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       })
     return () => { active = false }
   }, [pathname, pageRequestNonce])
+
+  useEffect(() => {
+    if (pathname !== '/restaurant') {
+      setRestaurantProfileError('')
+      setRestaurantProfileLoading(false)
+      return
+    }
+    let active = true
+    setRestaurantProfile(previewRestaurantProfile)
+    setActiveRestaurantPhotoIndex(0)
+    setRestaurantProfileError('')
+    setRestaurantProfileLoading(true)
+    fetch('/api/public/restaurant')
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Restaurant & Bar information is temporarily unavailable.')
+        return response.json() as Promise<{ profile?: RestaurantProfile }>
+      })
+      .then((result) => {
+        if (!active) return
+        if (!result.profile) throw new Error('The restaurant profile is missing from the hotel API response.')
+        setRestaurantProfile(result.profile)
+        setActiveRestaurantPhotoIndex(0)
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setRestaurantProfile(previewRestaurantProfile)
+          setRestaurantProfileError(loadError instanceof Error ? loadError.message : 'Restaurant & Bar information could not be loaded.')
+        }
+      })
+      .finally(() => {
+        if (active) setRestaurantProfileLoading(false)
+      })
+    return () => { active = false }
+  }, [pathname, pageRequestNonce])
+
+  useEffect(() => {
+    const photoCount = restaurantProfile.imagePaths.length || 3
+    if (pathname !== '/restaurant' || photoCount < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const timer = window.setInterval(() => {
+      setActiveRestaurantPhotoIndex((index) => (index + 1) % photoCount)
+    }, 6000)
+    return () => window.clearInterval(timer)
+  }, [pathname, restaurantProfile.imagePaths.length])
+
+  useEffect(() => {
+    if (pathname !== '/spa') {
+      setSpaProfileError('')
+      setSpaProfileLoading(false)
+      return
+    }
+    let active = true
+    setSpaProfile(previewSpaProfile)
+    setActiveSpaPhotoIndex(0)
+    setSpaProfileError('')
+    setSpaProfileLoading(true)
+    fetch('/api/public/spa')
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Spa & Wellness information is temporarily unavailable.')
+        return response.json() as Promise<{ profile?: SpaProfile }>
+      })
+      .then((result) => {
+        if (!active) return
+        if (!result.profile) throw new Error('The Spa & Wellness profile is missing from the hotel API response.')
+        setSpaProfile(result.profile)
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setSpaProfile(previewSpaProfile)
+          setSpaProfileError(loadError instanceof Error ? loadError.message : 'Spa & Wellness information could not be loaded.')
+        }
+      })
+      .finally(() => {
+        if (active) setSpaProfileLoading(false)
+      })
+    return () => { active = false }
+  }, [pathname, pageRequestNonce])
+
+  useEffect(() => {
+    const photoCount = spaProfile.imagePaths.length || 3
+    if (pathname !== '/spa' || photoCount < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const timer = window.setInterval(() => {
+      setActiveSpaPhotoIndex((index) => (index + 1) % photoCount)
+    }, 6000)
+    return () => window.clearInterval(timer)
+  }, [pathname, spaProfile.imagePaths.length])
 
   useEffect(() => {
     document.title = pageTitles[pathname] ?? 'Rooms & Suites | The Velvet House'
@@ -2487,6 +3241,16 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const selectedRoomGallery = selectedRoom
     ? roomPhotoGalleries[selectedRoom.slug] ?? fallbackRoomGallery
     : []
+  const restaurantPhotos = restaurantProfile.published && restaurantProfile.imagePaths.length
+    ? restaurantProfile.imagePaths
+    : ['/images/rooms/service-breakfast.jpg', '/images/rooms/service-refreshments.jpg', '/images/rooms/terrace-suite.jpg']
+  const spaPhotos = spaProfile.published && spaProfile.imagePaths.length
+    ? spaProfile.imagePaths
+    : [
+      'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1800&q=85',
+      'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1400&q=85',
+      'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1400&q=85',
+    ]
   const activeRoomPhoto = activeRoomPhotoIndex === null ? null : selectedRoomGallery[activeRoomPhotoIndex]
   const requestedEnquiryRoomSlug = pathname === '/room-enquiry' ? searchParams.get('room') ?? '' : ''
   const selectedEnquiryRoom = roomCatalog.find((room) => room.slug === requestedEnquiryRoomSlug)
@@ -2549,7 +3313,24 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
 
   return <div className="public-site" data-theme={theme}>
     <div className="hotel-utility-bar"><span>{hotelProfile.name.toUpperCase()} <i /> {hotelProfile.city.toUpperCase()}, {hotelProfile.country.toUpperCase()}</span><span>A quieter kind of luxury <i /> Thoughtful stays, beautifully run</span>{siteContentUnavailable && <span className="hotel-api-warning">Hotel profile unavailable · preview details shown</span>}</div>
-    <header className="public-header"><a className="public-brand" href="/" onClick={handleRouteLink} aria-label="The Velvet House home"><img src={theme === 'night' ? '/brand/velvet-compass-dark.svg' : '/brand/velvet-compass-light.svg'} alt="Velvet Compass" /></a><nav className="public-primary-nav" aria-label="Main navigation">{routeLink('/about', 'About')}{routeLink('/rooms', 'Rooms & Suites')}{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & wellness')}<details className="public-nav-dropdown"><summary>Pages <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}</div></details>{routeLink('/contact', 'Contact')}</nav><div className="public-header-actions">{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}<button className="public-stay" onClick={onGuestLogin}>My stay</button></div><button className="public-theme-toggle" type="button" onClick={toggleTheme} aria-label={`Switch to ${theme === 'night' ? 'day' : 'night'} mode`} aria-pressed={theme === 'night'} title={`Switch to ${theme === 'night' ? 'day' : 'night'} mode`}>{theme === 'night' ? <Sun size={16} /> : <Moon size={16} />}<span>{theme === 'night' ? 'Day' : 'Night'}</span></button><button className="mobile-public-menu" aria-expanded={mobileMenuOpen} aria-controls="mobile-public-nav" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <><X size={17} /> Close</> : <><Menu size={17} /> Menu</>}</button>{mobileMenuOpen && <nav className="mobile-public-nav" id="mobile-public-nav" aria-label="Mobile navigation">{routeLink('/about', 'About')}{routeLink('/rooms', 'Rooms & Suites')}{rooms.map((room) => routeLink(`/rooms/${room.slug}`, room.name))}{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & wellness')}{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}{routeLink('/contact', 'Contact')}{routeLink('/booking', 'Book your stay')}<button onClick={onGuestLogin}>My stay · Guest sign in</button></nav>}</header>
+    <header className="public-header">
+      <a className="public-brand" href="/" onClick={handleRouteLink} aria-label="The Velvet House home">
+        <img src={theme === 'night' ? '/brand/velvet-compass-dark.svg' : '/brand/velvet-compass-light.svg'} alt="Velvet Compass" />
+      </a>
+      <nav className="public-primary-nav" aria-label="Main navigation">
+        {routeLink('/about', 'About')}{routeLink('/rooms', 'Rooms & Suites')}{routeLink('/restaurant', 'Restaurant & Bar')}{routeLink('/spa', 'Spa & Wellness')}
+        <details className="public-nav-dropdown"><summary>Pages <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}</div></details>
+        {routeLink('/contact', 'Contact')}
+      </nav>
+      <div className="public-header-actions">{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}<button className="public-stay" onClick={onGuestLogin}>My stay</button></div>
+      <button className="public-theme-toggle" type="button" onClick={toggleTheme} aria-label={`Switch to ${theme === 'night' ? 'day' : 'night'} mode`} aria-pressed={theme === 'night'} title={`Switch to ${theme === 'night' ? 'day' : 'night'} mode`}>{theme === 'night' ? <Sun size={16} /> : <Moon size={16} />}<span>{theme === 'night' ? 'Day' : 'Night'}</span></button>
+      <button className="mobile-public-menu" aria-expanded={mobileMenuOpen} aria-controls="mobile-public-nav" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <><X size={17} /> Close</> : <><Menu size={17} /> Menu</>}</button>
+      {mobileMenuOpen && <nav className="mobile-public-nav" id="mobile-public-nav" aria-label="Mobile navigation">
+        {routeLink('/about', 'About')}{routeLink('/rooms', 'Rooms & Suites')}{rooms.map((room) => routeLink(`/rooms/${room.slug}`, room.name))}
+        {routeLink('/restaurant', 'Restaurant & Bar')}{routeLink('/spa', 'Spa & Wellness')}{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}{routeLink('/contact', 'Contact')}{routeLink('/booking', 'Book your stay')}
+        <button onClick={onGuestLogin}>My stay · Guest sign in</button>
+      </nav>}
+    </header>
     {pathname === '/' && <>
       <section className="public-hero"><div className="hero-grain" /><div className="public-hero-copy"><span className="public-eyebrow"><i /> A QUIETER KIND OF LUXURY · LAGOS, NIGERIA</span><h1>Make room<br />for <em>yourself.</em></h1><p>A considered stay in Lagos. Thoughtful details, warm welcomes, and a little more room to breathe.</p>{routeLink('/rooms', <>Discover the rooms <ArrowDownLeft size={16} /></>, 'hero-discover')}</div><div className="hero-caption"><span>THE VELVET HOUSE · LAGOS, NIGERIA</span><span>THOUGHTFUL STAYS, BEAUTIFULLY RUN</span></div><div className="hero-number">01<span> / 03</span></div><a className="hero-scroll-cue" href="#home-welcome" aria-label="Scroll to discover the hotel"><span /> SCROLL TO DISCOVER</a></section>
       <section className="booking-search"><form onSubmit={search}><label><span>CHECK IN</span><input type="date" name="arrival" defaultValue={dateInputValue(1)} min={dateInputValue()} aria-label="Check-in date" required /></label><label><span>CHECK OUT</span><input type="date" name="departure" defaultValue={dateInputValue(4)} min={dateInputValue(1)} aria-label="Check-out date" required /></label><label><span>ADULTS</span><select name="adults" defaultValue="2" aria-label="Number of adults">{Array.from({ length: 10 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'adult' : 'adults'}</option>)}</select></label><label><span>CHILDREN</span><select name="children" defaultValue="0" aria-label="Number of children">{Array.from({ length: 6 }, (_, index) => <option value={index} key={index}>{index} {index === 1 ? 'child' : 'children'}</option>)}</select></label><label><span>ROOMS</span><select name="rooms" defaultValue="1" aria-label="Number of rooms">{Array.from({ length: 5 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'room' : 'rooms'}</option>)}</select></label><button className="button button-primary" type="submit" disabled={searching}>{searching ? 'Checking…' : <>Check availability <ArrowRight size={16} /></>}</button></form></section>
@@ -2557,7 +3338,10 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       <section className="home-values" aria-label="The Velvet House experience"><div><BedDouble size={22} /><span><strong>Thoughtful rooms</strong><small>Considered spaces to settle in</small></span></div><div><Sparkles size={22} /><span><strong>Personal touches</strong><small>Warm, attentive hospitality</small></span></div><div><ShieldCheck size={22} /><span><strong>Guest-first service</strong><small>Support throughout your stay</small></span></div></section>
       <section className="home-facilities"><div className="home-facilities-heading"><span className="public-eyebrow"><i /> THE HOUSE, THOUGHTFULLY CONSIDERED</span><h2>Everything in its<br /><em>own good time.</em></h2><p>A place to rest, gather, and reconnect with the things that make a stay feel like yours.</p></div><div className="home-facilities-grid">
         <article className="home-facility-card"><div className="home-facility-image home-facility-dining" role="img" aria-label="An intimate hotel dining space" /><div className="home-facility-copy"><span>AT THE TABLE</span><h3>Restaurant & bar</h3><p>Good food, thoughtful drinks, and time to enjoy both. Ask the hotel to confirm current menus and hours.</p>{routeLink('/restaurant', <>Discover dining <ArrowRight size={14} /></>, 'home-text-link')}</div></article>
-        <article className="home-facility-card home-facility-featured"><div className="home-facility-image home-facility-wellness" role="img" aria-label="A calm and restorative wellness space" /><div className="home-facility-copy"><span>SPACE TO RESET</span><h3>Spa & wellness</h3><p>Make room for stillness, with wellness offerings and appointments confirmed directly by the hotel.</p>{routeLink('/spa', <>Explore spa & wellness <ArrowRight size={14} /></>, 'home-text-link')}</div></article>
+        <article className="home-facility-card home-facility-featured">
+          <div className="home-facility-image home-facility-wellness" role="img" aria-label="A calm and restorative wellness space" />
+          <div className="home-facility-copy"><span>SPACE TO RESET</span><h3>Spa & Wellness</h3><p>Explore restorative treatments and wellness experiences, with verified services and hours confirmed by the hotel.</p>{routeLink('/spa', <>Explore Spa & Wellness <ArrowRight size={14} /></>, 'home-text-link')}</div>
+        </article>
         <article className="home-facility-card"><div className="home-facility-image home-facility-stay" role="img" aria-label="Quiet details of a prepared guest room" /><div className="home-facility-copy"><span>THE LITTLE DETAILS</span><h3>Services for your stay</h3><p>From a considered welcome to in-stay support, find the right way to reach our team.</p>{routeLink('/services', <>Explore services <ArrowRight size={14} /></>, 'home-text-link')}</div></article>
       </div><div className="home-facilities-foot">{routeLink('/facilities', <>View hotel facilities <ArrowRight size={15} /></>, 'public-action-button')}<span>Availability and service hours are confirmed by the hotel.</span></div></section>
       <section className="home-rooms"><div className="home-section-heading"><div><span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span><h2>A place to feel<br /><em>like yourself.</em></h2></div><div><p>Each room has its own rhythm. Find the space that feels right for your stay.</p>{routeLink('/rooms', <>View all rooms <ArrowRight size={15} /></>, 'home-text-link')}</div></div><div className="home-room-grid">{rooms.map((room) => <article className="home-room-card" key={room.slug}><a className={`home-room-photo ${room.image}`} href={`/rooms/${room.slug}`} onClick={handleRouteLink} aria-label={`Discover ${room.name}`} /><div className="home-room-copy"><div><span>{room.detail.split(' · ').slice(1).join(' · ')}</span><strong>{room.price}</strong></div><h3>{routeLink(`/rooms/${room.slug}`, room.name)}</h3><p>{room.description}</p>{routeLink(`/rooms/${room.slug}`, <>Discover this room <ArrowRight size={14} /></>, 'home-text-link')}</div></article>)}</div></section>
@@ -2910,8 +3694,39 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         </div>
       </section>
     </main>}
-    {pathname === '/restaurant' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> DINING AT THE VELVET HOUSE</span><h1>A table for<br /><em>good moments.</em></h1><p>Discover the place for a slower breakfast, a thoughtful meal, or a drink at the end of the day.</p></div><div className="editorial-gallery-grid"><div className="public-room-two" role="img" aria-label="Warm, elegant dining room" /><div className="public-room-three" role="img" aria-label="Quiet hospitality details" /></div><div className="editorial-content"><h2>Restaurant & bar</h2><p>Restaurant and bar details, menus, opening hours, and reservations have not yet been confirmed by the hotel. We will publish verified information here before launch.</p>{routeLink('/contact', 'Ask the hotel about dining', 'public-book-link')}</div></main>}
-    {pathname === '/spa' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WELLNESS & REST</span><h1>Find your<br /><em>stillness.</em></h1><p>Make a little space to pause, reset, and return to what matters.</p></div><div className="editorial-gallery-grid"><div className="public-room-one" role="img" aria-label="Calm retreat interior" /><div className="public-room-two" role="img" aria-label="Softly lit hotel suite" /></div><div className="editorial-content"><h2>Spa & wellness</h2><p>Wellness facilities, treatments, service hours, and booking availability are awaiting confirmation by the hotel. Confirmed offerings will appear here once they are ready to share.</p>{routeLink('/contact', 'Ask the hotel about wellness', 'public-book-link')}</div></main>}
+    {pathname === '/restaurant' && <main className="restaurant-page">
+      <section className="restaurant-hero" aria-label="Restaurant and bar photography">
+        <img key={restaurantPhotos[activeRestaurantPhotoIndex % restaurantPhotos.length]} src={restaurantPhotos[activeRestaurantPhotoIndex % restaurantPhotos.length]} alt={restaurantProfile.published ? `${restaurantProfile.restaurantName} and ${restaurantProfile.barName}` : 'Representative dining and hospitality photography'} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+        <div className="restaurant-hero-shade" />
+        <div className="restaurant-hero-copy"><span className="public-eyebrow"><i /> DINING AT THE VELVET HOUSE</span><h1>Good taste.<br /><em>Good company.</em></h1><p>Restaurant & Bar</p></div>
+        <div className="restaurant-hero-caption"><span>{hotelProfile.name.toUpperCase()} <i /> LAGOS, NIGERIA</span><span>{restaurantProfile.published ? `${String(activeRestaurantPhotoIndex + 1).padStart(2, '0')} / ${String(restaurantPhotos.length).padStart(2, '0')}` : 'DINING PREVIEW'}</span></div>
+        <div className="restaurant-hero-controls" aria-label="Dining photo slideshow">
+          <button type="button" aria-label="Previous dining photo" onClick={() => setActiveRestaurantPhotoIndex((index) => (index - 1 + restaurantPhotos.length) % restaurantPhotos.length)}><ChevronLeft size={18} /></button>
+          <span>{String(activeRestaurantPhotoIndex + 1).padStart(2, '0')} <i /> {String(restaurantPhotos.length).padStart(2, '0')}</span>
+          <button type="button" aria-label="Next dining photo" onClick={() => setActiveRestaurantPhotoIndex((index) => (index + 1) % restaurantPhotos.length)}><ChevronRight size={18} /></button>
+        </div>
+      </section>
+      {restaurantProfileError && <div className="restaurant-load-error" role="alert"><span>{restaurantProfileError}</span><button type="button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Retry <ArrowRight size={14} /></button></div>}
+      {restaurantProfileLoading && <div className="restaurant-loading" role="status">Loading the latest restaurant and bar details…</div>}
+      {!restaurantProfile.published && !restaurantProfileLoading && <div className="restaurant-preview-note"><ShieldCheck size={16} /> Dining information is being prepared by the hotel. Details below are not yet published or available for booking.</div>}
+      <section className="restaurant-intro-section">
+        <div className="restaurant-section-heading"><span className="public-eyebrow"><i /> AT THE TABLE</span><h2>A place to gather,<br /><em>a moment to savour.</em></h2></div>
+        <div className="restaurant-intro-grid">
+          <div className="restaurant-story"><span className="restaurant-index">01 / THE RESTAURANT</span><h3>{restaurantProfile.restaurantName}</h3><p>{restaurantProfile.published ? restaurantProfile.restaurantDescription : 'A considered dining experience is taking shape. The hotel will share the restaurant story, menu, and service details here as soon as they are confirmed.'}</p><div className="restaurant-detail-actions">{routeLink('/contact', <>Ask about dining <ArrowRight size={14} /></>, 'public-action-button')}{routeLink('/booking', <>Book your stay <ArrowRight size={14} /></>, 'restaurant-text-link')}</div></div>
+          <div className="restaurant-facts">
+            <article><span><Clock3 size={17} /> HOURS</span><h4>Restaurant hours</h4>{restaurantProfile.published && restaurantProfile.restaurantHours.length ? <ul>{restaurantProfile.restaurantHours.map((line) => <li key={line}>{line}</li>)}</ul> : <p>Hours will be confirmed by the hotel.</p>}</article>
+            <article><span><Shirt size={17} /> GUEST GUIDANCE</span><h4>Dress code</h4><p>{restaurantProfile.published ? restaurantProfile.dressCode : 'Please contact the hotel for current guidance.'}</p></article>
+            <article><span><Sun size={17} /> A LITTLE OUTDOORS</span><h4>The terrace</h4><p>{restaurantProfile.published ? restaurantProfile.terraceDetails : 'Terrace access and service details will be shared once confirmed.'}</p></article>
+          </div>
+        </div>
+      </section>
+      <section className="restaurant-bar-section">
+        <div className="restaurant-bar-photo"><img src={restaurantPhotos[(activeRestaurantPhotoIndex + 1) % restaurantPhotos.length]} alt={restaurantProfile.published ? restaurantProfile.barName : 'Representative bar and hospitality photography'} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} /><span>02 / THE BAR</span></div>
+        <div className="restaurant-bar-copy"><span className="public-eyebrow"><i /> WHEN THE EVENING DRAWS IN</span><h2>One more for<br /><em>the conversation.</em></h2><h3>{restaurantProfile.barName}</h3><p>{restaurantProfile.published ? restaurantProfile.barDescription : 'The bar is a space for a relaxed pause and good conversation. Verified details and service information will be added by the hotel.'}</p><div className="restaurant-bar-meta"><div><strong>HOURS</strong>{restaurantProfile.published && restaurantProfile.barHours.length ? restaurantProfile.barHours.map((line) => <span key={line}>{line}</span>) : <span>To be confirmed</span>}</div><div><strong>HIGHLIGHTS</strong>{restaurantProfile.published && restaurantProfile.barHighlights.length ? restaurantProfile.barHighlights.map((line) => <span key={line}>{line}</span>) : <span>Details to follow</span>}</div></div>{routeLink('/contact', <>Ask the hotel about the bar <ArrowRight size={14} /></>, 'restaurant-text-link')}</div>
+      </section>
+      <section className="restaurant-endnote"><span className="public-eyebrow"><i /> GOOD THINGS, TAKEN AT YOUR PACE</span><p>For menus, table reservations, dietary requests, and current availability, our team will be glad to help.</p>{routeLink('/contact', <>Make a dining enquiry <ArrowRight size={15} /></>, 'public-book-link')}</section>
+    </main>}
+    {pathname === '/spa' && <SpaWellnessPage profile={spaProfile} photos={spaPhotos} activePhotoIndex={activeSpaPhotoIndex} onPhotoChange={setActiveSpaPhotoIndex} loading={spaProfileLoading} error={spaProfileError} onRetry={() => setPageRequestNonce((nonce) => nonce + 1)} hotelName={hotelProfile.name} routeLink={routeLink} />}
     {pathname === '/gallery' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> A CLOSER LOOK</span><h1>The Velvet House<br /><em>in moments.</em></h1><p>Explore the spaces and details that shape a more thoughtful stay.</p></div><div className="editorial-gallery-grid gallery-grid"><div className="public-room-one" role="img" aria-label="The Garden Room" /><div className="public-room-two" role="img" aria-label="The Terrace Suite" /><div className="public-room-three" role="img" aria-label="The Velvet Residence" /><div className="home-experience-image" role="img" aria-label="Hotel exterior and grounds" /></div>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={15} /></>, 'public-book-link')}</main>}
     {pathname === '/testimonials' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> GUEST STORIES</span><h1>Every stay has<br /><em>a story.</em></h1><p>We value the trust guests place in us and the feedback that helps us do better.</p></div><div className="editorial-content"><h2>Guest reviews</h2><p>Verified guest reviews have not yet been connected to this website. We do not publish sample or unverified testimonials as real feedback.</p>{routeLink('/booking', <>Plan a stay <ArrowRight size={15} /></>, 'public-book-link')}</div></main>}
     {pathname === '/news' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET JOURNAL</span><h1>Notes on the art<br />of <em>staying.</em></h1><p>Stories, local guides, and thoughtful details from The Velvet House.</p></div><div className="page-empty-state"><FileBarChart size={25} /><h2>Our journal is on its way</h2><p>There are no published stories yet. Check back soon for hotel and destination updates.</p>{routeLink('/experience', 'Discover the experience', 'public-book-link')}</div></main>}
@@ -3046,7 +3861,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     <footer className="public-footer">
       <div className="public-footer-main">
         <div className="public-footer-brand">{routeLink('/', <img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" />, undefined)}<p>Thoughtful stays, warm welcomes, and a little more room to breathe.</p></div>
-        <nav className="public-footer-column footer-explore" aria-label="Explore the hotel"><h2>Explore</h2>{routeLink('/rooms', 'Rooms & Suites')}{routeLink('/restaurant', 'Restaurant')}{routeLink('/spa', 'Spa & Wellness')}{routeLink('/about', 'About the hotel')}{routeLink('/contact', 'Contact')}</nav>
+        <nav className="public-footer-column footer-explore" aria-label="Explore the hotel"><h2>Explore</h2>{routeLink('/rooms', 'Rooms & Suites')}{routeLink('/restaurant', 'Restaurant & Bar')}{routeLink('/spa', 'Spa & Wellness')}{routeLink('/about', 'About the hotel')}{routeLink('/contact', 'Contact')}</nav>
         <nav className="public-footer-column footer-stay" aria-label="Guest services"><h2>Your Stay</h2>{routeLink('/booking', 'Availability & reservations')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/faqs', 'Frequently asked questions')}{routeLink('/careers', 'Careers')}<span>In-stay guest services are available from your guest dashboard.</span></nav>
         <div className="public-footer-column footer-contact"><h2>Contact</h2><address className="footer-contact-text"><MapPin size={16} aria-hidden="true" /><span>12 Grey Infotech Way<br />Victoria Island</span></address><a className="footer-contact-phone" href="tel:+2348028095571"><PhoneCall size={17} aria-hidden="true" /><span>+234 802 809 5571</span></a><a className="footer-contact-email" href="mailto:info@velvetcompass.com"><Mail size={16} aria-hidden="true" /><span>info@velvetcompass.com</span></a><div className="footer-social-links" aria-label="Follow Velvet Compass"><a href="https://www.instagram.com/velvetcompass/" aria-label="Instagram" target="_blank" rel="noopener noreferrer"><Instagram size={18} /></a><a href="https://www.facebook.com/velvetcompass/" aria-label="Facebook" target="_blank" rel="noopener noreferrer"><Facebook size={18} /></a><a href="https://www.linkedin.com/company/velvet-compass/" aria-label="LinkedIn" target="_blank" rel="noopener noreferrer"><Linkedin size={18} /></a><a href="https://www.youtube.com/@velvetcompass" aria-label="YouTube" target="_blank" rel="noopener noreferrer"><Youtube size={18} /></a></div></div>
       </div>

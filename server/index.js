@@ -17,13 +17,41 @@ const previewRooms = [
   { slug: 'terrace-suite', name: 'The Terrace Suite', detail: 'Room to linger · 2 guests · 58 m²', price: 'From ₦320,000 / night', image: 'public-room-two', description: 'A generous suite with a private terrace, made for slow mornings and unhurried evenings.', features: ['58 m²', 'Up to 2 guests', 'King bed', 'Private terrace'], maxGuests: 2, baseRate: 320000 },
   { slug: 'velvet-residence', name: 'The Velvet Residence', detail: 'A world of your own · 4 guests · 92 m²', price: 'From ₦540,000 / night', image: 'public-room-three', description: 'A spacious private residence with room to gather, unwind, and make the stay your own.', features: ['92 m²', 'Up to 4 guests', 'Two bedrooms', 'Separate living area'], maxGuests: 4, baseRate: 540000 },
 ]
+const previewDiningProfile = {
+  restaurantName: 'The Restaurant',
+  restaurantDescription: 'A welcoming dining room for thoughtful meals and unhurried conversation. Menus, cuisine details, and service arrangements will be shared here once confirmed by the hotel.',
+  restaurantHours: [],
+  dressCode: 'Please contact the hotel to confirm current dress guidance.',
+  terraceDetails: 'Terrace access and service details are awaiting confirmation by the hotel.',
+  barName: 'The Bar',
+  barDescription: 'A relaxed place to meet over a considered drink. The hotel will share verified bar details, offerings, and service times here.',
+  barHours: [],
+  barHighlights: [],
+  imagePaths: [],
+  published: false,
+}
+const previewSpaProfile = {
+  spaDescription: 'Spa treatments and current service details are awaiting confirmation by the hotel.',
+  spaHours: [],
+  beautyDescription: 'Beauty services and current service details are awaiting confirmation by the hotel.',
+  beautyHours: [],
+  fitnessDescription: 'Fitness and movement facilities are awaiting confirmation by the hotel.',
+  fitnessHours: [],
+  wellnessDescription: 'Wellness experiences are being prepared and will be described here once confirmed.',
+  wellnessHours: [],
+  poolDescription: 'Health club and pool access details are awaiting confirmation by the hotel.',
+  poolHours: [],
+  etiquette: [],
+  imagePaths: [],
+  published: false,
+}
 
 const publicPages = [
   { label: 'About', path: '/about' },
   { label: 'Rooms & Suites', path: '/rooms' },
   { label: 'Plan your stay', path: '/booking' },
   { label: 'The Experience', path: '/experience' },
-  { label: 'Restaurant', path: '/restaurant' },
+  { label: 'Restaurant & Bar', path: '/restaurant' },
   { label: 'Spa & Wellness', path: '/spa' },
   { label: 'Gallery', path: '/gallery' },
   { label: 'Services', path: '/services' },
@@ -570,6 +598,12 @@ function formatLiveRoom(row, index) {
     baseRate,
     price: `From ${row.currency || 'NGN'} ${baseRate.toLocaleString('en-NG')} / night`,
     image: `public-room-${['one', 'two', 'three'][index % 3]}`,
+    imagePaths: Array.isArray(row.image_paths) ? row.image_paths : [],
+    checkInDetails: row.check_in_details || '',
+    checkOutDetails: row.check_out_details || '',
+    arrivalInstructions: row.arrival_instructions || '',
+    petPolicy: row.pet_policy || '',
+    childrenPolicy: row.children_policy || '',
   }
 }
 
@@ -1314,14 +1348,80 @@ async function handleApiRequest(request, response) {
           mode: 'live',
           hotel: publicHotel,
           navigation: publicPages,
-          sections: ['Rooms & Suites', 'Services', 'Facilities', 'Restaurant', 'Spa & Wellness', 'Careers', 'FAQs', 'Gallery', 'Guest stories', 'Journal'],
+          sections: ['Rooms & Suites', 'Services', 'Facilities', 'Restaurant & Bar', 'Spa & Wellness', 'Careers', 'FAQs', 'Gallery', 'Guest stories', 'Journal'],
         })
       }
       return sendJson(response, 200, {
         mode: 'preview',
         hotel: { name: 'The Velvet House', city: 'Lagos', country: 'Nigeria' },
         navigation: publicPages,
-        sections: ['Rooms & Suites', 'Services', 'Facilities', 'Restaurant', 'Spa & Wellness', 'Careers', 'FAQs', 'Gallery', 'Guest stories', 'Journal'],
+        sections: ['Rooms & Suites', 'Services', 'Facilities', 'Restaurant & Bar', 'Spa & Wellness', 'Careers', 'FAQs', 'Gallery', 'Guest stories', 'Journal'],
+      })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/public/restaurant') {
+      if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', configured: false, profile: previewDiningProfile })
+      const { hotel, error: hotelError } = await loadPublishedHotel()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
+      if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
+      const { data, error } = await supabase
+        .from('hotel_dining_profiles')
+        .select('restaurant_name, restaurant_description, restaurant_hours, restaurant_dress_code, restaurant_terrace, bar_name, bar_description, bar_hours, bar_highlights, image_paths')
+        .eq('hotel_id', hotelId)
+        .eq('active', true)
+        .maybeSingle()
+      if (error) return sendJson(response, 502, { error: 'Could not load the published restaurant and bar profile.' })
+      if (!data) return sendJson(response, 200, { mode: 'preview', configured: false, profile: previewDiningProfile })
+      return sendJson(response, 200, {
+        mode: 'live',
+        configured: true,
+        profile: {
+          restaurantName: data.restaurant_name,
+          restaurantDescription: data.restaurant_description,
+          restaurantHours: data.restaurant_hours || [],
+          dressCode: data.restaurant_dress_code,
+          terraceDetails: data.restaurant_terrace,
+          barName: data.bar_name,
+          barDescription: data.bar_description,
+          barHours: data.bar_hours || [],
+          barHighlights: data.bar_highlights || [],
+          imagePaths: data.image_paths || [],
+          published: true,
+        },
+      })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/public/spa') {
+      if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', configured: false, profile: previewSpaProfile })
+      const { hotel, error: hotelError } = await loadPublishedHotel()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
+      if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
+      const { data, error } = await supabase
+        .from('hotel_spa_profiles')
+        .select('spa_description, spa_hours, beauty_description, beauty_hours, fitness_description, fitness_hours, wellness_description, wellness_hours, pool_description, pool_hours, spa_etiquette, image_paths')
+        .eq('hotel_id', hotelId)
+        .eq('active', true)
+        .maybeSingle()
+      if (error) return sendJson(response, 502, { error: 'Could not load the published Spa & Wellness profile.' })
+      if (!data) return sendJson(response, 200, { mode: 'preview', configured: false, profile: previewSpaProfile })
+      return sendJson(response, 200, {
+        mode: 'live',
+        configured: true,
+        profile: {
+          spaDescription: data.spa_description,
+          spaHours: data.spa_hours || [],
+          beautyDescription: data.beauty_description,
+          beautyHours: data.beauty_hours || [],
+          fitnessDescription: data.fitness_description,
+          fitnessHours: data.fitness_hours || [],
+          wellnessDescription: data.wellness_description,
+          wellnessHours: data.wellness_hours || [],
+          poolDescription: data.pool_description,
+          poolHours: data.pool_hours || [],
+          etiquette: data.spa_etiquette || [],
+          imagePaths: data.image_paths || [],
+          published: true,
+        },
       })
     }
 
@@ -1340,7 +1440,7 @@ async function handleApiRequest(request, response) {
       if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
       const { data, error } = await supabase
         .from('room_types')
-        .select('id, name, description, max_guests, base_rate, currency, amenities')
+        .select('id, name, description, max_guests, base_rate, currency, amenities, image_paths, check_in_details, check_out_details, arrival_instructions, pet_policy, children_policy')
         .eq('hotel_id', hotelId)
         .eq('active', true)
         .order('base_rate')
