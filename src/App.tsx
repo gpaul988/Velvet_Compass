@@ -4179,20 +4179,38 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <div className="services-page-banner-copy">
             <span>{editorialPage.eyebrow}</span>
             <h1 id="services-page-title">{editorialPage.title}</h1>
-            <p>{editorialPage.intro}</p>
-            <a className="services-page-banner-link" href="#services-offerings">Explore our experiences <ArrowRight size={15} /></a>
           </div>
           {!editorialPage.published && <span className="services-page-preview-flag">HOTEL PREVIEW · DETAILS TO BE CONFIRMED</span>}
         </section>
-        <section className="services-feature-list" id="services-offerings" aria-label="Hotel services">
+        <section className="services-feature-list" aria-label="Hotel services">
           <div className="services-feature-container">
             {editorialPage.features.map((feature, index) => <article className="services-feature-row" key={`${feature.title}-${index}`}>
               {routeLink(feature.link, <>
                 <img src={feature.image} alt={`${feature.title} at the hotel`} loading={index < 2 ? 'eager' : 'lazy'} />
-                <span className="services-feature-image-index" aria-hidden="true">0{index + 1} <i /> 04</span>
               </>, 'services-feature-image')}
-              <div className="services-feature-copy"><div className="services-feature-content"><span className="services-feature-eyebrow">{feature.eyebrow}</span><h2>{feature.title}</h2><p>{feature.description}</p>{routeLink(feature.link, <>{feature.action} <ArrowRight size={15} /></>, 'services-feature-link')}</div></div>
+              <div className="services-feature-copy"><div className="services-feature-content"><span className="services-feature-eyebrow">{feature.eyebrow}</span><h2>{feature.title}</h2><p>{feature.description}</p>{routeLink(feature.link, <>Learn More <ArrowRight size={15} /></>, 'services-feature-link')}</div></div>
             </article>)}
+          </div>
+        </section>
+        <section className="services-booking-band" aria-labelledby="services-booking-title">
+          <div className="services-booking-container">
+            <div className="services-booking-copy">
+              <span className="services-booking-kicker">THE VELVET HOUSE · LAGOS</span>
+              <h2 id="services-booking-title">Make time for a stay that feels like yours.</h2>
+              <p>Share your dates and we’ll show the rooms available to explore. Your request is confirmed by the hotel before any stay is final.</p>
+              {routeLink('/booking', <>Plan your stay <ArrowRight size={15} /></>, 'services-booking-link')}
+            </div>
+            <div className="services-booking-card">
+              <div className="services-booking-card-heading"><span>ROOMS & SUITES</span><h3>Check availability</h3></div>
+              <form className="services-booking-form" onSubmit={(event) => void search(event)}>
+                <label>Check in<input type="date" name="arrival" defaultValue={dateInputValue(1)} min={dateInputValue()} required /></label>
+                <label>Check out<input type="date" name="departure" defaultValue={dateInputValue(4)} min={dateInputValue(1)} required /></label>
+                <label>Adults<select name="adults" defaultValue="2">{Array.from({ length: 10 }, (_, index) => <option value={index + 1} key={index}>{index + 1}</option>)}</select></label>
+                <label>Children<select name="children" defaultValue="0">{Array.from({ length: 6 }, (_, index) => <option value={index} key={index}>{index}</option>)}</select></label>
+                <label>Rooms<select name="rooms" defaultValue="1">{Array.from({ length: 5 }, (_, index) => <option value={index + 1} key={index}>{index + 1}</option>)}</select></label>
+                <button type="submit" disabled={searching}>{searching ? 'Checking…' : <>Check availability <ArrowRight size={15} /></>}</button>
+              </form>
+            </div>
           </div>
         </section>
       </> : <>
