@@ -1100,7 +1100,7 @@ a { color: inherit; }
 .careers-introduction-heading { max-width: 650px; margin: 0 auto 27px; text-align: center; }
 .careers-introduction-heading h2 { margin: 12px 0 10px; color: #344639; font-family: var(--serif); font-size: clamp(32px, 4vw, 45px); font-weight: 400; }
 .careers-introduction-heading p { margin: 0; color: #747a70; font-size: 12.5px; line-height: 1.8; }
-.career-introduction-trigger { width: fit-content; margin: 0 auto; display: flex; min-width: 220px; font-family: Bodoni, "Bodoni MT", "Didot", "Times New Roman", serif; letter-spacing: .12em; text-transform: uppercase; }
+.public-site .career-introduction-trigger { width: fit-content; min-width: 220px; margin-inline: auto; display: flex; justify-content: center; font-family: Bodoni, "Bodoni MT", "Didot", "Times New Roman", serif; letter-spacing: .12em; text-transform: uppercase; }
 .career-introduction-backdrop { position: fixed; inset: 0; z-index: 150; display: grid; place-items: center; padding: 20px; background: #10191499; backdrop-filter: blur(11px); -webkit-backdrop-filter: blur(11px); }
 .career-introduction-dialog { width: min(100%, 900px); max-height: min(90vh, 960px); overflow: auto; overscroll-behavior: contain; border: 1px solid #e1ddd2; background: #fbfaf6; box-shadow: 0 28px 90px #07110dcc; }
 .career-introduction-dialog-heading { position: sticky; z-index: 2; top: 0; display: flex; justify-content: space-between; gap: 20px; padding: 25px 30px 21px; border-bottom: 1px solid #e4e0d5; background: #fbfaf6ed; backdrop-filter: blur(10px); }
