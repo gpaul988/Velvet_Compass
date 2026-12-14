@@ -121,10 +121,18 @@ const publicPages = [
 
 const publicEditorialPages = {
   services: {
-    eyebrow: 'THOUGHTFUL FROM THE FIRST HELLO',
-    title: 'Service, shaped around you.',
-    accent: 'around you.',
-    intro: 'A stay should feel easy to navigate. Explore the ways our team is here to help, with service details confirmed directly by the hotel before your visit.',
+    eyebrow: 'DISCOVER',
+    title: 'Our Services',
+    accent: 'Services',
+    intro: 'Thoughtful services, shaped around the way you like to stay.',
+    heroImage: '/images/rooms/rooms-banner.jpg',
+    features: [
+      { eyebrow: 'AT THE TABLE', title: 'Restaurant & Bar', description: 'Seasonal dining, considered drinks, and warm service make time at the table part of the stay. Contact our team to confirm menus, hours, and reservations.', image: '/images/rooms/service-breakfast.jpg', link: '/restaurant', action: 'Explore dining' },
+      { eyebrow: 'TIME TO RESET', title: 'Spa & Wellness', description: 'Find space to pause with restorative treatments and wellness experiences. Our Spa & Wellness team can confirm current services and appointment availability.', image: '/images/rooms/service-refreshments.jpg', link: '/spa', action: 'Discover wellness' },
+      { eyebrow: 'A PLACE TO UNWIND', title: 'Rooms & Suites', description: 'Thoughtfully prepared rooms and suites offer a calm place to settle in, with details designed to make your time in Lagos feel easy.', image: '/images/rooms/velvet-residence-lounge.jpg', link: '/rooms', action: 'View rooms & suites' },
+      { eyebrow: 'HERE TO HELP', title: 'Guest Services', description: 'From arrival arrangements to thoughtful in-stay requests, our team is here to help you feel at home. Send us a note and we will connect you with the right people.', image: '/images/rooms/service-housekeeping.jpg', link: '/enquiry?topic=services', action: 'Ask Guest Services' },
+    ],
+    published: false,
     sections: [
       { title: 'A considered welcome', body: 'Our team is here to help you settle in and find your rhythm. Share arrival needs or special requests with us ahead of time so the hotel can confirm what is available.' },
       { title: 'Support throughout your stay', body: 'Guests with an active, verified reservation can use the secure guest dashboard to contact hotel departments during their stay. Access closes at the scheduled checkout time.' },
@@ -1556,7 +1564,52 @@ async function handleApiRequest(request, response) {
       })
     }
 
-    const publicPageSlug = url.pathname.match(/^\/api\/public\/(services|facilities|careers|faqs)$/)?.[1]
+    if (method === 'GET' && url.pathname === '/api/public/services') {
+      if (!supabase || !hotelId) {
+        return sendJson(response, 200, {
+          mode: 'preview',
+          page: { slug: 'services', ...publicEditorialPages.services },
+        })
+      }
+      const { hotel, error: hotelError } = await loadPublishedHotel()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
+      if (!hotel) {
+        return sendJson(response, 200, {
+          mode: 'preview',
+          page: { slug: 'services', ...publicEditorialPages.services },
+        })
+      }
+      const { data, error } = await supabase
+        .from('hotel_service_pages')
+        .select('eyebrow, title, accent, intro, hero_image, features')
+        .eq('hotel_id', hotelId)
+        .eq('active', true)
+        .maybeSingle()
+      if (error) return sendJson(response, 502, { error: 'Could not load the published hotel services page.' })
+      if (!data) {
+        return sendJson(response, 200, {
+          mode: 'preview',
+          page: { slug: 'services', ...publicEditorialPages.services },
+        })
+      }
+      return sendJson(response, 200, {
+        mode: 'live',
+        page: {
+          slug: 'services',
+          eyebrow: data.eyebrow,
+          title: data.title,
+          accent: data.accent,
+          intro: data.intro,
+          heroImage: data.hero_image,
+          features: data.features,
+          sections: [],
+          cards: [],
+          published: true,
+        },
+      })
+    }
+
+    const publicPageSlug = url.pathname.match(/^\/api\/public\/(facilities|careers|faqs)$/)?.[1]
     if (method === 'GET' && publicPageSlug) {
       return sendJson(response, 200, {
         mode: 'preview',
