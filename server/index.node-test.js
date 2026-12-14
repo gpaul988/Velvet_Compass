@@ -217,6 +217,7 @@ test('services, facilities, careers, and FAQs have dedicated API page routes', a
   assert.equal(pages[0].page.eyebrow, 'DISCOVER')
   assert.equal(pages[0].page.heroImage, '/images/services/services-hero.jpg')
   assert.equal(pages[0].page.features.length, 8)
+  assert.deepEqual(pages[2].openings, [])
   assert.ok(pages[0].page.features.every((feature) => feature.image && feature.link && feature.action))
   assert.deepEqual(pages[0].page.features.map((feature) => feature.image), [
     '/images/services/restaurant-bar.jpg',
@@ -271,6 +272,36 @@ test('services, facilities, careers, and FAQs have dedicated API page routes', a
   assert.ok(pages[1].page.cards.every((card) => card.description.length >= 40))
   assert.equal(pages[2].page.empty.title, 'No open roles right now')
   assert.ok(pages[3].page.faqs.length >= 5)
+})
+
+test('public career application endpoint requires consent and reports an unconfigured service clearly', async () => {
+  const missingConsent = await fetch(`${baseUrl}/api/public/career-applications`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      openingId: '4a62af11-b5ec-4af4-8a2c-fb1d08bc15a1',
+      name: 'Candidate Example',
+      email: 'candidate@example.com',
+      experienceSummary: 'Several years of relevant guest service experience.',
+      consent: false,
+    }),
+  })
+  assert.equal(missingConsent.status, 400)
+  assert.match((await missingConsent.json()).error, /consent/i)
+
+  const unconfigured = await fetch(`${baseUrl}/api/public/career-applications`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      openingId: '4a62af11-b5ec-4af4-8a2c-fb1d08bc15a1',
+      name: 'Candidate Example',
+      email: 'candidate@example.com',
+      experienceSummary: 'Several years of relevant guest service experience.',
+      consent: true,
+    }),
+  })
+  assert.equal(unconfigured.status, 503)
+  assert.match((await unconfigured.json()).error, /not configured/i)
 })
 
 test('availability validates requested dates and guest count', async () => {

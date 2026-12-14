@@ -391,7 +391,8 @@ export function validateBookingPreferences(payload) {
 }
 
 function allowRequest(request) {
-  const key = request.socket.remoteAddress || 'unknown'
+  const route = new URL(request.url || '/', 'http://localhost').pathname
+  const key = `${request.socket.remoteAddress || 'unknown'}:${request.method || 'GET'}:${route}`
   const now = Date.now()
   const current = rateLimit.get(key)
   if (!current || now - current.startedAt >= RATE_LIMIT_WINDOW_MS) {
@@ -759,6 +760,174 @@ async function handleApiRequest(request, response) {
 
     if (method === 'GET' && url.pathname === '/api/health') {
       return sendJson(response, 200, { status: 'ok', database: Boolean(supabase && hotelId) })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/public/careers') {
+      let openings = []
+      let mode = 'preview'
+      if (supabase && hotelId) {
+        const { hotel, error: hotelError } = await loadPublishedHotel()
+        if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
+        if (hotel) {
+          const { data, error } = await supabase.from('hotel_career_openings')
+            .select('id, title, location, employment_type, description')
+            .eq('hotel_id', hotelId)
+            .eq('active', true)
+            .order('updated_at', { ascending: false })
+          if (error) return sendJson(response, 502, { error: 'Could not load current career openings.' })
+          openings = data || []
+          mode = 'live'
+        }
+      }
+      return sendJson(response, 200, { mode, page: { slug: 'careers', ...publicEditorialPages.careers }, openings })
+    }
+
+    if (method === 'POST' && url.pathname === '/api/public/career-applications') {
+      if (!allowRequest(request)) return sendJson(response, 429, { error: 'Too many requests. Please try again in a minute.' })
+      if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+        return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+      }
+      let payload
+      try {
+        payload = await readJsonBody(request)
+      } catch (error) {
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the application.' })
+      }
+      if (!isObjectPayload(payload)) return sendJson(response, 400, { error: 'Enter valid application details.' })
+      const openingId = typeof payload.openingId === 'string' ? payload.openingId : ''
+      const name = typeof payload.name === 'string' ? payload.name.trim() : ''
+      const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
+      const phone = typeof payload.phone === 'string' ? payload.phone.trim() : ''
+      const experienceSummary = typeof payload.experienceSummary === 'string' ? payload.experienceSummary.trim() : ''
+      if (payload.consent !== true) return sendJson(response, 400, { error: 'Please confirm consent to share your application with the hotel HR team.' })
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(openingId)) return sendJson(response, 400, { error: 'Choose a current position before applying.' })
+      if (name.length < 2 || name.length > 120) return sendJson(response, 400, { error: 'Enter your name.' })
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(response, 400, { error: 'Enter a valid email address.' })
+      if (phone.length > 40) return sendJson(response, 400, { error: 'Keep your phone number under 40 characters.' })
+      if (experienceSummary.length < 20 || experienceSummary.length > 2000) return sendJson(response, 400, { error: 'Share 20 to 2,000 characters about your relevant experience.' })
+      if (!supabase || !hotelId) return sendJson(response, 503, { error: 'Career applications are not configured. Please contact the hotel directly.' })
+      const { hotel, error: hotelError } = await loadPublishedHotel()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the hotel’s application status.' })
+      if (!hotel) return sendJson(response, 404, { error: 'The hotel is not currently accepting applications online.' })
+      const { data: opening, error: openingError } = await supabase.from('hotel_career_openings')
+        .select('id')
+        .eq('hotel_id', hotelId)
+        .eq('id', openingId)
+        .eq('active', true)
+        .maybeSingle()
+      if (openingError) return sendJson(response, 502, { error: 'Could not verify the selected opening.' })
+      if (!opening) return sendJson(response, 404, { error: 'This position is no longer accepting applications.' })
+      const { data: application, error } = await supabase.from('hotel_career_applications')
+        .insert({ hotel_id: hotelId, opening_id: openingId, applicant_name: name, email, phone, experience_summary: experienceSummary, consent_at: new Date().toISOString() })
+        .select('id')
+        .single()
+      if (error) return sendJson(response, 502, { error: 'Could not submit your application. Please try again.' })
+      return sendJson(response, 201, { received: true, applicationId: application.id })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/staff/career-openings') {
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const { data, error } = await supabase.from('hotel_career_openings')
+        .select('id, title, location, employment_type, description, active, updated_at')
+        .eq('hotel_id', targetHotelId)
+        .order('updated_at', { ascending: false })
+      if (error) return sendJson(response, 502, { error: 'Could not load career openings.' })
+      return sendJson(response, 200, { openings: data || [] })
+    }
+
+    if (method === 'POST' && url.pathname === '/api/staff/career-openings') {
+      if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+      let payload
+      try {
+        payload = await readJsonBody(request)
+      } catch (error) {
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the opening.' })
+      }
+      if (!isObjectPayload(payload)) return sendJson(response, 400, { error: 'Enter valid opening details.' })
+      const targetHotelId = typeof payload.hotelId === 'string' ? payload.hotelId : ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const title = typeof payload.title === 'string' ? payload.title.trim() : ''
+      const location = typeof payload.location === 'string' ? payload.location.trim() : ''
+      const employmentType = typeof payload.employmentType === 'string' ? payload.employmentType : ''
+      const description = typeof payload.description === 'string' ? payload.description.trim() : ''
+      const validTypes = ['Full-time', 'Part-time', 'Contract', 'Temporary', 'Internship']
+      if (title.length < 2 || title.length > 120 || location.length > 120 || !validTypes.includes(employmentType) || description.length < 40 || description.length > 3000) {
+        return sendJson(response, 400, { error: 'Check the title, location, employment type, and 40–3,000 character role description.' })
+      }
+      const { data, error } = await supabase.from('hotel_career_openings')
+        .insert({ hotel_id: targetHotelId, title, location, employment_type: employmentType, description, active: payload.active === true, created_by: authorization.user.id })
+        .select('id, title, location, employment_type, description, active, updated_at')
+        .single()
+      if (error) return sendJson(response, 502, { error: 'Could not save the career opening.' })
+      return sendJson(response, 201, { opening: data })
+    }
+
+    if (method === 'PATCH' && /^\/api\/staff\/career-openings\/[0-9a-f-]+$/i.test(url.pathname)) {
+      if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+      let payload
+      try {
+        payload = await readJsonBody(request)
+      } catch (error) {
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the opening update.' })
+      }
+      if (!isObjectPayload(payload) || typeof payload.active !== 'boolean') return sendJson(response, 400, { error: 'Choose whether this opening should be published.' })
+      const targetHotelId = typeof payload.hotelId === 'string' ? payload.hotelId : ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const openingId = url.pathname.split('/').pop()
+      const { data, error } = await supabase.from('hotel_career_openings')
+        .update({ active: payload.active, updated_at: new Date().toISOString() })
+        .eq('hotel_id', targetHotelId)
+        .eq('id', openingId)
+        .select('id, active')
+        .maybeSingle()
+      if (error) return sendJson(response, 502, { error: 'Could not update the career opening.' })
+      if (!data) return sendJson(response, 404, { error: 'Career opening not found.' })
+      return sendJson(response, 200, { opening: data })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/staff/career-applications') {
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const { data, error } = await supabase.from('hotel_career_applications')
+        .select('id, opening_id, applicant_name, email, phone, experience_summary, status, created_at, hotel_career_openings(title)')
+        .eq('hotel_id', targetHotelId)
+        .order('created_at', { ascending: false })
+        .limit(100)
+      if (error) return sendJson(response, 502, { error: 'Could not load candidate applications.' })
+      return sendJson(response, 200, { applications: data || [] })
+    }
+
+    if (method === 'PATCH' && /^\/api\/staff\/career-applications\/[0-9a-f-]+$/i.test(url.pathname)) {
+      if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+      let payload
+      try {
+        payload = await readJsonBody(request)
+      } catch (error) {
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the application update.' })
+      }
+      if (!isObjectPayload(payload) || !['new', 'reviewing', 'declined', 'closed'].includes(payload.status)) return sendJson(response, 400, { error: 'Choose a valid application status.' })
+      const targetHotelId = typeof payload.hotelId === 'string' ? payload.hotelId : ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelAccounts)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const applicationId = url.pathname.split('/').pop()
+      const { data, error } = await supabase.from('hotel_career_applications')
+        .update({
+          status: payload.status,
+          reviewed_at: payload.status === 'new' ? null : new Date().toISOString(),
+          reviewed_by: payload.status === 'new' ? null : authorization.user.id,
+        })
+        .eq('hotel_id', targetHotelId)
+        .eq('id', applicationId)
+        .select('id, status')
+        .maybeSingle()
+      if (error) return sendJson(response, 502, { error: 'Could not update the application status.' })
+      if (!data) return sendJson(response, 404, { error: 'Candidate application not found.' })
+      return sendJson(response, 200, { application: data })
     }
 
     if (method === 'POST' && url.pathname === '/api/public/staff-account-requests') {

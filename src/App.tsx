@@ -43,6 +43,8 @@ type BookingPreferences = { guest_nationality: string | null; preferred_language
 type BookingEnquiry = { id: string; guest_name: string; guest_email: string; guest_phone: string | null; requested_room_type: string | null; check_in: string; check_out: string; adults: number; children: number; requested_rooms: number; message: string; status: string; created_at: string; identity_document_type: string | null; identity_document_number_masked: string; identity_document_country: string | null; identity_document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null } & BookingPreferences & AddressFields<'guest_address'> & AddressFields<'next_of_kin_address'>
 type GuestIdentitySummary = { reservation_id: string; document_type: string | null; document_number_masked: string; document_country: string | null; document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null } & BookingPreferences & AddressFields<'guest_address'> & AddressFields<'next_of_kin_address'>
 type StaffAccountRequest = { id: string; display_name: string; email: string; phone: string; requested_department: string; preferred_position: string; experience_summary: string; status: string; notification_status: string; created_at: string }
+type CareerOpening = { id: string; title: string; location: string; employment_type: string; description: string; active: boolean }
+type CareerApplication = { id: string; opening_id: string; applicant_name: string; email: string; phone: string; experience_summary: string; status: 'new' | 'reviewing' | 'declined' | 'closed'; created_at: string; hotel_career_openings?: { title: string } | null }
 type StaffTask = { id: string; hotel_id: string; department: string; subsection: string | null; title: string; description: string; assigned_to: string; assigned_by: string; due_at: string | null; priority: 'low' | 'normal' | 'high' | 'urgent'; status: 'assigned' | 'acknowledged' | 'completed' | 'verified' | 'cancelled'; created_at: string; completed_at: string | null }
 type TaskAssignee = { userId: string; displayName: string; department: string; subsection: string | null; accessLevel: DepartmentAccess['access_level'] }
 type PublicEditorialPage = {
@@ -58,6 +60,7 @@ type PublicEditorialPage = {
   faqs?: { question: string; answer: string }[]
   empty?: { title: string; description: string }
   published?: boolean
+  openings?: CareerOpening[]
 }
 type ServicePageFeature = { eyebrow: string; title: string; description: string; image: string; link: string; action: string }
 type ServicePageContent = Pick<PublicEditorialPage, 'eyebrow' | 'title' | 'accent' | 'intro'> & { heroImage: string; features: ServicePageFeature[]; active: boolean }
@@ -2598,6 +2601,8 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
   const [departments, setDepartments] = useState<HotelDepartment[]>([])
   const [sections, setSections] = useState<HotelDepartmentSection[]>([])
   const [requests, setRequests] = useState<StaffAccountRequest[]>([])
+  const [careerOpenings, setCareerOpenings] = useState<CareerOpening[]>([])
+  const [careerApplications, setCareerApplications] = useState<CareerApplication[]>([])
   const [loading, setLoading] = useState(true)
   const [actingId, setActingId] = useState('')
   const [error, setError] = useState('')
@@ -2618,20 +2623,28 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
       }
       try {
         const headers = { Authorization: `Bearer ${session.access_token}` }
-        const [departmentResponse, requestsResponse] = await Promise.all([
+        const [departmentResponse, requestsResponse, openingsResponse, applicationsResponse] = await Promise.all([
           fetch(`/api/staff/departments?hotelId=${encodeURIComponent(hotelId)}`, { headers }),
           fetch(`/api/staff/account-requests?hotelId=${encodeURIComponent(hotelId)}`, { headers }),
+          fetch(`/api/staff/career-openings?hotelId=${encodeURIComponent(hotelId)}`, { headers }),
+          fetch(`/api/staff/career-applications?hotelId=${encodeURIComponent(hotelId)}`, { headers }),
         ])
-        const [departmentResult, requestResult] = await Promise.all([
+        const [departmentResult, requestResult, openingsResult, applicationsResult] = await Promise.all([
           departmentResponse.json() as Promise<{ departments?: HotelDepartment[]; sections?: HotelDepartmentSection[]; error?: string }>,
           requestsResponse.json() as Promise<{ requests?: StaffAccountRequest[]; error?: string }>,
+          openingsResponse.json() as Promise<{ openings?: CareerOpening[]; error?: string }>,
+          applicationsResponse.json() as Promise<{ applications?: CareerApplication[]; error?: string }>,
         ])
         if (!departmentResponse.ok) throw new Error(departmentResult.error || 'Could not load hotel departments.')
         if (!requestsResponse.ok) throw new Error(requestResult.error || 'Could not load employee access requests.')
+        if (!openingsResponse.ok) throw new Error(openingsResult.error || 'Could not load career openings.')
+        if (!applicationsResponse.ok) throw new Error(applicationsResult.error || 'Could not load career applications.')
         if (!active) return
         setDepartments(departmentResult.departments ?? [])
         setSections(departmentResult.sections ?? [])
         setRequests(requestResult.requests ?? [])
+        setCareerOpenings(openingsResult.openings ?? [])
+        setCareerApplications(applicationsResult.applications ?? [])
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load employee access requests.')
       } finally {
@@ -2641,6 +2654,78 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
     void loadAccountRequests()
     return () => { active = false }
   }, [hotelId, session, canApproveAccounts])
+
+  async function createCareerOpening(form: HTMLFormElement) {
+    if (!session || !canApproveAccounts) return
+    const formData = new FormData(form)
+    setActingId('career-opening')
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch('/api/staff/career-openings', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hotelId,
+          title: String(formData.get('title') ?? ''),
+          location: String(formData.get('location') ?? ''),
+          employmentType: String(formData.get('employmentType') ?? ''),
+          description: String(formData.get('description') ?? ''),
+          active: formData.get('active') === 'on',
+        }),
+      })
+      const result = await response.json() as { opening?: CareerOpening; error?: string }
+      if (!response.ok || !result.opening) throw new Error(result.error || 'Could not save this opening.')
+      setCareerOpenings((current) => [result.opening!, ...current])
+      form.reset()
+      setNotice(result.opening.active ? 'Career opening published.' : 'Career opening saved as a draft.')
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'Could not save this opening.')
+    } finally {
+      setActingId('')
+    }
+  }
+
+  async function updateCareerOpening(opening: CareerOpening) {
+    if (!session || !canApproveAccounts) return
+    setActingId(opening.id)
+    setError('')
+    try {
+      const response = await fetch(`/api/staff/career-openings/${encodeURIComponent(opening.id)}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hotelId, active: !opening.active }),
+      })
+      const result = await response.json() as { opening?: { id: string; active: boolean }; error?: string }
+      if (!response.ok || !result.opening) throw new Error(result.error || 'Could not update this opening.')
+      setCareerOpenings((current) => current.map((item) => item.id === opening.id ? { ...item, active: result.opening!.active } : item))
+      setNotice(result.opening.active ? `${opening.title} is now published.` : `${opening.title} is no longer published.`)
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'Could not update this opening.')
+    } finally {
+      setActingId('')
+    }
+  }
+
+  async function updateCareerApplication(application: CareerApplication, status: CareerApplication['status']) {
+    if (!session || !canApproveAccounts) return
+    setActingId(application.id)
+    setError('')
+    try {
+      const response = await fetch(`/api/staff/career-applications/${encodeURIComponent(application.id)}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hotelId, status }),
+      })
+      const result = await response.json() as { application?: { id: string; status: CareerApplication['status'] }; error?: string }
+      if (!response.ok || !result.application) throw new Error(result.error || 'Could not update this application.')
+      setCareerApplications((current) => current.map((item) => item.id === application.id ? { ...item, status: result.application!.status } : item))
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'Could not update this application.')
+    } finally {
+      setActingId('')
+    }
+  }
 
   async function reviewRequest(form: HTMLFormElement, accountRequest: StaffAccountRequest, action: 'approve' | 'reject') {
     if (!session || !canApproveAccounts) return
@@ -2698,8 +2783,31 @@ function PeoplePage({ hotelId, access, session }: { hotelId: string; access: Dep
               </article>
             })}</div>}
       </section>
+      <section className="panel department-admin-panel career-admin-panel">
+            <div className="section-title-row"><div><h2>Career openings</h2><p>Publish current roles on the public Careers page. Drafts remain visible only to authorized HR staff.</p></div><span className="soft-count">{careerOpenings.filter((opening) => opening.active).length} published</span></div>
+            <form className="career-opening-form" onSubmit={(event) => { event.preventDefault(); void createCareerOpening(event.currentTarget) }}>
+              <label>Role title<input name="title" maxLength={120} required placeholder="e.g. Guest Experience Manager" /></label>
+              <label>Location<input name="location" maxLength={120} placeholder="Lagos, Nigeria" /></label>
+              <label>Employment type<select name="employmentType" defaultValue="Full-time"><option>Full-time</option><option>Part-time</option><option>Contract</option><option>Temporary</option><option>Internship</option></select></label>
+              <label className="career-description-field">Role description<textarea name="description" rows={4} minLength={40} maxLength={3000} required placeholder="Describe the responsibilities, experience, and what the successful candidate can expect." /></label>
+              <label className="career-publish-check"><input name="active" type="checkbox" /> Publish immediately</label>
+              <button type="submit" className="button button-primary" disabled={actingId === 'career-opening'}>{actingId === 'career-opening' ? 'Saving…' : <>Add opening <Plus size={14} /></>}</button>
+            </form>
+            {careerOpenings.length ? <div className="career-opening-list">{careerOpenings.map((opening) => <article className="career-opening-row" key={opening.id}><div><strong>{opening.title}</strong><span>{opening.location || 'Location to be confirmed'} · {opening.employment_type}</span></div><span className={`request-state ${opening.active ? 'request-new' : ''}`}>{opening.active ? 'Published' : 'Draft'}</span><button type="button" className="button button-outline" disabled={actingId === opening.id} onClick={() => void updateCareerOpening(opening)}>{opening.active ? 'Unpublish' : 'Publish'}</button></article>)}</div>
+              : <div className="empty-state"><BriefcaseBusiness size={22} /><strong>No career openings yet</strong><span>Add a role above to publish a position on the Careers page.</span></div>}
+      </section>
+      <section className="panel department-admin-panel career-applications-panel">
+            <div className="section-title-row"><div><h2>Candidate applications</h2><p>Applications are separate from employee account requests and are visible only to authorized HR staff and the General Manager.</p></div><span className="soft-count">{careerApplications.length} received</span></div>
+            {careerApplications.length ? <div className="career-application-list">{careerApplications.map((application) => <article className="employee-request-card career-application-card" key={application.id}>
+              <div className="employee-request-heading"><div><span className="eyebrow">{application.hotel_career_openings?.title ?? 'Hotel career opening'}</span><h3>{application.applicant_name}</h3></div><span className="request-state request-new">{application.status === 'new' ? 'New application' : application.status[0].toUpperCase() + application.status.slice(1)}</span></div>
+              <div className="employee-request-details"><a href={`mailto:${encodeURIComponent(application.email)}`}>{application.email}</a>{application.phone && <span>{application.phone}</span>}<span>Submitted {new Date(application.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
+              <p className="employee-request-experience">{application.experience_summary}</p>
+              <label className="career-application-status">Update application status<select value={application.status} disabled={actingId === application.id} onChange={(event) => void updateCareerApplication(application, event.target.value as CareerApplication['status'])}><option value="new">New</option><option value="reviewing">Reviewing</option><option value="declined">Declined</option><option value="closed">Closed</option></select></label>
+            </article>)}</div>
+              : <div className="empty-state"><BriefcaseBusiness size={22} /><strong>No candidate applications yet</strong><span>Applications to published openings will appear here for private review.</span></div>}
+      </section>
     </>}
-    <div className="privacy-note"><ShieldCheck size={17} /><p><strong>Employee information is confidential.</strong> Applicant, identity, next-of-kin, and referee details are limited to authorized hotel personnel and the employee concerned.</p></div>
+    <div className="privacy-note"><ShieldCheck size={17} /><p><strong>People information is confidential.</strong> Employee identity and onboarding details, and candidate application details, are limited to authorized hotel personnel. Candidate submissions do not create staff accounts.</p></div>
   </>
 }
 
@@ -3299,6 +3407,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [hotelProfile, setHotelProfile] = useState({ name: 'The Velvet House', city: 'Lagos', country: 'Nigeria' })
   const [siteContentUnavailable, setSiteContentUnavailable] = useState(false)
   const [editorialPage, setEditorialPage] = useState<PublicEditorialPage | null>(null)
+  const [careerOpenings, setCareerOpenings] = useState<CareerOpening[]>([])
   const [editorialPageLoading, setEditorialPageLoading] = useState(false)
   const [editorialPageError, setEditorialPageError] = useState(false)
   const [pageRequestNonce, setPageRequestNonce] = useState(0)
@@ -3410,7 +3519,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     fetch(`/api/public/${slug}`)
       .then(async (response) => {
         if (!response.ok) throw new Error('Public page content is unavailable.')
-        return response.json() as Promise<{ page?: PublicEditorialPage }>
+        return response.json() as Promise<{ page?: PublicEditorialPage; openings?: CareerOpening[] }>
       })
       .then((result) => {
         if (!active) return
@@ -3446,7 +3555,10 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           })
           return
         }
-        setEditorialPage(result.page)
+        setEditorialPage(slug === 'careers'
+          ? { ...result.page, openings: result.openings ?? [] }
+          : result.page)
+        if (slug === 'careers') setCareerOpenings(result.openings ?? [])
       })
       .catch(() => {
         if (active) setEditorialPageError(true)
@@ -3698,6 +3810,34 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     ].join('\n')
     setSubmittingEnquiry(true)
     try {
+      const careerOpeningId = String(formData.get('openingId') ?? '')
+      if (type === 'contact' && enquiryCategory === 'careers' && careerOpeningId) {
+        const experienceSummary = [
+          String(formData.get('experience') ?? '').trim() ? `Relevant experience: ${String(formData.get('experience') ?? '').trim()}` : '',
+          message ? `Additional context: ${message}` : '',
+        ].filter(Boolean).join('\n\n')
+        const applicationResponse = await fetch('/api/public/career-applications', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            openingId: careerOpeningId,
+            name: String(formData.get('name') ?? ''),
+            email: String(formData.get('email') ?? ''),
+            phone: String(formData.get('phone') ?? ''),
+            experienceSummary,
+            consent: formData.get('careerDataConsent') === 'on',
+          }),
+        })
+        const applicationResult = await applicationResponse.json() as { applicationId?: string; error?: string }
+        if (!applicationResponse.ok) throw new Error(applicationResult.error || 'Your application could not be submitted.')
+        setActionRequest({
+          title: 'Application received',
+          detail: 'Your application has been added to the private Human Resources review queue. It is separate from employee account requests.',
+          nextStep: applicationResult.applicationId ? `Application reference: ${applicationResult.applicationId}` : 'The HR team will follow up using your email address.',
+        })
+        form.reset()
+        return
+      }
       const response = await fetch('/api/public/enquiries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3781,7 +3921,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       form.reset()
     } catch (error) {
       setActionRequest({
-        title: 'Enquiry could not be sent',
+        title: enquiryCategory === 'careers' && String(formData.get('openingId') ?? '') ? 'Application could not be submitted' : 'Enquiry could not be sent',
         detail: error instanceof Error ? error.message : 'The hotel enquiry service is currently unavailable. No message or booking request was saved.',
         nextStep: 'Please try again later or contact the hotel directly.',
       })
@@ -3811,6 +3951,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     location: { title: 'Plan your arrival.', eyebrow: 'GUEST SERVICES · LOCATION ENQUIRY', description: 'Ask about directions, transport, or arrival arrangements.', submit: 'Send arrival enquiry' },
   } as const
   const requestedEnquiryTopic = searchParams.get('topic') ?? 'general'
+  const isCareerApplication = requestedEnquiryTopic === 'careers' && Boolean(searchParams.get('openingId'))
   const enquiryConfig = requestedEnquiryTopic in enquiryTopics
     ? enquiryTopics[requestedEnquiryTopic as keyof typeof enquiryTopics]
     : enquiryTopics.general
@@ -4223,7 +4364,22 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     {['/services', '/facilities', '/careers', '/faqs'].includes(pathname) && <main className={`public-page editorial-page public-editorial-route public-${pathname.slice(1)}-page`}>
       {editorialPageLoading && <div className="page-empty-state" role="status"><span className="public-eyebrow"><i /> LOADING HOTEL INFORMATION</span><h2>One moment, please.</h2><p>This page is loading its latest content from the hotel service.</p></div>}
       {editorialPageError && <div className="page-empty-state" role="alert"><CircleHelp size={25} /><h2>We couldn’t load this page</h2><p>The hotel page service is unavailable right now. Please try again.</p><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
-      {editorialPage?.slug === pathname.slice(1) && (editorialPage.slug === 'facilities' ? <>
+      {editorialPage?.slug === pathname.slice(1) && (editorialPage.slug === 'careers' ? <>
+        <section className="careers-masthead">
+          <div className="careers-masthead-copy"><span className="public-eyebrow"><i /> PEOPLE & CULTURE · LAGOS</span><h1>Make good work<br />feel like <em>belonging.</em></h1><p>{editorialPage.intro}</p><a href="#career-openings" className="services-feature-link">Explore current roles <ArrowRight size={15} /></a></div>
+          <div className="careers-masthead-image" role="img" aria-label="A warm and welcoming hotel interior" />
+        </section>
+        <section className="careers-openings-section" id="career-openings">
+          <div className="careers-openings-heading"><div><span className="services-feature-eyebrow">GROW WITH US</span><h2>Find your next chapter.</h2></div><p>Thoughtful hospitality begins with people who care. Explore current opportunities and share how you could contribute.</p></div>
+          {careerOpenings.length ? <div className="careers-role-list">{careerOpenings.map((opening, index) => <article className="careers-role-card" key={opening.id}>
+            <div className="careers-role-number">{String(index + 1).padStart(2, '0')}</div>
+            <div className="careers-role-copy"><span>{opening.location || hotelProfile.city} <i /> {opening.employment_type}</span><h3>{opening.title}</h3><p>{opening.description}</p></div>
+            {routeLink(`/enquiry?topic=careers&openingId=${encodeURIComponent(opening.id)}&role=${encodeURIComponent(opening.title)}`, <>Apply for this role <ArrowRight size={15} /></>, 'careers-apply-link')}
+          </article>)}</div>
+            : <div className="careers-empty-state"><BriefcaseBusiness size={26} /><h3>There are no open positions right now.</h3><p>We’re always glad to hear from people who share our approach to hospitality. Check back soon or send the People & Culture team a general careers enquiry.</p>{routeLink('/enquiry?topic=careers', <>Contact People & Culture <ArrowRight size={15} /></>, 'public-action-button')}</div>}
+        </section>
+        <section className="careers-values-band"><div><span className="public-eyebrow"><i /> OUR APPROACH</span><h2>Care is in the details.</h2><p>We value warmth, curiosity, reliability, and the quiet pride of doing the small things well. Our team creates a place where guests and colleagues can feel at home.</p></div><div className="careers-values-list"><span><i>01</i> Genuine welcome</span><span><i>02</i> Thoughtful teamwork</span><span><i>03</i> Room to grow</span></div></section>
+      </> : editorialPage.slug === 'facilities' ? <>
         <div className="public-page-heading facilities-page-heading"><span className="public-eyebrow"><i /> {editorialPage.eyebrow}</span><h1>{editorialPage.title.slice(0, editorialPage.title.length - editorialPage.accent.length)}<em>{editorialPage.accent}</em></h1><p>{editorialPage.intro}</p><span className="page-preview-label">HOTEL INFORMATION · PLEASE CONFIRM AVAILABILITY</span></div>
         <section className="facilities-amenities" aria-labelledby="facilities-amenities-title">
           <div className="facilities-amenities-heading"><span className="services-feature-eyebrow">THE VELVET HOUSE · LAGOS</span><h2 id="facilities-amenities-title">A few thoughtful comforts.</h2><p>Explore the services guests often ask about. The hotel team can confirm current availability, access, and service hours.</p></div>
@@ -4597,7 +4753,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       </div>
     </main>}
     {pathname === '/enquiry' && <main className="public-page editorial-page enquiry-page">
-      <div className="public-page-heading"><span className="public-eyebrow"><i /> {enquiryConfig.eyebrow}</span><h1>{enquiryConfig.title}</h1><p>{enquiryConfig.description}</p></div>
+      <div className="public-page-heading"><span className="public-eyebrow"><i /> {enquiryConfig.eyebrow}</span><h1>{isCareerApplication ? `Apply for ${searchParams.get('role') || 'this role'}.` : enquiryConfig.title}</h1><p>{isCareerApplication ? 'Share a little about your relevant experience. The application goes directly to the hotel’s private Human Resources review queue.' : enquiryConfig.description}</p></div>
       <form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}>
         <input type="hidden" name="enquiryCategory" value={requestedEnquiryTopic in enquiryTopics ? requestedEnquiryTopic : 'general'} />
         {(requestedEnquiryTopic === 'restaurant' || requestedEnquiryTopic === 'bar') && <>
@@ -4674,9 +4830,10 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <label>Facility you’re asking about<input name="facility" data-enquiry-detail data-enquiry-label="Facility" maxLength={120} defaultValue={searchParams.get('facility') ?? ''} placeholder="e.g. parking, Wi-Fi, or meeting facilities" required /></label>
           <label>Visit date, if known<input type="date" name="visitDate" data-enquiry-detail data-enquiry-label="Visit date" min={dateInputValue()} /></label>
         </>}
-        {requestedEnquiryTopic === 'careers' && <>
-          <label>Role or department of interest<input name="roleInterest" data-enquiry-detail data-enquiry-label="Role or department of interest" maxLength={120} required /></label>
-          <label>Relevant experience<textarea name="experience" data-enquiry-detail data-enquiry-label="Relevant experience" rows={3} maxLength={500} placeholder="A short overview; do not include sensitive personal information." /></label>
+        {requestedEnquiryTopic === 'careers' && <>{isCareerApplication && <input type="hidden" name="openingId" value={searchParams.get('openingId') ?? ''} />}
+          {!isCareerApplication && <label>Role or department of interest<input name="roleInterest" data-enquiry-detail data-enquiry-label="Role or department of interest" maxLength={120} required /></label>}
+          <label>{isCareerApplication ? 'Relevant experience and skills' : 'Relevant experience'}<textarea name="experience" data-enquiry-detail data-enquiry-label="Relevant experience" rows={4} minLength={isCareerApplication ? 20 : undefined} maxLength={isCareerApplication ? 1600 : 500} placeholder="A short overview of experience relevant to the position; do not include sensitive personal information." required={isCareerApplication} /></label>
+          {isCareerApplication && <label className="career-consent-check"><input name="careerDataConsent" type="checkbox" required /> I consent to the hotel using these details to review my application and contact me about this role.</label>}
         </>}
         {requestedEnquiryTopic === 'faqs' && <label>Question topic<input name="questionTopic" data-enquiry-detail data-enquiry-label="Question topic" maxLength={120} placeholder="e.g. check-in, accessibility, or hotel services" /></label>}
         {requestedEnquiryTopic === 'location' && <>
@@ -4687,9 +4844,9 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label>
         <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
         <label>Phone number <span className="booking-field-optional">Optional</span><input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label>
-        <label className="booking-message-field">{requestedEnquiryTopic === 'careers' ? 'Anything else you’d like us to know?' : 'Your message'}<textarea name="message" rows={5} maxLength={requestedEnquiryTopic === 'careers' ? 1000 : 1500} placeholder={requestedEnquiryTopic === 'careers' ? 'Share any additional context; please do not include identification, financial, or other sensitive information.' : 'Tell us a little more so the right team can help.'} required /></label>
-        <div className="booking-form-note"><ShieldCheck size={16} /> Your enquiry is routed to the hotel team responsible for this service. We’ll use your contact details only to respond.</div>
-        <button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending your enquiry…' : <>{enquiryConfig.submit} <ArrowRight size={16} /></>}</button>
+        <label className="booking-message-field">{requestedEnquiryTopic === 'careers' ? 'Anything else you’d like us to know?' : 'Your message'}<textarea name="message" rows={5} maxLength={isCareerApplication ? 300 : requestedEnquiryTopic === 'careers' ? 1000 : 1500} placeholder={requestedEnquiryTopic === 'careers' ? 'Optional additional context; do not include identification, financial, or other sensitive information.' : 'Tell us a little more so the right team can help.'} required={!isCareerApplication} /></label>
+        <div className="booking-form-note"><ShieldCheck size={16} /> {isCareerApplication ? 'Your application is shared only with authorized Human Resources staff and the General Manager. Do not include sensitive personal information.' : 'Your enquiry is routed to the hotel team responsible for this service. We’ll use your contact details only to respond.'}</div>
+        <button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending…' : <>{isCareerApplication ? 'Submit application' : enquiryConfig.submit} <ArrowRight size={16} /></>}</button>
       </form>
       <div className="editorial-content"><p>For a general question, use our hotel contact page. Guests with an active, verified stay can also reach the hotel team through the guest dashboard.</p>{routeLink('/contact', 'General contact', 'public-inline-button')} <button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div>
     </main>}
