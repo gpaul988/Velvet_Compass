@@ -162,17 +162,19 @@ test('onboarding APIs reject malformed bodies and require JSON', async () => {
   assert.equal(wrongContentType.status, 415)
 })
 
-test('site content and preview room, dining, and spa routes provide public content', async () => {
-  const [siteResponse, roomsResponse, restaurantResponse, spaResponse] = await Promise.all([
+test('site content and preview room, dining, spa, and gallery routes provide public content', async () => {
+  const [siteResponse, roomsResponse, restaurantResponse, spaResponse, galleryResponse] = await Promise.all([
     fetch(`${baseUrl}/api/public/site-content`),
     fetch(`${baseUrl}/api/public/rooms`),
     fetch(`${baseUrl}/api/public/restaurant`),
     fetch(`${baseUrl}/api/public/spa`),
+    fetch(`${baseUrl}/api/public/gallery`),
   ])
   const site = await siteResponse.json()
   const rooms = await roomsResponse.json()
   const restaurant = await restaurantResponse.json()
   const spa = await spaResponse.json()
+  const gallery = await galleryResponse.json()
   assert.equal(siteResponse.status, 200)
   assert.ok(site.navigation.some((item) => item.path === '/restaurant'))
   assert.ok(site.navigation.some((item) => item.label === 'Restaurant & Bar'))
@@ -192,6 +194,10 @@ test('site content and preview room, dining, and spa routes provide public conte
   assert.equal(spa.mode, 'preview')
   assert.equal(spa.profile.published, false)
   assert.ok(spa.profile.wellnessDescription)
+  assert.equal(galleryResponse.status, 200)
+  assert.equal(gallery.mode, 'preview')
+  assert.ok(gallery.items.length >= 6)
+  assert.ok(gallery.items.some((item) => item.category === 'dining'))
 })
 
 test('services, facilities, careers, and FAQs have dedicated API page routes', async () => {

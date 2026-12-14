@@ -3,7 +3,7 @@ import {
   ArrowDownLeft, ArrowRight, ArrowUpRight, Bath, Bell, BedDouble, BriefcaseBusiness,
   CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Clock3, Coffee, CreditCard,
   Building2, Ellipsis, ExternalLink, Facebook, FileBarChart, Filter, Globe2, Headphones, House,
-  Instagram, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, PhoneCall, Plus, Search, Settings2, Shirt,
+  Instagram, Images, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, PhoneCall, Plus, Search, Settings2, Shirt,
   Share2, ShieldCheck, Sparkles, Star, Sun, Moon, Users, WalletCards, X, Youtube, Printer, Pause, Play,
 } from 'lucide-react'
 import {
@@ -28,6 +28,7 @@ type ActionRequest = { title: string; detail: string; nextStep: string }
 type PublicRoom = { id?: string; slug: string; name: string; detail: string; price: string; image: string; description: string; features: string[]; imagePaths?: string[]; checkInDetails?: string; checkOutDetails?: string; arrivalInstructions?: string; petPolicy?: string; childrenPolicy?: string; maxGuests: number; baseRate: number }
 type RestaurantProfile = { restaurantName: string; restaurantDescription: string; restaurantHours: string[]; dressCode: string; terraceDetails: string; barName: string; barDescription: string; barHours: string[]; barHighlights: string[]; imagePaths: string[]; published: boolean }
 type SpaProfile = { spaDescription: string; spaHours: string[]; beautyDescription: string; beautyHours: string[]; fitnessDescription: string; fitnessHours: string[]; wellnessDescription: string; wellnessHours: string[]; poolDescription: string; poolHours: string[]; etiquette: string[]; imagePaths: string[]; published: boolean }
+type GalleryItem = { id: string; src: string; mediaType: 'image' | 'video'; category: string; title: string; caption: string; altText: string; published: boolean }
 type PublicAvailability = { mode: 'live' | 'preview' | 'offline'; liveAvailability: boolean; rooms: { slug: string; availableRooms: number; available: boolean }[] }
 type DepartmentAccess = { access_level: 'general_manager' | 'managing_director' | 'department_manager' | 'subsection_manager' | 'department_staff'; department: string | null; subsection: string | null; permissions: string[] }
 type HotelDepartment = { code: string; name: string; description: string; sort_order: number }
@@ -207,6 +208,7 @@ function App() {
   const [roomInventoryError, setRoomInventoryError] = useState('')
   const [restaurantSetupOpen, setRestaurantSetupOpen] = useState(false)
   const [spaSetupOpen, setSpaSetupOpen] = useState(false)
+  const [gallerySetupOpen, setGallerySetupOpen] = useState(false)
   const [dataError, setDataError] = useState('')
   const [savingReservation, setSavingReservation] = useState(false)
   const [reservationActionId, setReservationActionId] = useState('')
@@ -611,6 +613,10 @@ function App() {
       && (departmentAccess.access_level === 'department_manager'
         || (departmentAccess.subsection === 'bar' && departmentAccess.permissions.includes('content.manage'))))
   const canManageDining = canEditDiningRestaurant || canEditDiningBar
+  const canManageGallery = isGeneralManager
+    || (departmentAccess?.department === 'sales_marketing'
+      && (departmentAccess.access_level === 'department_manager'
+        || (departmentAccess.subsection === 'digital_marketing' && departmentAccess.permissions.includes('gallery.manage'))))
   const spaAccessFor = (subsection: string) => isGeneralManager
     || (departmentAccess?.department === 'spa_wellness'
       && (departmentAccess.access_level === 'department_manager'
@@ -1077,11 +1083,12 @@ function App() {
           })}
         </nav>
         {(!isSpaWellnessMember || isWorkspaceAdmin || canManageSpa) && <>
-          <div className="nav-caption tools-caption">{isWorkspaceAdmin || canManageSpa ? 'MANAGE' : 'SUPPORT'}</div>
+          <div className="nav-caption tools-caption">{isWorkspaceAdmin || canManageSpa || canManageGallery ? 'MANAGE' : 'SUPPORT'}</div>
           <nav className="main-nav" aria-label="Management navigation">
             {isWorkspaceAdmin && <button className={`nav-item ${activePage === 'Settings' ? 'nav-item-active' : ''}`} onClick={() => setActivePage('Settings')}><Settings2 size={17} /><span>Settings</span></button>}
             {canManageDining && <button className="nav-item" onClick={() => setRestaurantSetupOpen(true)}><Coffee size={17} /><span>Restaurant & Bar content</span></button>}
             {canManageSpa && <button className="nav-item" onClick={() => setSpaSetupOpen(true)}><Sparkles size={17} /><span>Spa & Wellness content</span></button>}
+            {canManageGallery && <button className="nav-item" onClick={() => setGallerySetupOpen(true)}><Images size={17} /><span>Gallery & media</span></button>}
             <button className="nav-item" onClick={() => setModal('help')}><CircleHelp size={17} /><span>Help & support</span></button>
           </nav>
         </>}
@@ -1152,6 +1159,13 @@ function App() {
         session={session}
         access={spaEditorAccess}
         onClose={() => setSpaSetupOpen(false)}
+      />}
+      {gallerySetupOpen && activeHotelId && <GallerySetupModal
+        hotelId={activeHotelId}
+        session={session}
+        canManage={canManageGallery}
+        canPublish={Boolean(isGeneralManager)}
+        onClose={() => setGallerySetupOpen(false)}
       />}
       {actionRequest && <ActionModal action={actionRequest} onClose={() => setActionRequest(null)} />}
     </div>
@@ -2660,6 +2674,179 @@ function ActivityItem({ icon, tone, title, subtitle, time }: { icon: ReactNode; 
   return <div className="activity-item"><span className={`activity-icon ${tone}`}>{icon}</span><div><strong>{title}</strong><small>{subtitle}</small></div><span className="activity-time">{time}</span></div>
 }
 
+function GallerySetupModal({ hotelId, session, canManage, canPublish, onClose }: {
+  hotelId: string
+  session: Session | null
+  canManage: boolean
+  canPublish: boolean
+  onClose: () => void
+}) {
+  const [items, setItems] = useState<GalleryItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
+  const [updatingId, setUpdatingId] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [publishImmediately, setPublishImmediately] = useState(false)
+  const categories = [
+    ['architecture', 'Architecture & spaces'],
+    ['rooms', 'Rooms & suites'],
+    ['dining', 'Restaurant & bar'],
+    ['spa', 'Spa & wellness'],
+    ['experiences', 'Hotel experiences'],
+    ['events', 'Events & gatherings'],
+    ['destination', 'Destination'],
+  ] as const
+
+  async function loadItems() {
+    if (!supabase || !session) {
+      setError('Sign in to the hotel workspace to manage gallery media.')
+      setLoading(false)
+      return
+    }
+    const client = supabase
+    const { data, error: loadError } = await client
+      .from('hotel_gallery_items')
+      .select('id, storage_path, media_type, category, title, caption, alt_text, active')
+      .eq('hotel_id', hotelId)
+      .order('created_at', { ascending: false })
+    if (loadError) {
+      setError(`Could not load gallery media: ${loadError.message}`)
+      setLoading(false)
+      return
+    }
+    setItems((data ?? []).map((item) => ({
+      id: item.id,
+      src: client.storage.from('hotel-public-media').getPublicUrl(item.storage_path).data.publicUrl,
+      mediaType: item.media_type,
+      category: item.category,
+      title: item.title,
+      caption: item.caption,
+      altText: item.alt_text,
+      published: item.active,
+    })))
+    setLoading(false)
+  }
+
+  useEffect(() => { void loadItems() }, [hotelId, session])
+
+  async function uploadMedia(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !session || !canManage) {
+      setError('You do not have permission to upload hotel gallery media.')
+      return
+    }
+    const client = supabase
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const file = data.get('mediaFile')
+    if (!(file instanceof File) || file.size === 0) {
+      setError('Choose an image or video file to upload.')
+      return
+    }
+    const imageTypes = ['image/jpeg', 'image/png', 'image/webp']
+    const videoTypes = ['video/mp4', 'video/webm']
+    if (![...imageTypes, ...videoTypes].includes(file.type)) {
+      setError('Use a JPG, PNG, WebP, MP4, or WebM file.')
+      return
+    }
+    const limit = videoTypes.includes(file.type) ? 100 * 1024 * 1024 : 15 * 1024 * 1024
+    if (file.size > limit) {
+      setError(videoTypes.includes(file.type) ? 'Videos must be 100 MB or smaller.' : 'Images must be 15 MB or smaller.')
+      return
+    }
+    const extension = file.name.split('.').pop()?.toLowerCase() || ''
+    const storagePath = `${hotelId}/gallery/${crypto.randomUUID()}.${extension}`
+    setUploading(true)
+    setError('')
+    setNotice('')
+    const { error: uploadError } = await client.storage.from('hotel-public-media')
+      .upload(storagePath, file, { contentType: file.type, upsert: false })
+    if (uploadError) {
+      setError(`Could not upload this file: ${uploadError.message}`)
+      setUploading(false)
+      return
+    }
+    const { data: item, error: insertError } = await client.from('hotel_gallery_items').insert({
+      hotel_id: hotelId,
+      storage_path: storagePath,
+      media_type: videoTypes.includes(file.type) ? 'video' : 'image',
+      category: String(data.get('category')),
+      title: String(data.get('title')).trim(),
+      caption: String(data.get('caption') ?? '').trim(),
+      alt_text: String(data.get('altText')).trim(),
+      active: canPublish && publishImmediately,
+      uploaded_by: session.user.id,
+    }).select('id, storage_path, media_type, category, title, caption, alt_text, active').single()
+    if (insertError) {
+      const { error: cleanupError } = await client.storage.from('hotel-public-media').remove([storagePath])
+      setError(`The file uploaded but its gallery details could not be saved: ${insertError.message}${cleanupError ? ' The uploaded file could not be removed; contact the hotel administrator.' : ''}`)
+      setUploading(false)
+      return
+    }
+    setItems((current) => [{
+      id: item.id,
+      src: client.storage.from('hotel-public-media').getPublicUrl(item.storage_path).data.publicUrl,
+      mediaType: item.media_type,
+      category: item.category,
+      title: item.title,
+      caption: item.caption,
+      altText: item.alt_text,
+      published: item.active,
+    }, ...current])
+    form.reset()
+    setPublishImmediately(false)
+    setNotice(item.active ? 'Media uploaded and published on the hotel gallery.' : 'Media uploaded as a private draft for General Manager review.')
+    setUploading(false)
+  }
+
+  async function updatePublication(item: GalleryItem) {
+    if (!supabase || !canPublish) return
+    const client = supabase
+    setUpdatingId(item.id)
+    setError('')
+    setNotice('')
+    const { data, error: updateError } = await client.from('hotel_gallery_items')
+      .update({ active: !item.published })
+      .eq('hotel_id', hotelId)
+      .eq('id', item.id)
+      .select('active')
+      .single()
+    if (updateError) {
+      setError(`Could not ${item.published ? 'unpublish' : 'publish'} this gallery item: ${updateError.message}`)
+    } else {
+      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, published: data.active } : entry))
+      setNotice(data.active ? 'Gallery item published.' : 'Gallery item removed from the public gallery.')
+    }
+    setUpdatingId('')
+  }
+
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="modal-card gallery-setup-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-setup-title">
+      <div className="modal-header"><div><span className="eyebrow">SALES & MARKETING · HOTEL MEDIA</span><h2 id="gallery-setup-title">Gallery & media</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
+      <p className="modal-description">Upload approved hotel photography and short films, organize them by experience, and add accessible descriptions. Marketing drafts remain private until the General Manager publishes them.</p>
+      <form className="gallery-upload-form" onSubmit={(event) => void uploadMedia(event)}>
+        {error && <div className="inline-error" role="alert">{error}</div>}
+        {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
+        <label className="gallery-file-field">Choose a hotel image or video<input name="mediaFile" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" required disabled={uploading} /><small>JPG, PNG, WebP up to 15 MB · MP4 or WebM up to 100 MB</small></label>
+        <label>Gallery collection<select name="category" defaultValue="architecture" disabled={uploading}>{categories.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+        <label>Title<input name="title" maxLength={120} required placeholder="A short, considered title" disabled={uploading} /></label>
+        <label>Accessible description<input name="altText" maxLength={240} required placeholder="Describe what the image or film shows" disabled={uploading} /></label>
+        <label className="gallery-upload-full">Caption <span className="booking-field-optional">Optional</span><textarea name="caption" rows={2} maxLength={500} placeholder="A brief line of editorial context" disabled={uploading} /></label>
+        {canPublish && <label className="gallery-publish-toggle"><input type="checkbox" checked={publishImmediately} onChange={(event) => setPublishImmediately(event.target.checked)} disabled={uploading} /> Publish this item as soon as it uploads</label>}
+        <div className="booking-form-note gallery-upload-full"><ShieldCheck size={16} /> Only hotel-approved media should be uploaded. Supported files are publicly accessible after publishing.</div>
+        <button type="submit" className="button button-primary gallery-upload-full" disabled={uploading || !canManage}>{uploading ? 'Uploading media…' : <><Images size={15} /> Upload to gallery</>}</button>
+      </form>
+      <div className="gallery-library-heading"><div><h3>Media library</h3><p>{items.filter((item) => item.published).length} published · {items.filter((item) => !item.published).length} drafts</p></div></div>
+      {loading ? <div className="page-empty-state" role="status"><p>Loading gallery library…</p></div> : items.length === 0 ? <div className="page-empty-state"><Images size={22} /><p>No gallery media has been uploaded yet.</p></div> : <div className="gallery-library-list">{items.map((item) => <article className="gallery-library-item" key={item.id}>
+        <div className="gallery-library-preview">{item.mediaType === 'video' ? <video src={item.src} muted playsInline preload="metadata" /> : <img src={item.src} alt="" />}</div>
+        <div className="gallery-library-copy"><span>{categories.find(([value]) => value === item.category)?.[1] ?? item.category} · {item.mediaType}</span><strong>{item.title}</strong><small>{item.caption || item.altText}</small><em className={item.published ? 'gallery-status-live' : 'gallery-status-draft'}>{item.published ? 'Published' : 'Private draft'}</em></div>
+        {canPublish && <button className="button button-outline" type="button" disabled={updatingId === item.id} onClick={() => void updatePublication(item)}>{updatingId === item.id ? 'Saving…' : item.published ? 'Unpublish' : 'Publish'}</button>}
+      </article>)}</div>}
+    </section>
+  </div>
+}
+
 function ReservationModal({ onClose, onSubmit, rooms, isSaving, serverError }: { onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>; rooms?: RoomOption[]; isSaving: boolean; serverError: string }) {
   const [error, setError] = useState('')
   async function validateAndSubmit(event: FormEvent<HTMLFormElement>) {
@@ -2812,6 +2999,12 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [spaProfileLoading, setSpaProfileLoading] = useState(false)
   const [spaProfileError, setSpaProfileError] = useState('')
   const [activeSpaPhotoIndex, setActiveSpaPhotoIndex] = useState(0)
+  const [galleryItems, setGalleryItems] = useState<GalleryItem[]>([])
+  const [galleryMode, setGalleryMode] = useState<'live' | 'preview'>('preview')
+  const [galleryLoading, setGalleryLoading] = useState(false)
+  const [galleryError, setGalleryError] = useState('')
+  const [activeGalleryCategory, setActiveGalleryCategory] = useState('all')
+  const [selectedGalleryItem, setSelectedGalleryItem] = useState<GalleryItem | null>(null)
   const [roomDataMode, setRoomDataMode] = useState<'live' | 'preview' | 'offline'>('preview')
   const [availability, setAvailability] = useState<PublicAvailability | null>(null)
   const [searching, setSearching] = useState(false)
@@ -2956,6 +3149,15 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   }, [pathname, pageRequestNonce])
 
   useEffect(() => {
+    if (!selectedGalleryItem) return
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setSelectedGalleryItem(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [selectedGalleryItem])
+
+  useEffect(() => {
     if (pathname !== '/restaurant') {
       setRestaurantProfileError('')
       setRestaurantProfileLoading(false)
@@ -3027,6 +3229,36 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       })
       .finally(() => {
         if (active) setSpaProfileLoading(false)
+      })
+    return () => { active = false }
+  }, [pathname, pageRequestNonce])
+
+  useEffect(() => {
+    if (pathname !== '/gallery') {
+      setGalleryLoading(false)
+      setGalleryError('')
+      setSelectedGalleryItem(null)
+      return
+    }
+    let active = true
+    setGalleryLoading(true)
+    setGalleryError('')
+    fetch('/api/public/gallery')
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Hotel gallery is temporarily unavailable.')
+        return response.json() as Promise<{ mode?: 'live' | 'preview'; items?: GalleryItem[] }>
+      })
+      .then((result) => {
+        if (!active) return
+        if (!Array.isArray(result.items)) throw new Error('The gallery service returned an invalid response.')
+        setGalleryItems(result.items)
+        setGalleryMode(result.mode === 'live' ? 'live' : 'preview')
+      })
+      .catch((error: unknown) => {
+        if (active) setGalleryError(error instanceof Error ? error.message : 'Hotel gallery could not be loaded.')
+      })
+      .finally(() => {
+        if (active) setGalleryLoading(false)
       })
     return () => { active = false }
   }, [pathname, pageRequestNonce])
@@ -3774,7 +4006,28 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       <section className="restaurant-endnote"><span className="public-eyebrow"><i /> GOOD THINGS, TAKEN AT YOUR PACE</span><p>For menus, table reservations, dietary requests, and current availability, our team will be glad to help.</p>{routeLink('/enquiry?topic=restaurant', <>Make a dining enquiry <ArrowRight size={15} /></>, 'public-book-link')}</section>
     </main>}
     {pathname === '/spa' && <SpaWellnessPage profile={spaProfile} photos={spaPhotos} activePhotoIndex={activeSpaPhotoIndex} onPhotoChange={setActiveSpaPhotoIndex} loading={spaProfileLoading} error={spaProfileError} onRetry={() => setPageRequestNonce((nonce) => nonce + 1)} hotelName={hotelProfile.name} routeLink={routeLink} />}
-    {pathname === '/gallery' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> A CLOSER LOOK</span><h1>The Velvet House<br /><em>in moments.</em></h1><p>Explore the spaces and details that shape a more thoughtful stay.</p></div><div className="editorial-gallery-grid gallery-grid"><div className="public-room-one" role="img" aria-label="The Garden Room" /><div className="public-room-two" role="img" aria-label="The Terrace Suite" /><div className="public-room-three" role="img" aria-label="The Velvet Residence" /><div className="home-experience-image" role="img" aria-label="Hotel exterior and grounds" /></div>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={15} /></>, 'public-book-link')}</main>}
+    {pathname === '/gallery' && <main className="public-page editorial-page cappa-gallery-page">
+      <div className="public-page-heading"><span className="public-eyebrow"><i /> A CLOSER LOOK · THE VELVET HOUSE</span><h1>Moments, <em>beautifully kept.</em></h1><p>A visual journey through our spaces, experiences, and the details that make a stay feel personal.</p></div>
+      {!galleryLoading && !galleryError && galleryMode === 'preview' && <div className="cappa-gallery-preview-note"><ShieldCheck size={15} /> Representative preview imagery · approved hotel media will appear here after publication.</div>}
+      <div className="cappa-gallery-toolbar"><div className="cappa-gallery-filters" role="group" aria-label="Filter gallery by category">{[
+        ['all', 'All'], ['architecture', 'Architecture'], ['rooms', 'Rooms'], ['dining', 'Dining'], ['spa', 'Spa & Wellness'], ['experiences', 'Experiences'], ['events', 'Events'], ['destination', 'Destination'],
+      ].map(([category, label]) => <button key={category} type="button" className={activeGalleryCategory === category ? 'active' : ''} aria-pressed={activeGalleryCategory === category} onClick={() => setActiveGalleryCategory(category)}>{label}</button>)}</div><span className="cappa-gallery-count">{galleryItems.filter((item) => activeGalleryCategory === 'all' || item.category === activeGalleryCategory).length} MOMENTS</span></div>
+      {galleryLoading && <div className="page-empty-state cappa-gallery-state" role="status"><span className="public-eyebrow"><i /> THE GALLERY</span><h2>Gathering the moments.</h2><p>Loading hotel photography and films…</p></div>}
+      {galleryError && <div className="page-empty-state cappa-gallery-state" role="alert"><CircleHelp size={25} /><h2>The gallery could not be loaded</h2><p>{galleryError}</p><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
+      {!galleryLoading && !galleryError && galleryItems.length === 0 && <div className="page-empty-state cappa-gallery-state"><Images size={25} /><h2>New moments are on their way.</h2><p>The hotel has not published any gallery photography or films yet.</p></div>}
+      {!galleryLoading && !galleryError && galleryItems.length > 0 && <div className="cappa-gallery-masonry">{galleryItems.filter((item) => activeGalleryCategory === 'all' || item.category === activeGalleryCategory).map((item, index) => <button className={`cappa-gallery-card cappa-gallery-card-${index % 5}`} key={item.id} type="button" onClick={() => setSelectedGalleryItem(item)} aria-label={`View ${item.mediaType}: ${item.title}`}>
+        <span className="cappa-gallery-media">{item.mediaType === 'video' ? <video src={item.src} muted playsInline preload="metadata" aria-label={item.altText} /> : <img src={item.src} alt={item.altText} loading="lazy" />}</span>
+        <span className="cappa-gallery-overlay"><span className="cappa-gallery-category">{item.category.replaceAll('_', ' ')}</span><strong>{item.title}</strong>{item.caption && <span className="cappa-gallery-caption">{item.caption}</span>}<span className="cappa-gallery-open">{item.mediaType === 'video' ? <Play size={16} /> : <ExternalLink size={16} />}</span></span>
+      </button>)}</div>}
+      <section className="cappa-gallery-endnote"><span className="public-eyebrow"><i /> FIND YOUR OWN MOMENT</span><h2>Some things are best<br /><em>experienced in person.</em></h2>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={15} /></>, 'public-book-link')}</section>
+    </main>}
+    {pathname === '/gallery' && selectedGalleryItem && <div className="cappa-gallery-lightbox" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedGalleryItem(null) }}>
+      <section className="cappa-gallery-dialog" role="dialog" aria-modal="true" aria-label={`${selectedGalleryItem.title} gallery item`}>
+        <button className="cappa-gallery-close" type="button" aria-label="Close gallery viewer" onClick={() => setSelectedGalleryItem(null)}><X size={20} /></button>
+        {selectedGalleryItem.mediaType === 'video' ? <video src={selectedGalleryItem.src} controls autoPlay playsInline aria-label={selectedGalleryItem.altText} /> : <img src={selectedGalleryItem.src} alt={selectedGalleryItem.altText} />}
+        <div className="cappa-gallery-dialog-caption"><span>{selectedGalleryItem.category.replaceAll('_', ' ')}</span><strong>{selectedGalleryItem.title}</strong>{selectedGalleryItem.caption && <p>{selectedGalleryItem.caption}</p>}</div>
+      </section>
+    </div>}
     {pathname === '/testimonials' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> GUEST STORIES</span><h1>Every stay has<br /><em>a story.</em></h1><p>We value the trust guests place in us and the feedback that helps us do better.</p></div><div className="editorial-content"><h2>Guest reviews</h2><p>Verified guest reviews have not yet been connected to this website. We do not publish sample or unverified testimonials as real feedback.</p>{routeLink('/booking', <>Plan a stay <ArrowRight size={15} /></>, 'public-book-link')}</div></main>}
     {pathname === '/news' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET JOURNAL</span><h1>Notes on the art<br />of <em>staying.</em></h1><p>Stories, local guides, and thoughtful details from The Velvet House.</p></div><div className="page-empty-state"><FileBarChart size={25} /><h2>Our journal is on its way</h2><p>There are no published stories yet. Check back soon for hotel and destination updates.</p>{routeLink('/experience', 'Discover the experience', 'public-book-link')}</div></main>}
     {pathname === '/experience' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><h1>Good hospitality<br /><em>is a feeling.</em></h1><p>A quieter kind of luxury, shaped around the moments that make a stay memorable.</p></div><div className="editorial-content"><h2>Thoughtful, never overdone.</h2><p>From a warm welcome after a long journey to the calm of a well-prepared room, The Velvet House is designed to make it easier to slow down and feel at home.</p><p>Our team is here to help you make the most of your time in Lagos. Guest services and in-stay requests are available through the secure guest dashboard during an active, verified stay.</p>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={16} /></>, 'public-book-link')}</div></main>}

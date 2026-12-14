@@ -89,6 +89,16 @@ const previewSpaProfile = {
   imagePaths: [],
   published: false,
 }
+const previewGalleryItems = [
+  { id: 'preview-architecture', src: '/images/rooms/rooms-banner.jpg', mediaType: 'image', category: 'architecture', title: 'A considered welcome', caption: 'An inviting first impression, shaped by quiet details.', altText: 'Warm, carefully composed hotel interior', published: true },
+  { id: 'preview-garden-room', src: '/images/rooms/garden-room.jpg', mediaType: 'image', category: 'rooms', title: 'The Garden Room', caption: 'A restful retreat with a softer view.', altText: 'The Garden Room guest accommodation', published: true },
+  { id: 'preview-terrace-suite', src: '/images/rooms/terrace-suite.jpg', mediaType: 'image', category: 'rooms', title: 'The Terrace Suite', caption: 'Room to linger, from morning through evening.', altText: 'The Terrace Suite guest accommodation', published: true },
+  { id: 'preview-dining', src: '/images/rooms/service-breakfast.jpg', mediaType: 'image', category: 'dining', title: 'A slower morning', caption: 'Thoughtful touches for an easy start to the day.', altText: 'Breakfast service prepared for hotel guests', published: true },
+  { id: 'preview-wellness', src: '/images/rooms/service-refreshments.jpg', mediaType: 'image', category: 'spa', title: 'A moment to reset', caption: 'Space to pause and make the stay your own.', altText: 'A quiet moment during a hotel stay', published: true },
+  { id: 'preview-residence', src: '/images/rooms/velvet-residence-lounge.jpg', mediaType: 'image', category: 'experiences', title: 'Room to gather', caption: 'Comfortable corners for time well spent.', altText: 'The Velvet Residence lounge', published: true },
+  { id: 'preview-terrace', src: '/images/rooms/terrace-suite-view.jpg', mediaType: 'image', category: 'destination', title: 'A change of pace', caption: 'A glimpse of the city beyond the hotel.', altText: 'View from a hotel guest room', published: true },
+  { id: 'preview-suite-detail', src: '/images/rooms/garden-room-detail.jpg', mediaType: 'image', category: 'architecture', title: 'The thoughtful details', caption: 'A closer look at the details that make a stay.', altText: 'Thoughtful detail in a guest room', published: true },
+]
 
 const publicPages = [
   { label: 'About', path: '/about' },
@@ -1511,6 +1521,35 @@ async function handleApiRequest(request, response) {
           imagePaths: data.image_paths || [],
           published: true,
         },
+      })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/public/gallery') {
+      if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', configured: false, items: previewGalleryItems })
+      const { hotel, error: hotelError } = await loadPublishedHotel()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
+      if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
+      const { data, error } = await supabase
+        .from('hotel_gallery_items')
+        .select('id, storage_path, media_type, category, title, caption, alt_text')
+        .eq('hotel_id', hotelId)
+        .eq('active', true)
+        .order('sort_order')
+        .order('created_at', { ascending: false })
+      if (error) return sendJson(response, 502, { error: 'Could not load the published hotel gallery.' })
+      return sendJson(response, 200, {
+        mode: 'live',
+        configured: true,
+        items: (data || []).map((item) => ({
+          id: item.id,
+          src: supabase.storage.from('hotel-public-media').getPublicUrl(item.storage_path).data.publicUrl,
+          mediaType: item.media_type,
+          category: item.category,
+          title: item.title,
+          caption: item.caption,
+          altText: item.alt_text,
+          published: true,
+        })),
       })
     }
 
