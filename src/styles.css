@@ -815,6 +815,7 @@ a { color: inherit; }
 .gallery-library-heading { display: flex; align-items: end; justify-content: space-between; margin: 24px 0 12px; }
 .gallery-library-heading h3 { margin: 0 0 4px; color: #344639; font-family: var(--serif); font-size: 23px; font-weight: 400; }
 .gallery-library-heading p { margin: 0; color: #7d8277; font-size: 10px; }
+.gallery-management-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; padding: 11px 13px; border: 1px solid #e8c9c4; background: #fff7f5; color: #94483f; font-size: 11px; line-height: 1.5; }
 .gallery-library-list { display: grid; gap: 9px; }
 .gallery-library-item { display: grid; grid-template-columns: 86px minmax(0, 1fr) auto; align-items: center; gap: 13px; padding: 10px; border: 1px solid #e5e1d8; background: #fffefa; }
 .gallery-library-preview { width: 86px; height: 67px; overflow: hidden; background: #e6e2d8; }
@@ -842,6 +843,7 @@ a { color: inherit; }
 .public-site[data-theme="night"] .gallery-library-heading h3, .public-site[data-theme="night"] .gallery-library-copy strong { color: #e6e9e1; }
 .public-site[data-theme="night"] .gallery-library-item { border-color: #344438; background: #1c2921; }
 .public-site[data-theme="night"] .gallery-library-copy small, .public-site[data-theme="night"] .gallery-library-heading p { color: #b2bdb1; }
+.public-site[data-theme="night"] .gallery-management-error { border-color: #68443f; background: #2a1c1a; color: #f0b5aa; }
 @media (max-width: 900px) {
   .cappa-gallery-banner { min-height: 340px; padding: 0 6% 54px; }
   .cappa-gallery-image-grid, .cappa-gallery-video-grid { gap: 18px; }

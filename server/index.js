@@ -1527,8 +1527,8 @@ async function handleApiRequest(request, response) {
     if (method === 'GET' && url.pathname === '/api/public/gallery') {
       if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', configured: false, items: previewGalleryItems })
       const { hotel, error: hotelError } = await loadPublishedHotel()
-      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
-      if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
+      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.', hint: 'Check the Supabase connection and configured hotel ID.' })
+      if (!hotel) return sendJson(response, 200, { mode: 'preview', configured: true, items: previewGalleryItems })
       const { data, error } = await supabase
         .from('hotel_gallery_items')
         .select('id, storage_path, media_type, category, title, caption, alt_text')
@@ -1536,7 +1536,10 @@ async function handleApiRequest(request, response) {
         .eq('active', true)
         .order('sort_order')
         .order('created_at', { ascending: false })
-      if (error) return sendJson(response, 502, { error: 'Could not load the published hotel gallery.' })
+      if (error) return sendJson(response, 502, {
+        error: 'Could not load the published hotel gallery.',
+        hint: 'Confirm the hotel gallery migration is applied and the public media bucket is configured.',
+      })
       return sendJson(response, 200, {
         mode: 'live',
         configured: true,

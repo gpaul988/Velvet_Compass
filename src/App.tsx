@@ -2715,27 +2715,33 @@ function GallerySetupModal({ hotelId, session, canManage, canPublish, initialSec
       return
     }
     const client = supabase
-    const { data, error: loadError } = await client
-      .from('hotel_gallery_items')
-      .select('id, storage_path, media_type, category, title, caption, alt_text, active')
-      .eq('hotel_id', hotelId)
-      .order('created_at', { ascending: false })
-    if (loadError) {
-      setError(`Could not load gallery media: ${loadError.message}`)
+    setLoading(true)
+    setError('')
+    try {
+      const { data, error: loadError } = await client
+        .from('hotel_gallery_items')
+        .select('id, storage_path, media_type, category, title, caption, alt_text, active')
+        .eq('hotel_id', hotelId)
+        .order('created_at', { ascending: false })
+      if (loadError) {
+        setError(`Could not load gallery media: ${loadError.message}`)
+        return
+      }
+      setItems((data ?? []).map((item) => ({
+        id: item.id,
+        src: client.storage.from('hotel-public-media').getPublicUrl(item.storage_path).data.publicUrl,
+        mediaType: item.media_type,
+        category: item.category,
+        title: item.title,
+        caption: item.caption,
+        altText: item.alt_text,
+        published: item.active,
+      })))
+    } catch (loadError) {
+      setError(`Could not load gallery media: ${loadError instanceof Error ? loadError.message : 'Unexpected network error.'}`)
+    } finally {
       setLoading(false)
-      return
     }
-    setItems((data ?? []).map((item) => ({
-      id: item.id,
-      src: client.storage.from('hotel-public-media').getPublicUrl(item.storage_path).data.publicUrl,
-      mediaType: item.media_type,
-      category: item.category,
-      title: item.title,
-      caption: item.caption,
-      altText: item.alt_text,
-      published: item.active,
-    })))
-    setLoading(false)
   }
 
   useEffect(() => { void loadItems() }, [hotelId, session])
@@ -2771,44 +2777,59 @@ function GallerySetupModal({ hotelId, session, canManage, canPublish, initialSec
     setUploading(true)
     setError('')
     setNotice('')
-    const { error: uploadError } = await client.storage.from('hotel-public-media')
-      .upload(storagePath, file, { contentType: file.type, upsert: false })
-    if (uploadError) {
-      setError(`Could not upload this file: ${uploadError.message}`)
+    let uploaded = false
+    try {
+      const { error: uploadError } = await client.storage.from('hotel-public-media')
+        .upload(storagePath, file, { contentType: file.type, upsert: false })
+      if (uploadError) {
+        setError(`Could not upload this ${activeSection}: ${uploadError.message}`)
+        return
+      }
+      uploaded = true
+      const { data: item, error: insertError } = await client.from('hotel_gallery_items').insert({
+        hotel_id: hotelId,
+        storage_path: storagePath,
+        media_type: activeSection,
+        category: String(data.get('category')),
+        title: String(data.get('title')).trim(),
+        caption: String(data.get('caption') ?? '').trim(),
+        alt_text: String(data.get('altText')).trim(),
+        active: canPublish && publishImmediately,
+        uploaded_by: session.user.id,
+      }).select('id, storage_path, media_type, category, title, caption, alt_text, active').single()
+      if (insertError) {
+        const { error: cleanupError } = await client.storage.from('hotel-public-media').remove([storagePath])
+        setError(`The ${activeSection} uploaded but its gallery details could not be saved: ${insertError.message}${cleanupError ? ' The uploaded file could not be removed; contact the hotel administrator.' : ''}`)
+        return
+      }
+      setItems((current) => [{
+        id: item.id,
+        src: client.storage.from('hotel-public-media').getPublicUrl(item.storage_path).data.publicUrl,
+        mediaType: item.media_type,
+        category: item.category,
+        title: item.title,
+        caption: item.caption,
+        altText: item.alt_text,
+        published: item.active,
+      }, ...current])
+      uploaded = false
+      form.reset()
+      setPublishImmediately(false)
+      setNotice(item.active ? `${activeSection === 'image' ? 'Image' : 'Video'} uploaded and published on the hotel gallery.` : `${activeSection === 'image' ? 'Image' : 'Video'} uploaded as a private draft for General Manager review.`)
+    } catch (uploadError) {
+      let cleanupMessage = ''
+      if (uploaded) {
+        try {
+          const { error: cleanupError } = await client.storage.from('hotel-public-media').remove([storagePath])
+          if (cleanupError) cleanupMessage = ` The uploaded file could not be removed (${cleanupError.message}); contact the hotel administrator.`
+        } catch (cleanupError) {
+          cleanupMessage = ` The uploaded file could not be removed (${cleanupError instanceof Error ? cleanupError.message : 'unexpected cleanup error'}); contact the hotel administrator.`
+        }
+      }
+      setError(`Could not complete the ${activeSection} upload: ${uploadError instanceof Error ? uploadError.message : 'Unexpected network error.'}${cleanupMessage}`)
+    } finally {
       setUploading(false)
-      return
     }
-    const { data: item, error: insertError } = await client.from('hotel_gallery_items').insert({
-      hotel_id: hotelId,
-      storage_path: storagePath,
-      media_type: activeSection,
-      category: String(data.get('category')),
-      title: String(data.get('title')).trim(),
-      caption: String(data.get('caption') ?? '').trim(),
-      alt_text: String(data.get('altText')).trim(),
-      active: canPublish && publishImmediately,
-      uploaded_by: session.user.id,
-    }).select('id, storage_path, media_type, category, title, caption, alt_text, active').single()
-    if (insertError) {
-      const { error: cleanupError } = await client.storage.from('hotel-public-media').remove([storagePath])
-      setError(`The file uploaded but its gallery details could not be saved: ${insertError.message}${cleanupError ? ' The uploaded file could not be removed; contact the hotel administrator.' : ''}`)
-      setUploading(false)
-      return
-    }
-    setItems((current) => [{
-      id: item.id,
-      src: client.storage.from('hotel-public-media').getPublicUrl(item.storage_path).data.publicUrl,
-      mediaType: item.media_type,
-      category: item.category,
-      title: item.title,
-      caption: item.caption,
-      altText: item.alt_text,
-      published: item.active,
-    }, ...current])
-    form.reset()
-    setPublishImmediately(false)
-    setNotice(item.active ? 'Media uploaded and published on the hotel gallery.' : 'Media uploaded as a private draft for General Manager review.')
-    setUploading(false)
   }
 
   async function updatePublication(item: GalleryItem) {
@@ -2817,25 +2838,30 @@ function GallerySetupModal({ hotelId, session, canManage, canPublish, initialSec
     setUpdatingId(item.id)
     setError('')
     setNotice('')
-    const { data, error: updateError } = await client.from('hotel_gallery_items')
-      .update({ active: !item.published })
-      .eq('hotel_id', hotelId)
-      .eq('id', item.id)
-      .select('active')
-      .single()
-    if (updateError) {
-      setError(`Could not ${item.published ? 'unpublish' : 'publish'} this gallery item: ${updateError.message}`)
-    } else {
-      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, published: data.active } : entry))
-      setNotice(data.active ? 'Gallery item published.' : 'Gallery item removed from the public gallery.')
+    try {
+      const { data, error: updateError } = await client.from('hotel_gallery_items')
+        .update({ active: !item.published })
+        .eq('hotel_id', hotelId)
+        .eq('id', item.id)
+        .select('active')
+        .single()
+      if (updateError) {
+        setError(`Could not ${item.published ? 'unpublish' : 'publish'} this gallery item: ${updateError.message}`)
+      } else {
+        setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, published: data.active } : entry))
+        setNotice(data.active ? 'Gallery item published.' : 'Gallery item removed from the public gallery.')
+      }
+    } catch (updateError) {
+      setError(`Could not ${item.published ? 'unpublish' : 'publish'} this gallery item: ${updateError instanceof Error ? updateError.message : 'Unexpected network error.'}`)
+    } finally {
+      setUpdatingId('')
     }
-    setUpdatingId('')
   }
 
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <section className="modal-card gallery-setup-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-setup-title">
-      <div className="modal-header"><div><span className="eyebrow">SALES & MARKETING · HOTEL MEDIA</span><h2 id="gallery-setup-title">Gallery & media</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
-      <p className="modal-description">The Sales & Marketing digital-media team manages hotel images and videos here. Uploads are separated by media type; drafts remain private until the General Manager publishes them.</p>
+      <div className="modal-header"><div><span className="eyebrow">SALES & MARKETING · DIGITAL MEDIA</span><h2 id="gallery-setup-title">Gallery {activeSection === 'image' ? 'images' : 'videos'}</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div>
+      <p className="modal-description">{activeSection === 'image' ? 'Upload and organize approved hotel photography.' : 'Upload and organize approved hotel films.'} Digital Marketing staff can prepare private drafts; only the General Manager can publish content to the public gallery.</p>
       <div className="gallery-section-tabs" role="tablist" aria-label="Manage gallery media">
         <button type="button" role="tab" aria-selected={activeSection === 'image'} className={activeSection === 'image' ? 'active' : ''} onClick={() => { setActiveSection('image'); setError(''); setNotice('') }}><Images size={15} /> Images</button>
         <button type="button" role="tab" aria-selected={activeSection === 'video'} className={activeSection === 'video' ? 'active' : ''} onClick={() => { setActiveSection('video'); setError(''); setNotice('') }}><Play size={15} /> Videos</button>
@@ -2853,6 +2879,7 @@ function GallerySetupModal({ hotelId, session, canManage, canPublish, initialSec
         <button type="submit" className="button button-primary gallery-upload-full" disabled={uploading || !canManage}>{uploading ? `Uploading ${activeSection}…` : <>{activeSection === 'image' ? <Images size={15} /> : <Play size={15} />} Upload {activeSection === 'image' ? 'image' : 'video'}</>}</button>
       </form>
       <div className="gallery-library-heading"><div><h3>{activeSection === 'image' ? 'Image library' : 'Video library'}</h3><p>{publishedCount} published · {draftCount} drafts</p></div></div>
+      {error && !loading && <div className="gallery-management-error" role="alert">{error}<button type="button" className="button button-outline" onClick={() => void loadItems()}>Retry</button></div>}
       {loading ? <div className="page-empty-state" role="status"><p>Loading {activeSection} library…</p></div> : sectionItems.length === 0 ? <div className="page-empty-state"><>{activeSection === 'image' ? <Images size={22} /> : <Play size={22} />}</><p>No {activeSection === 'image' ? 'images' : 'videos'} have been uploaded yet.</p></div> : <div className="gallery-library-list">{sectionItems.map((item) => <article className="gallery-library-item" key={item.id}>
         <div className="gallery-library-preview">{item.mediaType === 'video' ? <video src={item.src} muted playsInline preload="metadata" /> : <img src={item.src} alt="" />}</div>
         <div className="gallery-library-copy"><span>{categories.find(([value]) => value === item.category)?.[1] ?? item.category} · {item.mediaType}</span><strong>{item.title}</strong><small>{item.caption || item.altText}</small><em className={item.published ? 'gallery-status-live' : 'gallery-status-draft'}>{item.published ? 'Published' : 'Private draft'}</em></div>
@@ -3260,8 +3287,9 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     setGalleryError('')
     fetch('/api/public/gallery')
       .then(async (response) => {
-        if (!response.ok) throw new Error('Hotel gallery is temporarily unavailable.')
-        return response.json() as Promise<{ mode?: 'live' | 'preview'; items?: GalleryItem[] }>
+        const result = await response.json() as { mode?: 'live' | 'preview'; items?: GalleryItem[]; error?: string; hint?: string }
+        if (!response.ok) throw new Error([result.error || `Hotel gallery request failed (${response.status}).`, result.hint].filter(Boolean).join(' '))
+        return result
       })
       .then((result) => {
         if (!active) return
@@ -4041,7 +4069,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <div className="cappa-gallery-section-title"><span>Images</span><h2 id="gallery-images-heading">Image Gallery</h2></div>
           {!galleryLoading && !galleryError && galleryMode === 'preview' && <div className="cappa-gallery-preview-note"><ShieldCheck size={15} /> Representative preview photography · approved hotel images appear here after publication.</div>}
           {galleryLoading && <div className="cappa-gallery-state" role="status">Gathering hotel photography and films…</div>}
-          {galleryError && <div className="cappa-gallery-state" role="alert"><CircleHelp size={20} /><span>{galleryError}</span><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
+          {galleryError && <div className="cappa-gallery-state" role="alert"><CircleHelp size={20} /><span>Could not load gallery images: {galleryError}</span><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
           {!galleryLoading && !galleryError && <>
             {galleryItems.filter((item) => item.mediaType === 'image').length > 0
               ? <div className="cappa-gallery-image-grid">{galleryItems.filter((item) => item.mediaType === 'image').map((item, index) => <button className={`cappa-gallery-image-card cappa-gallery-image-card-${index % 8}`} key={item.id} type="button" onClick={() => setSelectedGalleryItem(item)} aria-label={`View image: ${item.title}`}>
@@ -4056,6 +4084,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       <section className="cappa-gallery-video-section" aria-labelledby="gallery-videos-heading">
         <div className="cappa-gallery-container">
           <div className="cappa-gallery-section-title"><span>Videos</span><h2 id="gallery-videos-heading">Video Gallery</h2></div>
+          {galleryLoading && <div className="cappa-gallery-state" role="status">Loading video gallery…</div>}
+          {galleryError && <div className="cappa-gallery-state" role="alert"><CircleHelp size={20} /><span>Could not load gallery videos: {galleryError}</span><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
           {!galleryLoading && !galleryError && <>
             {galleryItems.filter((item) => item.mediaType === 'video').length > 0
               ? <div className="cappa-gallery-video-grid">{galleryItems.filter((item) => item.mediaType === 'video').map((item, index) => {
