@@ -273,6 +273,21 @@ test('services, facilities, careers, and FAQs have dedicated API page routes', a
   assert.ok(pages[1].page.cards.every((card) => card.description.length >= 40))
   assert.equal(pages[2].page.empty.title, 'No open roles right now')
   assert.ok(pages[3].page.faqs.length >= 5)
+  assert.equal(pages[3].page.faqCategories.length, 9)
+  assert.ok(pages[3].page.faqCategories.every((category) => category.description.length >= 10 && category.items.length >= 4))
+  assert.ok(pages[3].page.faqCategories.reduce((total, category) => total + category.items.length, 0) >= 30)
+  assert.deepEqual(pages[3].page.faqCategories.map((category) => category.title), [
+    'Reservations & payments',
+    'Rooms & your stay',
+    'Restaurant, bar & dining',
+    'Spa, wellness, fitness & pool',
+    'Facilities & accessibility',
+    'Arrival, transport & Lagos',
+    'Guest services & hotel policies',
+    'Careers & recruitment',
+    'Privacy, digital access & contact',
+  ])
+  assert.ok(pages[3].page.faqCategories.every((category) => category.items.every((item) => item.question.length >= 8 && item.answer.length >= 20)))
 })
 
 test('public career application endpoint requires consent and reports an unconfigured service clearly', async () => {

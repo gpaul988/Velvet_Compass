@@ -112,6 +112,63 @@ const previewGalleryItems = [
   { id: 'preview-suite-detail', src: '/images/rooms/garden-room-detail.jpg', mediaType: 'image', category: 'architecture', title: 'The thoughtful details', caption: 'A closer look at the details that make a stay.', altText: 'Thoughtful detail in a guest room', published: true },
 ]
 
+const previewFaqCategories = [
+  { title: 'Reservations & payments', description: 'Planning a stay, rates, deposits, and booking changes.', items: [
+    { question: 'Does a booking enquiry confirm my reservation?', answer: 'No. An enquiry is a request for the hotel to review. Your stay is confirmed only when the hotel sends you a reservation confirmation.' },
+    { question: 'How can I check availability and rates?', answer: 'Use the booking search to explore rooms for your dates. Availability and prices are confirmed by the hotel; contact the team if live inventory is not shown.' },
+    { question: 'When will I be charged for my stay?', answer: 'Payment timing and accepted methods depend on the confirmed reservation terms. The enquiry form does not take payment; confirm any deposit or payment deadline with the hotel.' },
+    { question: 'How do I change or cancel a reservation?', answer: 'Contact the hotel using the details in your confirmation and include your reservation reference. Any cancellation terms are those stated in your confirmed booking.' },
+  ] },
+  { title: 'Rooms & your stay', description: 'Room features, occupancy, housekeeping, and guest access.', items: [
+    { question: 'What time are check-in and check-out?', answer: 'Please check your reservation confirmation or contact the hotel before travelling. Arrival and departure times can vary by reservation and have not been verified for this preview.' },
+    { question: 'Can I request an early check-in or late check-out?', answer: 'Requests depend on room readiness and availability. Contact the hotel in advance; any arrangement is subject to confirmation and may incur a charge.' },
+    { question: 'Can I request a particular room or accessibility feature?', answer: 'Share your needs when enquiring or contact the hotel before booking. The team will confirm which room features and arrangements are available for your dates.' },
+    { question: 'How do I request extra towels or room refresh service?', answer: 'During an active verified stay, send a request through your guest dashboard. You can also contact Guest Services for assistance.' },
+  ] },
+  { title: 'Restaurant, bar & dining', description: 'Dining options, in-room service, dietary requests, and opening hours.', items: [
+    { question: 'What dining options are available at the hotel?', answer: 'Visit Restaurant & Bar for the latest published information. Menus, service hours, and availability should be confirmed directly with the hotel.' },
+    { question: 'Is in-room dining available?', answer: 'In-room dining arrangements and hours can change. Contact Restaurant & Bar or Guest Services to confirm current availability and menu options.' },
+    { question: 'Can the restaurant accommodate dietary requirements?', answer: 'Please share dietary requirements with the team before ordering. The restaurant must confirm ingredients, allergen controls, and whether a request can be accommodated.' },
+    { question: 'Do I need to reserve a table?', answer: 'Table availability and booking arrangements depend on the service period. Contact the hotel to confirm whether a reservation is recommended.' },
+  ] },
+  { title: 'Spa, wellness, fitness & pool', description: 'Treatments, appointments, access, and facility availability.', items: [
+    { question: 'What spa treatments and wellness experiences can I book?', answer: 'Explore Spa & Wellness for current published experiences, then contact the team to confirm treatment details, prices, and appointment availability.' },
+    { question: 'Can non-residents use the spa, gym, or pool?', answer: 'Access rules may vary by facility and date. Please ask the hotel before visiting; access is not guaranteed unless the team confirms it.' },
+    { question: 'Should I book a treatment in advance?', answer: 'Advance booking is recommended where appointments are offered. Contact Spa & Wellness to check available times and any preparation guidance.' },
+    { question: 'Are children allowed in the pool or wellness areas?', answer: 'Age limits and supervision requirements vary by facility. Confirm the current policy with the hotel before planning your visit.' },
+  ] },
+  { title: 'Facilities & accessibility', description: 'Hotel amenities, practical access needs, and available equipment.', items: [
+    { question: 'Which facilities are available during my visit?', answer: 'The Facilities page lists hotel amenities, but hours and access may change. Contact the hotel to confirm availability for your dates.' },
+    { question: 'Does the hotel have Wi-Fi and parking?', answer: 'Please ask the hotel to confirm current Wi-Fi access, parking availability, any restrictions, and applicable charges before arrival.' },
+    { question: 'Can the hotel support mobility or other access needs?', answer: 'Contact the hotel before booking and describe the arrangements you need. The team can confirm specific room and public-area features; please do not assume a feature is available until confirmed.' },
+    { question: 'Are meeting or event spaces available?', answer: 'Contact the hotel with your event date, guest count, and setup requirements. The team will confirm suitable spaces, services, and availability.' },
+  ] },
+  { title: 'Arrival, transport & Lagos', description: 'Directions, airport transfers, concierge help, and local guidance.', items: [
+    { question: 'Where is the hotel located?', answer: 'The Velvet House is in Lagos, Nigeria. Confirm the exact street address and directions with the hotel before travelling; preview details may not include a verified address.' },
+    { question: 'Can the hotel arrange an airport transfer?', answer: 'Airport transfers are subject to availability and confirmation. Contact Guest Services with your flight details and passenger count to ask about arrangements and charges.' },
+    { question: 'Can the concierge recommend places to visit?', answer: 'Contact Guest Services for local guidance and help planning your visit. Recommendations, transport, and third-party services should be confirmed directly.' },
+    { question: 'When should I share my arrival details?', answer: 'Once your reservation is confirmed, contact the hotel with your expected arrival time and any transfer request so the team can advise on arrangements.' },
+  ] },
+  { title: 'Guest services & hotel policies', description: 'Special requests, safety, visitors, and service support.', items: [
+    { question: 'How do I make a special request before my stay?', answer: 'Use the Contact page or reply to your reservation correspondence. Include your reservation reference and ask the team to confirm whether the request can be accommodated.' },
+    { question: 'How can I contact the hotel during my stay?', answer: 'Guests with an active, verified reservation can use the secure guest dashboard for in-stay requests. For urgent matters, use the contact details provided by the hotel.' },
+    { question: 'What is the hotel’s smoking or visitor policy?', answer: 'Please ask the hotel for its current visitor, smoking, and conduct policies before your stay. Follow the terms supplied with your confirmed reservation.' },
+    { question: 'What should I do if I need urgent assistance?', answer: 'Contact hotel staff immediately using the on-property contact details. For an immediate emergency, contact the appropriate local emergency service.' },
+  ] },
+  { title: 'Careers & recruitment', description: 'Open roles, applications, and talent introductions.', items: [
+    { question: 'How do I apply for a current vacancy?', answer: 'Review the Careers page and use the application link on the role you are interested in. Submit the requested details and documents through the secure form.' },
+    { question: 'Can I introduce myself when there are no open roles?', answer: 'Yes. Select “Introduce Yourself” on the Careers page to share your experience and CV for consideration when a suitable future opportunity arises.' },
+    { question: 'Who can see my career application and documents?', answer: 'Career submissions are stored privately and are available only to authorized hotel Human Resources staff and the General Manager for recruitment review.' },
+    { question: 'When will I hear back about my application?', answer: 'The team usually reviews submissions within 5–7 business days, though timelines can vary. Only shortlisted candidates may receive a further response.' },
+  ] },
+  { title: 'Privacy, digital access & contact', description: 'Personal information, guest accounts, and getting additional help.', items: [
+    { question: 'How do I access the guest dashboard?', answer: 'Guest dashboard access requires an authenticated account linked to a verified reservation. The hotel provides account access as part of the confirmed booking process.' },
+    { question: 'How is my personal information used?', answer: 'Information is used to manage your enquiry or stay and is restricted according to the hotel platform’s access controls. Review the Privacy page and contact the hotel with privacy questions.' },
+    { question: 'What if I cannot sign in to my guest account?', answer: 'Use the account recovery option on the guest sign-in page. If you still need help, contact the hotel using the email associated with your reservation.' },
+    { question: 'I cannot find my answer. How can I reach the team?', answer: 'Send your question through the Contact page and choose the closest topic. Include only the details needed for the team to respond.' },
+  ] },
+]
+
 const publicPages = [
   { label: 'About', path: '/about' },
   { label: 'Rooms & Suites', path: '/rooms' },
@@ -197,20 +254,14 @@ const publicEditorialPages = {
     empty: { title: 'No open roles right now', description: 'Introduce yourself and share your résumé so the People & Culture team can consider your profile for future openings.' },
   },
   faqs: {
-    eyebrow: 'A FEW HELPFUL DETAILS',
-    title: 'Good to know, before you go.',
-    accent: 'before you go.',
-    intro: 'Clear answers make planning easier. Where hotel-specific details are not yet confirmed, we will say so rather than guess.',
+    eyebrow: 'YOUR STAY, CONSIDERED',
+    title: 'Everything worth knowing.',
+    accent: 'worth knowing.',
+    intro: 'Thoughtful answers for every part of your visit—from choosing a room to finding your way around. Hotel details that need confirmation are clearly identified, so you can plan with confidence.',
     sections: [],
     cards: [],
-    faqs: [
-      { question: 'Does submitting a booking enquiry confirm my stay?', answer: 'No. Your request is sent to the hotel for review. A reservation is confirmed only after the hotel responds and confirms it with you. No payment is taken through this enquiry form.' },
-      { question: 'How do I check room availability?', answer: 'Enter your dates and party details in the home page search. Live availability appears only when the hotel inventory connection is configured; otherwise, contact the hotel to confirm.' },
-      { question: 'When can I use the guest dashboard?', answer: 'Guest dashboard access requires an authenticated account linked to a verified reservation. In-stay services are available only during the active stay and end at scheduled checkout.' },
-      { question: 'Where is the hotel and what time is check-in?', answer: 'The exact street address, directions, and arrival times have not been confirmed for this website preview. Please contact the hotel before travelling.' },
-      { question: 'Are the restaurant, bar, spa, and other facilities open?', answer: 'Facility listings, service hours, and availability must be confirmed directly with the hotel. Visit Facilities or contact the team for current details.' },
-      { question: 'How can I ask a question or make a special request?', answer: 'Use the contact page to send a message. The hotel team will follow up using the email address you provide.' },
-    ],
+    faqCategories: previewFaqCategories,
+    faqs: previewFaqCategories.flatMap((category) => category.items),
   },
 }
 
@@ -2111,7 +2162,60 @@ async function handleApiRequest(request, response) {
       })
     }
 
-    const publicPageSlug = url.pathname.match(/^\/api\/public\/(facilities|careers|faqs)$/)?.[1]
+    if (method === 'GET' && url.pathname === '/api/public/faqs') {
+      if (!supabase || !hotelId) {
+        return sendJson(response, 200, {
+          mode: 'preview',
+          page: { slug: 'faqs', ...publicEditorialPages.faqs },
+        })
+      }
+      const { hotel, error: hotelError } = await loadPublishedHotel()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
+      if (!hotel) {
+        return sendJson(response, 200, {
+          mode: 'preview',
+          page: { slug: 'faqs', ...publicEditorialPages.faqs },
+        })
+      }
+      const { data, error } = await supabase.from('hotel_faq_pages')
+        .select('eyebrow, title, accent, intro, categories')
+        .eq('hotel_id', hotelId)
+        .eq('active', true)
+        .maybeSingle()
+      if (error) return sendJson(response, 502, { error: 'Could not load the published hotel FAQs.' })
+      if (!data) {
+        return sendJson(response, 200, {
+          mode: 'preview',
+          page: { slug: 'faqs', ...publicEditorialPages.faqs },
+        })
+      }
+      if (!Array.isArray(data.categories) || !data.categories.every((category) => category
+        && typeof category.title === 'string'
+        && typeof category.description === 'string'
+        && Array.isArray(category.items)
+        && category.items.every((item) => item
+          && typeof item.question === 'string'
+          && typeof item.answer === 'string'))) {
+        return sendJson(response, 502, { error: 'Published hotel FAQ content is invalid.' })
+      }
+      return sendJson(response, 200, {
+        mode: 'live',
+        page: {
+          slug: 'faqs',
+          eyebrow: data.eyebrow,
+          title: data.title,
+          accent: data.accent,
+          intro: data.intro,
+          sections: [],
+          cards: [],
+          faqCategories: data.categories,
+          faqs: data.categories.flatMap((category) => category.items),
+          published: true,
+        },
+      })
+    }
+
+    const publicPageSlug = url.pathname.match(/^\/api\/public\/(facilities|careers)$/)?.[1]
     if (method === 'GET' && publicPageSlug) {
       return sendJson(response, 200, {
         mode: 'preview',

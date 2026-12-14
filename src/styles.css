@@ -1069,6 +1069,67 @@ a { color: inherit; }
 .public-faq-item summary svg { color: #a68150; transition: transform .18s; }
 .public-faq-item[open] summary svg { transform: rotate(180deg); }
 .public-faq-item > p { margin: 0 19px 18px 71px; color: #747b70; font-size: 12.96px; line-height: 1.85; }
+.hotel-faqs-page { padding: 0 0 70px; background: #f7f5ef; }
+.hotel-faqs-hero { position: relative; overflow: hidden; padding: clamp(64px, 8vw, 104px) 7% 55px; background: radial-gradient(ellipse at 82% 18%, #d2b77828, transparent 37%), linear-gradient(125deg, #1a3026, #263d31 68%, #34483a); color: #f4f1e8; text-align: center; }
+.hotel-faqs-hero::after { position: absolute; right: 7%; bottom: -96px; width: 270px; height: 270px; border: 1px solid #d5bd843b; border-radius: 50%; content: ""; pointer-events: none; }
+.hotel-faqs-hero .public-eyebrow { justify-content: center; color: #d7bd84; }
+.hotel-faqs-hero h1 { position: relative; z-index: 1; max-width: 860px; margin: 18px auto 13px; color: #f4f1e8; font-family: var(--serif); font-size: clamp(44px, 6vw, 76px); font-weight: 400; letter-spacing: -1.2px; line-height: 1.05; }
+.hotel-faqs-hero h1 em { color: #d7bd84; font-weight: 400; }
+.hotel-faqs-hero > p { position: relative; z-index: 1; max-width: 680px; margin: 0 auto; color: #d3dbd1; font-size: 14px; line-height: 1.9; }
+.hotel-faqs-hero-meta { position: relative; z-index: 1; display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px 25px; margin-top: 27px; color: #d6d0c0; font-size: 9px; font-weight: 700; letter-spacing: .12em; }
+.hotel-faqs-hero-meta > span:first-child { display: inline-flex; align-items: center; gap: 7px; color: #e4d4ad; }
+.hotel-faqs-content { max-width: 1160px; margin: 0 auto; padding: 0 25px; }
+.hotel-faqs-toolbar { position: relative; z-index: 3; margin-top: -26px; padding: 17px; border: 1px solid #e6e1d6; background: #fffefa; box-shadow: 0 12px 35px #26382f13; }
+.hotel-faq-search { min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 13px; border: 1px solid #e4e0d6; background: #faf9f5; color: #8d8a7f; }
+.hotel-faq-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #344639; font: inherit; font-size: 12px; }
+.hotel-faq-search input::placeholder { color: #99968b; }
+.hotel-faq-search > span { flex: 0 0 auto; color: #888579; font-size: 10px; white-space: nowrap; }
+.hotel-faq-categories { display: flex; overflow-x: auto; gap: 8px; margin-top: 13px; padding-bottom: 2px; scrollbar-width: thin; }
+.hotel-faq-categories button { flex: 0 0 auto; min-height: 36px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #e4e0d6; background: #fffefa; color: #5e695f; cursor: pointer; font: inherit; font-size: 10px; transition: background .18s, color .18s, border-color .18s; }
+.hotel-faq-categories button > span { color: #a18355; font-size: 9px; }
+.hotel-faq-categories button:hover, .hotel-faq-categories button.active { border-color: #315b48; background: #315b48; color: #fff; }
+.hotel-faq-categories button.active > span, .hotel-faq-categories button:hover > span { color: #e5d3a9; }
+.hotel-faq-category-list { display: grid; gap: 38px; padding-top: 41px; }
+.hotel-faq-category { display: grid; grid-template-columns: minmax(210px, .7fr) minmax(0, 1.5fr); align-items: start; gap: 25px 48px; padding: 0 0 35px; border-bottom: 1px solid #e4e0d6; }
+.hotel-faq-category > header { position: sticky; top: 24px; }
+.hotel-faq-category > header > span { color: #a68150; font-size: 9px; font-weight: 700; letter-spacing: .15em; }
+.hotel-faq-category > header h2 { margin: 12px 0 7px; color: #344639; font-family: var(--serif); font-size: clamp(25px, 2.7vw, 34px); font-weight: 400; line-height: 1.15; }
+.hotel-faq-category > header p { max-width: 300px; margin: 0; color: #747b70; font-size: 11px; line-height: 1.8; }
+.hotel-faq-category .public-faq-list { max-width: none; width: 100%; gap: 8px; }
+.hotel-faq-category .public-faq-item { background: #fffefa; }
+.hotel-faq-empty { padding: 65px 20px; color: #75796f; text-align: center; }
+.hotel-faq-empty > svg { color: #a68150; }
+.hotel-faq-empty h2 { margin: 12px 0 5px; color: #344639; font-family: var(--serif); font-size: 28px; font-weight: 400; }
+.hotel-faq-empty p { margin: 0 0 16px; font-size: 12px; }
+.hotel-faq-contact { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-top: 55px; padding: 30px clamp(22px, 5vw, 60px); border: 1px solid #e1ddd2; background: #efede5; }
+.hotel-faq-contact h2 { margin: 7px 0 4px; color: #344639; font-family: var(--serif); font-size: 29px; font-weight: 400; }
+.hotel-faq-contact p { margin: 0; color: #747b70; font-size: 11px; line-height: 1.7; }
+.faq-content-modal { width: min(100%, 980px); }
+.faq-content-form { display: grid; gap: 15px; }
+.faq-editor-category { border: 1px solid #e4e0d6; background: #fbfaf6; }
+.faq-editor-category > summary { min-height: 48px; display: grid; grid-template-columns: 35px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 13px; color: #344639; cursor: pointer; font-family: var(--serif); font-size: 17px; list-style: none; }
+.faq-editor-category > summary::-webkit-details-marker { display: none; }
+.faq-editor-category > summary > span:first-child { color: #a68150; font-family: "DM Sans", sans-serif; font-size: 10px; font-weight: 700; }
+.faq-editor-category > summary > span:last-child { color: #83877e; font-family: "DM Sans", sans-serif; font-size: 9px; }
+.faq-editor-category-fields { display: grid; gap: 12px; padding: 16px; border-top: 1px solid #e4e0d6; }
+.faq-editor-category-fields > label, .faq-editor-question > label { display: grid; gap: 6px; color: #667366; font-size: 11px; font-weight: 600; }
+.faq-editor-category-fields input, .faq-editor-category-fields textarea { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid #deded5; border-radius: 4px; background: #fff; color: #344639; font: inherit; font-size: 12px; }
+.faq-editor-question { display: grid; gap: 10px; margin: 0; padding: 13px; border: 1px solid #e8e4dc; }
+.faq-editor-question legend { padding: 0 5px; color: #a68150; font-size: 10px; font-weight: 700; }
+.faq-editor-question textarea { resize: vertical; }
+.faq-editor-category-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.public-site[data-theme="night"] .hotel-faqs-page { background: #121b16; }
+.public-site[data-theme="night"] .hotel-faqs-toolbar, .public-site[data-theme="night"] .hotel-faq-search, .public-site[data-theme="night"] .hotel-faq-categories button, .public-site[data-theme="night"] .hotel-faq-category .public-faq-item { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .hotel-faq-search input, .public-site[data-theme="night"] .hotel-faq-category > header h2, .public-site[data-theme="night"] .hotel-faq-empty h2, .public-site[data-theme="night"] .hotel-faq-contact h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .hotel-faq-search > span, .public-site[data-theme="night"] .hotel-faq-category > header p, .public-site[data-theme="night"] .hotel-faq-empty, .public-site[data-theme="night"] .hotel-faq-contact p { color: #b2bdb1; }
+.public-site[data-theme="night"] .hotel-faq-categories button.active, .public-site[data-theme="night"] .hotel-faq-categories button:hover { border-color: #b79b69; background: #315b48; color: #fff; }
+.public-site[data-theme="night"] .hotel-faq-contact { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .faq-content-modal { border-color: #344438; background: #1c2921; }
+.public-site[data-theme="night"] .faq-editor-category, .public-site[data-theme="night"] .faq-editor-question { border-color: #344438; background: #17231c; }
+.public-site[data-theme="night"] .faq-editor-category > summary { color: #e0e5dc; }
+.public-site[data-theme="night"] .faq-editor-category-fields { border-color: #344438; }
+.public-site[data-theme="night"] .faq-editor-category-fields > label, .public-site[data-theme="night"] .faq-editor-question > label { color: #c4cbbf; }
+.public-site[data-theme="night"] .faq-editor-category-fields input, .public-site[data-theme="night"] .faq-editor-category-fields textarea { border-color: #46564a; background: #19241d; color: #e0e5dc; }
 .public-careers-empty { margin: 8px auto 45px; }
 .public-careers-empty .public-action-button { margin-top: 4px; }
 .public-page.public-careers-page { padding: 0; background: #f7f5ef; }
@@ -1205,6 +1266,18 @@ a { color: inherit; }
 .career-consent-check { display: flex; align-items: flex-start; gap: 9px; color: #667366; font-size: 11px; line-height: 1.6; }
 .career-consent-check input { flex: 0 0 auto; margin: 2px 0 0; }
 @media (max-width: 767px) {
+  .hotel-faqs-hero { padding: 58px 7% 48px; }
+  .hotel-faqs-hero h1 { font-size: clamp(40px, 9vw, 58px); }
+  .hotel-faqs-content { padding: 0 15px; }
+  .hotel-faqs-toolbar { padding: 12px; }
+  .hotel-faq-category-list { gap: 27px; padding-top: 30px; }
+  .hotel-faq-category { grid-template-columns: 1fr; gap: 16px; padding-bottom: 27px; }
+  .hotel-faq-category > header { position: static; }
+  .hotel-faq-category > header h2 { margin: 8px 0 5px; font-size: 27px; }
+  .hotel-faq-contact { align-items: flex-start; flex-direction: column; gap: 16px; margin-top: 35px; padding: 24px 20px; }
+  .faq-editor-category > summary { grid-template-columns: 27px minmax(0, 1fr); gap: 7px; }
+  .faq-editor-category > summary > span:last-child { grid-column: 2; }
+  .faq-editor-category-fields { padding: 12px; }
   .careers-masthead { grid-template-columns: 1fr; }
   .careers-masthead-copy { justify-self: stretch; padding: 50px 7%; }
   .careers-masthead-image { min-height: 270px; }

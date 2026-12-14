@@ -59,12 +59,25 @@ type PublicEditorialPage = {
   sections: { title: string; body: string }[]
   cards: { title: string; description: string; link: string; action: string }[]
   faqs?: { question: string; answer: string }[]
+  faqCategories?: FaqCategory[]
   empty?: { title: string; description: string }
   published?: boolean
   openings?: CareerOpening[]
 }
+type FaqCategory = { title: string; description: string; items: { question: string; answer: string }[] }
 type ServicePageFeature = { eyebrow: string; title: string; description: string; image: string; link: string; action: string }
 type ServicePageContent = Pick<PublicEditorialPage, 'eyebrow' | 'title' | 'accent' | 'intro'> & { heroImage: string; features: ServicePageFeature[]; active: boolean }
+
+function isFaqCategory(value: unknown): value is FaqCategory {
+  if (!value || typeof value !== 'object') return false
+  const category = value as Record<string, unknown>
+  return typeof category.title === 'string'
+    && typeof category.description === 'string'
+    && Array.isArray(category.items)
+    && category.items.every((item) => item && typeof item === 'object'
+      && typeof (item as Record<string, unknown>).question === 'string'
+      && typeof (item as Record<string, unknown>).answer === 'string')
+}
 
 function isServicePageFeature(value: unknown): value is ServicePageFeature {
   if (!value || typeof value !== 'object') return false
@@ -270,6 +283,7 @@ function App() {
   const [restaurantSetupOpen, setRestaurantSetupOpen] = useState(false)
   const [spaSetupOpen, setSpaSetupOpen] = useState(false)
   const [servicesSetupOpen, setServicesSetupOpen] = useState(false)
+  const [faqSetupOpen, setFaqSetupOpen] = useState(false)
   const [gallerySetupOpen, setGallerySetupOpen] = useState(false)
   const [gallerySetupSection, setGallerySetupSection] = useState<'image' | 'video'>('image')
   const [dataError, setDataError] = useState('')
@@ -1143,6 +1157,7 @@ function App() {
           <nav className="main-nav" aria-label="Management navigation">
             {isWorkspaceAdmin && <button className={`nav-item ${activePage === 'Settings' ? 'nav-item-active' : ''}`} onClick={() => setActivePage('Settings')}><Settings2 size={17} /><span>Settings</span></button>}
             {canManageServices && <button className="nav-item" onClick={() => setServicesSetupOpen(true)}><Headphones size={17} /><span>Hotel services content</span></button>}
+            {canManagePublicContent && <button className="nav-item" onClick={() => setFaqSetupOpen(true)}><CircleHelp size={17} /><span>FAQs content</span></button>}
             {canManageDining && <button className="nav-item" onClick={() => setRestaurantSetupOpen(true)}><Coffee size={17} /><span>Restaurant & Bar content</span></button>}
             {canManageSpa && <button className="nav-item" onClick={() => setSpaSetupOpen(true)}><Sparkles size={17} /><span>Spa & Wellness content</span></button>}
             {canManageGallery && <>
@@ -1226,6 +1241,13 @@ function App() {
         canManage={canManageServices}
         canPublish={canManagePublicContent}
         onClose={() => setServicesSetupOpen(false)}
+      />}
+      {faqSetupOpen && activeHotelId && <FaqSetupModal
+        hotelId={activeHotelId}
+        session={session}
+        canManage={canManagePublicContent}
+        canPublish={canManagePublicContent}
+        onClose={() => setFaqSetupOpen(false)}
       />}
       {gallerySetupOpen && activeHotelId && <GallerySetupModal
         hotelId={activeHotelId}
@@ -2942,6 +2964,225 @@ function ActivityItem({ icon, tone, title, subtitle, time }: { icon: ReactNode; 
   return <div className="activity-item"><span className={`activity-icon ${tone}`}>{icon}</span><div><strong>{title}</strong><small>{subtitle}</small></div><span className="activity-time">{time}</span></div>
 }
 
+function FaqSetupModal({ hotelId, session, canManage, canPublish, onClose }: {
+  hotelId: string
+  session: Session | null
+  canManage: boolean
+  canPublish: boolean
+  onClose: () => void
+}) {
+  const [content, setContent] = useState({
+    eyebrow: 'YOUR STAY, CONSIDERED',
+    title: 'Everything worth knowing.',
+    accent: 'worth knowing.',
+    intro: '',
+    categories: [] as FaqCategory[],
+    active: false,
+  })
+  const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const canEdit = canManage && (!content.active || canPublish)
+
+  useEffect(() => {
+    let active = true
+    async function loadContent() {
+      try {
+        let savedContent: typeof content | null = null
+        if (supabase && session) {
+          const { data, error: loadError } = await supabase.from('hotel_faq_pages')
+            .select('eyebrow, title, accent, intro, categories, active')
+            .eq('hotel_id', hotelId)
+            .maybeSingle()
+          if (loadError) throw loadError
+          if (data) {
+            if (!Array.isArray(data.categories) || !data.categories.every(isFaqCategory)
+              || typeof data.eyebrow !== 'string' || typeof data.title !== 'string'
+              || typeof data.accent !== 'string' || typeof data.intro !== 'string') {
+              throw new Error('The saved FAQ content has an invalid format. Contact hotel IT before editing it.')
+            }
+            savedContent = {
+              eyebrow: data.eyebrow,
+              title: data.title,
+              accent: data.accent,
+              intro: data.intro,
+              categories: data.categories,
+              active: data.active,
+            }
+          }
+        }
+        if (!savedContent) {
+          const response = await fetch('/api/public/faqs')
+          const result = await response.json() as { page?: PublicEditorialPage; error?: string }
+          if (!response.ok || !result.page?.faqCategories || !result.page.faqCategories.every(isFaqCategory)) throw new Error(result.error || 'Could not load the FAQ starter content.')
+          savedContent = {
+            eyebrow: result.page.eyebrow,
+            title: result.page.title,
+            accent: result.page.accent,
+            intro: result.page.intro,
+            categories: result.page.faqCategories,
+            active: false,
+          }
+        }
+        if (active) {
+          setContent(savedContent)
+          setDirty(false)
+          setError('')
+        }
+      } catch (loadError) {
+        if (active) {
+          setLoadFailed(true)
+          setError(`Could not load FAQ content: ${loadError instanceof Error ? loadError.message : 'Unexpected network error.'}`)
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void loadContent()
+    return () => { active = false }
+  }, [hotelId, session])
+
+  function updateCategory(index: number, patch: Partial<FaqCategory>) {
+    setDirty(true)
+    setContent((current) => ({
+      ...current,
+      categories: current.categories.map((category, categoryIndex) => categoryIndex === index
+        ? { ...category, ...patch }
+        : category),
+    }))
+  }
+
+  function updateQuestion(categoryIndex: number, questionIndex: number, patch: Partial<FaqCategory['items'][number]>) {
+    setDirty(true)
+    setContent((current) => ({
+      ...current,
+      categories: current.categories.map((category, index) => index === categoryIndex
+        ? { ...category, items: category.items.map((item, itemIndex) => itemIndex === questionIndex ? { ...item, ...patch } : item) }
+        : category),
+    }))
+  }
+
+  async function saveContent(publish: boolean) {
+    if (!supabase || !session || !canEdit) {
+      setError('You do not have permission to edit hotel FAQs.')
+      return
+    }
+    if (publish && !canPublish) {
+      setError('Only the General Manager or hotel IT staff can publish hotel FAQs.')
+      return
+    }
+    const totalQuestions = content.categories.reduce((total, category) => total + category.items.length, 0)
+    if (content.categories.length < 5 || content.categories.length > 12 || totalQuestions < 15 || totalQuestions > 80) {
+      setError('Add 5–12 categories and 15–80 questions across the FAQs.')
+      return
+    }
+    if (new Set(content.categories.map((category) => category.title.trim().toLowerCase())).size !== content.categories.length) {
+      setError('Each FAQ category must have a unique title.')
+      return
+    }
+    if (content.eyebrow.trim().length < 1 || content.eyebrow.trim().length > 70
+      || content.title.trim().length < 1 || content.title.trim().length > 100
+      || content.accent.trim().length < 1 || content.accent.trim().length > 60
+      || content.intro.trim().length < 40 || content.intro.trim().length > 600) {
+      setError('Complete the page heading and introduction within their displayed length limits.')
+      return
+    }
+    if (!content.title.trim().endsWith(content.accent.trim())) {
+      setError('The accent text must appear at the end of the page title.')
+      return
+    }
+    if (content.categories.some((category) => category.title.trim().length < 2 || category.title.trim().length > 80
+      || category.description.trim().length < 10 || category.description.trim().length > 180
+      || category.items.length < 2 || category.items.length > 12
+      || category.items.some((item) => item.question.trim().length < 8 || item.question.trim().length > 180
+        || item.answer.trim().length < 20 || item.answer.trim().length > 1600))) {
+      setError('Each category needs a valid title, description, and 2–12 complete questions within the displayed length limits.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const { error: saveError } = await supabase.from('hotel_faq_pages').upsert({
+        hotel_id: hotelId,
+        eyebrow: content.eyebrow.trim(),
+        title: content.title.trim(),
+        accent: content.accent.trim(),
+        intro: content.intro.trim(),
+        categories: content.categories.map((category) => ({
+          title: category.title.trim(),
+          description: category.description.trim(),
+          items: category.items.map((item) => ({ question: item.question.trim(), answer: item.answer.trim() })),
+        })),
+        active: publish || content.active,
+        updated_by: session.user.id,
+      }, { onConflict: 'hotel_id' })
+      if (saveError) {
+        setError(`Could not ${publish ? 'publish' : 'save'} FAQs: ${saveError.message}`)
+        return
+      }
+      const isPublished = publish || content.active
+      setContent((current) => ({ ...current, active: isPublished }))
+      setDirty(false)
+      setNotice(isPublished ? (publish ? 'FAQs published.' : 'Published FAQs updated.') : 'FAQs saved as a private draft.')
+    } catch (saveError) {
+      setError(`Could not ${publish ? 'publish' : 'save'} FAQs: ${saveError instanceof Error ? saveError.message : 'Unexpected network error.'}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose() }}>
+    <section className="modal-card service-content-modal faq-content-modal" role="dialog" aria-modal="true" aria-labelledby="faq-content-title">
+      <div className="modal-header"><div><span className="eyebrow">HOTEL INFORMATION · PUBLIC CONTENT</span><h2 id="faq-content-title">Frequently asked questions</h2></div><button className="icon-button" aria-label="Close dialog" disabled={saving} onClick={onClose}><X size={18} /></button></div>
+      <p className="modal-description">Manage clear, verified answers across reservations, rooms, dining, wellness, facilities, arrival, guest services, careers, and privacy. Only the General Manager or hotel IT staff can edit and publish this page.</p>
+      {error && <div className="inline-error" role="alert">{error}</div>}
+      {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
+      {content.active && <div className="modal-note"><ShieldCheck size={15} /> This FAQ page is published. Saving changes updates the public page immediately.</div>}
+      {loading ? <div className="page-empty-state" role="status"><p>Loading hotel FAQ content…</p></div> : loadFailed ? <div className="page-empty-state"><p>FAQ content could not be loaded. Close this dialog and retry after the issue is resolved.</p></div> : <form className="faq-content-form" onSubmit={(event) => { event.preventDefault(); void saveContent(false) }}>
+        <div className="service-content-fields">
+          <label>Eyebrow<input value={content.eyebrow} maxLength={70} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, eyebrow: event.target.value })) }} required disabled={!canEdit} /></label>
+          <label>Page title<input value={content.title} maxLength={100} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, title: event.target.value })) }} required disabled={!canEdit} /></label>
+          <label>Accent (must end the title)<input value={content.accent} maxLength={60} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, accent: event.target.value })) }} required disabled={!canEdit} /></label>
+          <label className="service-content-full">Introduction<textarea value={content.intro} maxLength={600} minLength={40} rows={3} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, intro: event.target.value })) }} required disabled={!canEdit} /></label>
+        </div>
+        <div className="service-feature-editor-heading"><div><h3>Question categories</h3><p>Keep answers accurate and specific. Avoid promising services, times, or terms that the hotel has not confirmed.</p></div><button type="button" className="button button-outline" disabled={!canEdit || content.categories.length >= 12} onClick={() => {
+          setDirty(true)
+          setContent((current) => ({ ...current, categories: [...current.categories, { title: '', description: '', items: [{ question: '', answer: '' }, { question: '', answer: '' }] }] }))
+        }}><Plus size={14} /> Add category</button></div>
+        {content.categories.map((category, categoryIndex) => <details className="faq-editor-category" key={categoryIndex} open={categoryIndex === 0}>
+          <summary><span>{String(categoryIndex + 1).padStart(2, '0')}</span>{category.title || 'New category'}<span>{category.items.length} questions</span></summary>
+          <div className="faq-editor-category-fields">
+            <label>Category title<input value={category.title} maxLength={80} onChange={(event) => updateCategory(categoryIndex, { title: event.target.value })} required disabled={!canEdit} /></label>
+            <label>Short description<input value={category.description} maxLength={180} onChange={(event) => updateCategory(categoryIndex, { description: event.target.value })} required disabled={!canEdit} /></label>
+            {category.items.map((item, questionIndex) => <fieldset className="faq-editor-question" key={questionIndex}>
+              <legend>Question {questionIndex + 1}</legend>
+              <label>Question<input value={item.question} maxLength={180} minLength={8} onChange={(event) => updateQuestion(categoryIndex, questionIndex, { question: event.target.value })} required disabled={!canEdit} /></label>
+              <label>Answer<textarea value={item.answer} maxLength={1600} minLength={20} rows={3} onChange={(event) => updateQuestion(categoryIndex, questionIndex, { answer: event.target.value })} required disabled={!canEdit} /></label>
+              <button type="button" className="button button-outline" disabled={!canEdit || category.items.length <= 2} onClick={() => {
+                setDirty(true)
+                updateCategory(categoryIndex, { items: category.items.filter((_, index) => index !== questionIndex) })
+              }}>Remove question</button>
+            </fieldset>)}
+            <div className="faq-editor-category-actions">
+              <button type="button" className="button button-outline" disabled={!canEdit || category.items.length >= 12} onClick={() => updateCategory(categoryIndex, { items: [...category.items, { question: '', answer: '' }] })}><Plus size={14} /> Add question</button>
+              <button type="button" className="button button-outline" disabled={!canEdit || content.categories.length <= 5} onClick={() => {
+                setDirty(true)
+                setContent((current) => ({ ...current, categories: current.categories.filter((_, index) => index !== categoryIndex) }))
+              }}>Remove category</button>
+            </div>
+          </div>
+        </details>)}
+        <div className="modal-note"><ShieldCheck size={15} /> {content.active ? 'Your saved answers are public. Only the General Manager or hotel IT staff can change them.' : 'Draft FAQs stay private until published.'}</div>
+        <div className="modal-actions"><button type="submit" className="button button-outline" disabled={saving || !canEdit}>{saving ? 'Saving…' : content.active ? 'Save & keep published' : 'Save draft'}</button>{canPublish && <button type="button" className="button button-primary" disabled={saving || (!dirty && content.active)} onClick={() => void saveContent(true)}>{saving ? 'Saving…' : content.active ? 'Update & publish' : 'Publish FAQs'}</button>}</div>
+      </form>}
+    </section>
+  </div>
+}
+
 function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }: {
   hotelId: string
   session: Session | null
@@ -3505,6 +3746,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [hotelProfile, setHotelProfile] = useState({ name: 'The Velvet House', city: 'Lagos', country: 'Nigeria' })
   const [siteContentUnavailable, setSiteContentUnavailable] = useState(false)
   const [editorialPage, setEditorialPage] = useState<PublicEditorialPage | null>(null)
+  const [faqCategory, setFaqCategory] = useState('All topics')
+  const [faqSearch, setFaqSearch] = useState('')
   const [careerOpenings, setCareerOpenings] = useState<CareerOpening[]>([])
   const [editorialPageLoading, setEditorialPageLoading] = useState(false)
   const [editorialPageError, setEditorialPageError] = useState(false)
@@ -3609,6 +3852,10 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       setEditorialPage(null)
       setEditorialPageError(false)
       return
+    }
+    if (slug === 'faqs') {
+      setFaqCategory('All topics')
+      setFaqSearch('')
     }
     let active = true
     setEditorialPage(null)
@@ -4121,6 +4368,17 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     ? enquiryTopics[requestedEnquiryTopic as keyof typeof enquiryTopics]
     : enquiryTopics.general
   const editorialEnquiryTopic = pathname === '/careers' ? 'careers' : pathname === '/facilities' ? 'facilities' : pathname === '/services' ? 'services' : pathname === '/faqs' ? 'faqs' : 'general'
+  const allFaqCategories = editorialPage?.faqCategories ?? []
+  const normalizedFaqSearch = faqSearch.trim().toLowerCase()
+  const visibleFaqCategories = allFaqCategories
+    .filter((category) => faqCategory === 'All topics' || category.title === faqCategory)
+    .map((category) => ({
+      ...category,
+      items: category.items.filter((item) => !normalizedFaqSearch
+        || `${item.question} ${item.answer}`.toLowerCase().includes(normalizedFaqSearch)),
+    }))
+    .filter((category) => category.items.length > 0)
+  const visibleFaqCount = visibleFaqCategories.reduce((total, category) => total + category.items.length, 0)
   const requestedArrival = searchParams.get('arrival') ?? ''
   const arrival = isValidDateInput(requestedArrival) && requestedArrival >= dateInputValue()
     ? requestedArrival
@@ -4676,7 +4934,28 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
             </div>
           </div>
         </section>
-      </> : <>
+      </> : editorialPage.slug === 'faqs' ? <section className="hotel-faqs-page" aria-labelledby="hotel-faqs-title">
+        <div className="hotel-faqs-hero">
+          <span className="public-eyebrow"><i /> {editorialPage.eyebrow}</span>
+          <h1 id="hotel-faqs-title">{editorialPage.title.slice(0, editorialPage.title.length - editorialPage.accent.length)}<em>{editorialPage.accent}</em></h1>
+          <p>{editorialPage.intro}</p>
+          <div className="hotel-faqs-hero-meta"><span><CircleHelp size={15} /> {allFaqCategories.length} helpful topics</span><span>{editorialPage.published ? 'HOTEL INFORMATION · VERIFIED' : 'HOTEL INFORMATION · PREVIEW'}</span></div>
+        </div>
+        <div className="hotel-faqs-content">
+          <div className="hotel-faqs-toolbar">
+            <label className="hotel-faq-search"><Search size={17} /><input type="search" value={faqSearch} onChange={(event) => setFaqSearch(event.target.value)} placeholder="Search questions and answers" aria-label="Search frequently asked questions" /><span>{visibleFaqCount} answers</span></label>
+            <nav className="hotel-faq-categories" aria-label="FAQ topics">
+              <button type="button" className={faqCategory === 'All topics' ? 'active' : ''} onClick={() => setFaqCategory('All topics')}>All topics <span>{allFaqCategories.reduce((total, category) => total + category.items.length, 0)}</span></button>
+              {allFaqCategories.map((category) => <button type="button" key={category.title} className={faqCategory === category.title ? 'active' : ''} onClick={() => setFaqCategory(category.title)}>{category.title}<span>{category.items.length}</span></button>)}
+            </nav>
+          </div>
+          {visibleFaqCategories.length ? <div className="hotel-faq-category-list">{visibleFaqCategories.map((category, categoryIndex) => <section className="hotel-faq-category" key={category.title} aria-labelledby={`hotel-faq-category-${categoryIndex}`}>
+            <header><span>{String(allFaqCategories.findIndex((entry) => entry.title === category.title) + 1).padStart(2, '0')} / {String(allFaqCategories.length).padStart(2, '0')}</span><h2 id={`hotel-faq-category-${categoryIndex}`}>{category.title}</h2><p>{category.description}</p></header>
+            <div className="public-faq-list">{category.items.map((faq, index) => <details className="public-faq-item" key={faq.question}><summary><span>{String(index + 1).padStart(2, '0')}</span>{faq.question}<ChevronDown size={17} /></summary><p>{faq.answer}</p></details>)}</div>
+          </section>)}</div> : <div className="hotel-faq-empty" role="status"><Search size={22} /><h2>No answers found</h2><p>Try another phrase or choose a different topic to find what you need.</p><button type="button" className="public-action-button" onClick={() => { setFaqSearch(''); setFaqCategory('All topics') }}>Clear search</button></div>}
+          <section className="hotel-faq-contact"><div><span className="public-eyebrow"><i /> STILL HAVE A QUESTION?</span><h2>We’re happy to help.</h2><p>Our Guest Services team can help with details specific to your visit.</p></div>{routeLink('/enquiry?topic=faqs', <>Ask Guest Services <ArrowRight size={15} /></>, 'public-action-button')}</section>
+        </div>
+      </section> : <>
         <div className="public-page-heading"><span className="public-eyebrow"><i /> {editorialPage.eyebrow}</span><h1>{editorialPage.title.slice(0, editorialPage.title.length - editorialPage.accent.length)}<em>{editorialPage.accent}</em></h1><p>{editorialPage.intro}</p><span className="page-preview-label">HOTEL INFORMATION · PREVIEW</span></div>
         {editorialPage.cards.length > 0 && <div className="public-editorial-cards">{editorialPage.cards.map((card, index) => <article className="public-editorial-card" key={card.title}><span className="editorial-card-index">0{index + 1}</span><h2>{card.title}</h2><p>{card.description}</p>{routeLink(card.link, <>{card.action} <ArrowRight size={15} /></>, 'public-page-card-link')}</article>)}</div>}
         {editorialPage.faqs && <div className="public-faq-list">{editorialPage.faqs.map((faq, index) => <details className="public-faq-item" key={faq.question}><summary><span>{String(index + 1).padStart(2, '0')}</span>{faq.question}<ChevronDown size={17} /></summary><p>{faq.answer}</p></details>)}</div>}
