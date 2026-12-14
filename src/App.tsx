@@ -4170,10 +4170,12 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           {!editorialPage.published && <span className="services-page-preview-flag">HOTEL PREVIEW · DETAILS TO BE CONFIRMED</span>}
         </section>
         <section className="services-feature-list" aria-label="Hotel services">
-          {editorialPage.features.map((feature, index) => <article className="services-feature-row" key={`${feature.title}-${index}`}>
-            {routeLink(feature.link, <img src={feature.image} alt={`${feature.title} at the hotel`} loading={index < 2 ? 'eager' : 'lazy'} /> , 'services-feature-image')}
-            <div className="services-feature-copy"><div className="services-feature-content"><span className="services-feature-eyebrow">{feature.eyebrow}</span><h2>{feature.title}</h2><p>{feature.description}</p>{routeLink(feature.link, <>{feature.action} <ArrowRight size={15} /></>, 'services-feature-link')}</div></div>
-          </article>)}
+          <div className="services-feature-container">
+            {editorialPage.features.map((feature, index) => <article className="services-feature-row" key={`${feature.title}-${index}`}>
+              {routeLink(feature.link, <img src={feature.image} alt={`${feature.title} at the hotel`} loading={index < 2 ? 'eager' : 'lazy'} /> , 'services-feature-image')}
+              <div className="services-feature-copy"><div className="services-feature-content"><span className="services-feature-eyebrow">{feature.eyebrow}</span><h2>{feature.title}</h2><p>{feature.description}</p>{routeLink(feature.link, <>{feature.action} <ArrowRight size={15} /></>, 'services-feature-link')}</div></div>
+            </article>)}
+          </div>
         </section>
       </> : <>
         <div className="public-page-heading"><span className="public-eyebrow"><i /> {editorialPage.eyebrow}</span><h1>{editorialPage.title.slice(0, editorialPage.title.length - editorialPage.accent.length)}<em>{editorialPage.accent}</em></h1><p>{editorialPage.intro}</p><span className="page-preview-label">HOTEL INFORMATION · PREVIEW</span></div>
