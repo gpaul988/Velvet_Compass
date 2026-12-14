@@ -198,6 +198,8 @@ test('site content and preview room, dining, spa, and gallery routes provide pub
   assert.equal(gallery.mode, 'preview')
   assert.ok(gallery.items.length >= 6)
   assert.ok(gallery.items.some((item) => item.category === 'dining'))
+  assert.ok(gallery.items.every((item) => ['image', 'video'].includes(item.mediaType)))
+  assert.ok(gallery.items.every((item) => item.src && item.title && item.altText))
 })
 
 test('services, facilities, careers, and FAQs have dedicated API page routes', async () => {

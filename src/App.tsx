@@ -3019,7 +3019,6 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [galleryMode, setGalleryMode] = useState<'live' | 'preview'>('preview')
   const [galleryLoading, setGalleryLoading] = useState(false)
   const [galleryError, setGalleryError] = useState('')
-  const [activeGalleryCategory, setActiveGalleryCategory] = useState('all')
   const [selectedGalleryItem, setSelectedGalleryItem] = useState<GalleryItem | null>(null)
   const [roomDataMode, setRoomDataMode] = useState<'live' | 'preview' | 'offline'>('preview')
   const [availability, setAvailability] = useState<PublicAvailability | null>(null)
@@ -4035,36 +4034,43 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       <section className="restaurant-endnote"><span className="public-eyebrow"><i /> GOOD THINGS, TAKEN AT YOUR PACE</span><p>For menus, table reservations, dietary requests, and current availability, our team will be glad to help.</p>{routeLink('/enquiry?topic=restaurant', <>Make a dining enquiry <ArrowRight size={15} /></>, 'public-book-link')}</section>
     </main>}
     {pathname === '/spa' && <SpaWellnessPage profile={spaProfile} photos={spaPhotos} activePhotoIndex={activeSpaPhotoIndex} onPhotoChange={setActiveSpaPhotoIndex} loading={spaProfileLoading} error={spaProfileError} onRetry={() => setPageRequestNonce((nonce) => nonce + 1)} hotelName={hotelProfile.name} routeLink={routeLink} />}
-    {pathname === '/gallery' && <main className="public-page editorial-page cappa-gallery-page">
-      <div className="public-page-heading"><span className="public-eyebrow"><i /> A CLOSER LOOK · THE VELVET HOUSE</span><h1>Moments, <em>beautifully kept.</em></h1><p>A visual journey through our spaces, experiences, and the details that make a stay feel personal.</p></div>
-      {!galleryLoading && !galleryError && galleryMode === 'preview' && <div className="cappa-gallery-preview-note"><ShieldCheck size={15} /> Representative preview imagery · approved hotel media will appear here after publication.</div>}
-      <div className="cappa-gallery-toolbar"><div className="cappa-gallery-filters" role="group" aria-label="Filter gallery by category">{[
-        ['all', 'All'], ['architecture', 'Architecture'], ['rooms', 'Rooms'], ['dining', 'Dining'], ['spa', 'Spa & Wellness'], ['experiences', 'Experiences'], ['events', 'Events'], ['destination', 'Destination'],
-      ].map(([category, label]) => <button key={category} type="button" className={activeGalleryCategory === category ? 'active' : ''} aria-pressed={activeGalleryCategory === category} onClick={() => setActiveGalleryCategory(category)}>{label}</button>)}</div><span className="cappa-gallery-count">{galleryItems.filter((item) => (activeGalleryCategory === 'all' || item.category === activeGalleryCategory) && item.mediaType === 'image').length} IMAGES · {galleryItems.filter((item) => (activeGalleryCategory === 'all' || item.category === activeGalleryCategory) && item.mediaType === 'video').length} VIDEOS</span></div>
-      {galleryLoading && <div className="page-empty-state cappa-gallery-state" role="status"><span className="public-eyebrow"><i /> THE GALLERY</span><h2>Gathering the moments.</h2><p>Loading hotel photography and films…</p></div>}
-      {galleryError && <div className="page-empty-state cappa-gallery-state" role="alert"><CircleHelp size={25} /><h2>The gallery could not be loaded</h2><p>{galleryError}</p><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
-      {!galleryLoading && !galleryError && galleryItems.length === 0 && <div className="page-empty-state cappa-gallery-state"><Images size={25} /><h2>New moments are on their way.</h2><p>The hotel has not published any gallery photography or films yet.</p></div>}
-      {!galleryLoading && !galleryError && galleryItems.length > 0 && <>
-        <section className="cappa-gallery-media-section" aria-labelledby="gallery-images-heading">
-          <div className="cappa-gallery-section-heading"><span className="public-eyebrow"><i /> STILL MOMENTS</span><h2 id="gallery-images-heading">Photography</h2><p>{galleryItems.filter((item) => (activeGalleryCategory === 'all' || item.category === activeGalleryCategory) && item.mediaType === 'image').length} images</p></div>
-          {galleryItems.some((item) => item.mediaType === 'image' && (activeGalleryCategory === 'all' || item.category === activeGalleryCategory))
-            ? <div className="cappa-gallery-masonry">{galleryItems.filter((item) => item.mediaType === 'image' && (activeGalleryCategory === 'all' || item.category === activeGalleryCategory)).map((item, index) => <button className={`cappa-gallery-card cappa-gallery-card-${index % 5}`} key={item.id} type="button" onClick={() => setSelectedGalleryItem(item)} aria-label={`View image: ${item.title}`}>
-              <span className="cappa-gallery-media"><img src={item.src} alt={item.altText} loading="lazy" /></span>
-              <span className="cappa-gallery-overlay"><span className="cappa-gallery-category">{item.category.replaceAll('_', ' ')}</span><strong>{item.title}</strong>{item.caption && <span className="cappa-gallery-caption">{item.caption}</span>}<span className="cappa-gallery-open"><ExternalLink size={16} /></span></span>
-            </button>)}</div>
-            : <p className="cappa-gallery-empty-section">No images are available in this collection yet.</p>}
-        </section>
-        <section className="cappa-gallery-media-section" aria-labelledby="gallery-videos-heading">
-          <div className="cappa-gallery-section-heading"><span className="public-eyebrow"><i /> MOVING MOMENTS</span><h2 id="gallery-videos-heading">Films</h2><p>{galleryItems.filter((item) => (activeGalleryCategory === 'all' || item.category === activeGalleryCategory) && item.mediaType === 'video').length} videos</p></div>
-          {galleryItems.some((item) => item.mediaType === 'video' && (activeGalleryCategory === 'all' || item.category === activeGalleryCategory))
-            ? <div className="cappa-gallery-masonry">{galleryItems.filter((item) => item.mediaType === 'video' && (activeGalleryCategory === 'all' || item.category === activeGalleryCategory)).map((item, index) => <button className={`cappa-gallery-card cappa-gallery-card-${index % 5}`} key={item.id} type="button" onClick={() => setSelectedGalleryItem(item)} aria-label={`Play video: ${item.title}`}>
-              <span className="cappa-gallery-media"><video src={item.src} muted playsInline preload="metadata" aria-label={item.altText} /></span>
-              <span className="cappa-gallery-overlay"><span className="cappa-gallery-category">{item.category.replaceAll('_', ' ')}</span><strong>{item.title}</strong>{item.caption && <span className="cappa-gallery-caption">{item.caption}</span>}<span className="cappa-gallery-open"><Play size={16} /></span></span>
-            </button>)}</div>
-            : <p className="cappa-gallery-empty-section">No videos are available in this collection yet.</p>}
-        </section>
-      </>}
-      <section className="cappa-gallery-endnote"><span className="public-eyebrow"><i /> FIND YOUR OWN MOMENT</span><h2>Some things are best<br /><em>experienced in person.</em></h2>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={15} /></>, 'public-book-link')}</section>
+    {pathname === '/gallery' && <main className="cappa-gallery-page">
+      <section className="cappa-gallery-banner" aria-labelledby="gallery-page-title"><div className="cappa-gallery-banner-inner"><span>Images &amp; Videos</span><h1 id="gallery-page-title">Our Gallery</h1></div></section>
+      <section className="cappa-gallery-image-section" aria-labelledby="gallery-images-heading">
+        <div className="cappa-gallery-container">
+          <div className="cappa-gallery-section-title"><span>Images</span><h2 id="gallery-images-heading">Image Gallery</h2></div>
+          {!galleryLoading && !galleryError && galleryMode === 'preview' && <div className="cappa-gallery-preview-note"><ShieldCheck size={15} /> Representative preview photography · approved hotel images appear here after publication.</div>}
+          {galleryLoading && <div className="cappa-gallery-state" role="status">Gathering hotel photography and films…</div>}
+          {galleryError && <div className="cappa-gallery-state" role="alert"><CircleHelp size={20} /><span>{galleryError}</span><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
+          {!galleryLoading && !galleryError && <>
+            {galleryItems.filter((item) => item.mediaType === 'image').length > 0
+              ? <div className="cappa-gallery-image-grid">{galleryItems.filter((item) => item.mediaType === 'image').map((item, index) => <button className={`cappa-gallery-image-card cappa-gallery-image-card-${index % 8}`} key={item.id} type="button" onClick={() => setSelectedGalleryItem(item)} aria-label={`View image: ${item.title}`}>
+                <img src={item.src} alt={item.altText} loading="lazy" />
+                <span className="cappa-gallery-zoom" aria-hidden="true"><ExternalLink size={19} /></span>
+                <span className="cappa-gallery-image-caption">{item.title}</span>
+              </button>)}</div>
+              : <div className="cappa-gallery-state"><Images size={20} /><span>No hotel images have been published yet.</span></div>}
+          </>}
+        </div>
+      </section>
+      <section className="cappa-gallery-video-section" aria-labelledby="gallery-videos-heading">
+        <div className="cappa-gallery-container">
+          <div className="cappa-gallery-section-title"><span>Videos</span><h2 id="gallery-videos-heading">Video Gallery</h2></div>
+          {!galleryLoading && !galleryError && <>
+            {galleryItems.filter((item) => item.mediaType === 'video').length > 0
+              ? <div className="cappa-gallery-video-grid">{galleryItems.filter((item) => item.mediaType === 'video').map((item, index) => {
+                const imageItems = galleryItems.filter((galleryItem) => galleryItem.mediaType === 'image')
+                const poster = imageItems.find((image) => image.category === item.category)?.src ?? imageItems[index % Math.max(imageItems.length, 1)]?.src ?? '/images/rooms/rooms-banner.jpg'
+                return <button className={`cappa-gallery-video-card ${index < 2 ? 'cappa-gallery-video-card-half' : 'cappa-gallery-video-card-third'}`} key={item.id} type="button" onClick={() => setSelectedGalleryItem(item)} aria-label={`Play video: ${item.title}`}>
+                  <img src={poster} alt="" loading="lazy" />
+                  <span className="cappa-gallery-play" aria-hidden="true"><Play size={19} fill="currentColor" /></span>
+                  <span className="cappa-gallery-video-title">{item.title}</span>
+                </button>
+              })}</div>
+              : <div className="cappa-gallery-state cappa-gallery-video-empty"><Play size={20} /><span>Hotel films will appear here once they are published.</span></div>}
+          </>}
+        </div>
+      </section>
     </main>}
     {pathname === '/gallery' && selectedGalleryItem && <div className="cappa-gallery-lightbox" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedGalleryItem(null) }}>
       <section className="cappa-gallery-dialog" role="dialog" aria-modal="true" aria-label={`${selectedGalleryItem.title} gallery item`}>
