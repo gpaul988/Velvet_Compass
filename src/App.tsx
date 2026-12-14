@@ -2995,6 +2995,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [pathname, setPathname] = useState(() => window.location.pathname.replace(/\/$/, '') || '/')
   const [searchString, setSearchString] = useState(() => window.location.search)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [pagesDropdownOpen, setPagesDropdownOpen] = useState(false)
   const [theme, setTheme] = useState<'day' | 'night'>(() => {
     try {
       const savedTheme = window.localStorage.getItem('velvet-compass-theme')
@@ -3329,6 +3330,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     event.preventDefault()
     const dropdown = event.currentTarget.closest('details')
     if (dropdown instanceof HTMLDetailsElement) dropdown.open = false
+    setPagesDropdownOpen(false)
     navigate(`${url.pathname}${url.search}`)
   }
 
@@ -3615,12 +3617,17 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       </a>
       <nav className="public-primary-nav" aria-label="Main navigation">
         {routeLink('/about', 'About')}{routeLink('/rooms', 'Rooms & Suites')}{routeLink('/restaurant', 'Restaurant & Bar')}{routeLink('/spa', 'Spa & Wellness')}
-        <details className="public-nav-dropdown" onMouseLeave={(event) => { event.currentTarget.open = false }} onKeyDown={(event) => {
+        <div className={`public-nav-dropdown ${pagesDropdownOpen ? 'is-open' : ''}`} onMouseEnter={() => setPagesDropdownOpen(true)} onMouseLeave={() => setPagesDropdownOpen(false)} onFocus={() => setPagesDropdownOpen(true)} onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPagesDropdownOpen(false)
+        }} onKeyDown={(event) => {
           if (event.key === 'Escape') {
-            event.currentTarget.open = false
-            event.currentTarget.querySelector('summary')?.focus()
+            setPagesDropdownOpen(false)
+            event.currentTarget.querySelector('button')?.focus()
           }
-        }}><summary>Pages <ChevronDown size={13} /></summary><div className="public-nav-submenu">{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}</div></details>
+        }}>
+          <button className="public-nav-dropdown-trigger" type="button" aria-haspopup="true" aria-expanded={pagesDropdownOpen} onClick={() => setPagesDropdownOpen(true)}>Pages <ChevronDown size={13} /></button>
+          <div className="public-nav-submenu" aria-hidden={!pagesDropdownOpen}>{routeLink('/gallery', 'Gallery')}{routeLink('/services', 'Services')}{routeLink('/facilities', 'Facilities')}{routeLink('/careers', 'Careers')}{routeLink('/faqs', 'FAQs')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/news', 'Journal')}{routeLink('/location', 'Location')}</div>
+        </div>
         {routeLink('/contact', 'Contact')}
       </nav>
       <div className="public-header-actions">{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}<button className="public-stay" onClick={onGuestLogin}>My stay</button></div>
