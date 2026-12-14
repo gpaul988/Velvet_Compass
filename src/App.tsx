@@ -125,12 +125,26 @@ const previewServicePage: ServicePageContent = {
   ],
 }
 const previewFacilityCards: PublicEditorialPage['cards'] = [
-  { title: 'Pick Up & Drop', description: 'Ask our Guest Services team whether airport pick-up or drop-off can be arranged. Availability and charges are confirmed by the hotel.', link: '/enquiry?topic=transfers', action: 'Ask about transfers' },
-  { title: 'Parking Space', description: 'Contact the hotel to confirm current parking arrangements, access, and availability for your visit.', link: '/enquiry?topic=facilities&facility=Parking', action: 'Ask about parking' },
-  { title: 'Room Service', description: 'Ask the Restaurant & Bar team about current in-room dining choices and service times.', link: '/enquiry?topic=room_service', action: 'Explore in-room dining' },
-  { title: 'Swimming Pool', description: 'Contact the team to confirm pool access, opening times, and guest arrangements before you visit.', link: '/enquiry?topic=pool', action: 'Ask about the pool' },
-  { title: 'Fibre Internet', description: 'Ask the hotel to confirm guest Wi-Fi access and connectivity details for your stay.', link: '/enquiry?topic=facilities&facility=Wi-Fi', action: 'Ask about Wi-Fi' },
+  { title: 'Airport Transfers', description: 'Ask Guest Services whether airport pick-up or drop-off can be arranged. Availability and charges are confirmed by the hotel.', link: '/enquiry?topic=transfers', action: 'Ask about transfers' },
+  { title: 'Guest Parking', description: 'Contact the hotel to confirm parking arrangements, access, and availability for your visit.', link: '/enquiry?topic=facilities&facility=Parking', action: 'Ask about parking' },
+  { title: 'In-Room Dining', description: 'Ask the Restaurant & Bar team about current in-room dining choices and service times.', link: '/enquiry?topic=room_service', action: 'Explore in-room dining' },
+  { title: 'Swimming Pool & Health Club', description: 'Ask the team to confirm pool and health club access, opening times, and guest arrangements.', link: '/enquiry?topic=pool', action: 'Ask about the pool' },
+  { title: 'Fibre Internet & Wi-Fi', description: 'Ask the hotel to confirm guest Wi-Fi access and connectivity details for your stay.', link: '/enquiry?topic=facilities&facility=Wi-Fi', action: 'Ask about Wi-Fi' },
   { title: 'Breakfast', description: 'Contact the Restaurant & Bar team to confirm breakfast service, current options, and hours.', link: '/enquiry?topic=restaurant', action: 'Ask about breakfast' },
+  { title: 'Restaurant & Bar', description: 'Explore dining and drinks, and ask the team to confirm menus, service hours, and table availability.', link: '/restaurant', action: 'Explore dining' },
+  { title: 'Spa & Wellness', description: 'Ask about current treatments, wellness experiences, opening hours, and appointment availability.', link: '/spa', action: 'Explore Spa & Wellness' },
+  { title: 'Fitness & Movement', description: 'Contact Spa & Wellness to confirm fitness facilities, access arrangements, and available equipment.', link: '/enquiry?topic=fitness', action: 'Ask about fitness' },
+  { title: 'Beauty Treatments', description: 'Ask the Spa & Wellness team which beauty services and appointment times are currently available.', link: '/enquiry?topic=beauty', action: 'Ask about beauty services' },
+  { title: 'Concierge & Local Guidance', description: 'Ask Guest Services for local recommendations or help planning practical details for your stay.', link: '/enquiry?topic=concierge', action: 'Ask the concierge' },
+  { title: 'Housekeeping & In-Room Care', description: 'Contact Housekeeping about room refreshes, extra amenities, or other in-room care requests.', link: '/enquiry?topic=housekeeping', action: 'Contact Housekeeping' },
+  { title: 'Laundry & Linen', description: 'Ask Housekeeping to confirm laundry options, service times, and any applicable charges.', link: '/enquiry?topic=housekeeping&request=Laundry', action: 'Ask about laundry' },
+  { title: 'Rooms & Suites', description: 'Explore guest rooms and suites. Room details, rates, and availability are confirmed by the hotel.', link: '/rooms', action: 'View rooms' },
+  { title: 'Meetings & Events', description: 'Contact the hotel to ask about meeting or event spaces, available arrangements, and guest capacity.', link: '/enquiry?topic=facilities&facility=Meetings%20and%20events', action: 'Ask about event spaces' },
+  { title: 'Accessibility Arrangements', description: 'Share any access questions with the hotel so the team can confirm available arrangements before your visit.', link: '/enquiry?topic=facilities&facility=Accessibility', action: 'Discuss access needs' },
+  { title: 'Terrace & Outdoor Spaces', description: 'Ask the hotel which outdoor spaces are available during your stay and whether reservations are needed.', link: '/enquiry?topic=facilities&facility=Outdoor%20spaces', action: 'Ask about outdoor spaces' },
+  { title: 'Guest Support', description: 'For arrival guidance, hotel information, or help planning your stay, contact Guest Services.', link: '/enquiry?topic=services', action: 'Contact Guest Services' },
+  { title: 'Luggage Assistance', description: 'Contact Guest Services to ask about luggage assistance and arrangements for your arrival or departure.', link: '/enquiry?topic=services&service=Luggage%20assistance', action: 'Ask about luggage assistance' },
+  { title: 'Business Services', description: 'Ask the hotel whether business services or work-friendly facilities are available during your stay.', link: '/enquiry?topic=facilities&facility=Business%20services', action: 'Ask about business services' },
 ]
 const legacyServiceFeatureImages = [
   '/images/rooms/service-breakfast.jpg',
@@ -3425,7 +3439,9 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         if (slug === 'facilities') {
           setEditorialPage({
             ...result.page,
-            cards: result.page.cards?.length === 6 ? result.page.cards : previewFacilityCards,
+            cards: result.page.cards && result.page.cards.length >= previewFacilityCards.length
+              ? result.page.cards
+              : previewFacilityCards,
             sections: result.page.sections ?? [],
           })
           return
@@ -4212,7 +4228,19 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <section className="facilities-amenities" aria-labelledby="facilities-amenities-title">
           <div className="facilities-amenities-heading"><span className="services-feature-eyebrow">THE VELVET HOUSE · LAGOS</span><h2 id="facilities-amenities-title">A few thoughtful comforts.</h2><p>Explore the services guests often ask about. The hotel team can confirm current availability, access, and service hours.</p></div>
           <div className="facilities-amenities-grid">{editorialPage.cards.map((card, index) => {
-            const FacilityIcon = [CarFront, ParkingCircle, Coffee, Bath, Globe2, Coffee][index] ?? Sparkles
+            const title = card.title.toLowerCase()
+            const FacilityIcon = title.includes('transfer') ? CarFront
+              : title.includes('parking') ? ParkingCircle
+                : title.includes('dining') || title.includes('restaurant') || title.includes('breakfast') ? Coffee
+                  : title.includes('pool') || title.includes('spa') || title.includes('beauty') ? Bath
+                    : title.includes('internet') || title.includes('wi-fi') || title.includes('business') ? Globe2
+                      : title.includes('room') || title.includes('outdoor') || title.includes('terrace') ? House
+                        : title.includes('housekeeping') || title.includes('laundry') ? Shirt
+                          : title.includes('concierge') || title.includes('support') || title.includes('luggage') ? Headphones
+                            : title.includes('meeting') || title.includes('event') ? Users
+                              : title.includes('accessibility') ? ShieldCheck
+                                : title.includes('fitness') ? Sparkles
+                                  : index === 0 ? CarFront : MapPin
             return <article className="facilities-amenity-card" key={card.title}>
               <span className="facilities-amenity-icon"><FacilityIcon size={24} strokeWidth={1.5} /></span>
               <span className="facilities-amenity-index">{String(index + 1).padStart(2, '0')} / COMFORTS</span>
@@ -4619,7 +4647,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <label className="service-enquiry-full">Anything the team should know?<textarea name="beautyPreferences" data-enquiry-detail data-enquiry-label="Beauty visit preferences" rows={3} maxLength={400} placeholder="Share service preferences or practical questions. Please do not include medical or sensitive personal information." /></label>
         </div>}
         {requestedEnquiryTopic === 'services' && <>
-          <label>Service you’re asking about<select name="serviceInterest" data-enquiry-detail data-enquiry-label="Service interest" defaultValue=""><option value="" disabled>Select a service area</option><option>Arrival and departure arrangements</option><option>Accessibility arrangements</option><option>Transport or transfers</option><option>Guest services</option><option>Other</option></select></label>
+          <label>Service you’re asking about<select name="serviceInterest" data-enquiry-detail data-enquiry-label="Service interest" defaultValue={searchParams.get('service') ?? ''}><option value="" disabled>Select a service area</option><option>Arrival and departure arrangements</option><option>Accessibility arrangements</option><option>Transport or transfers</option><option>Guest services</option><option>Luggage assistance</option><option>Other</option></select></label>
           <label>Arrival date, if known<input type="date" name="arrivalDate" data-enquiry-detail data-enquiry-label="Arrival date" min={dateInputValue()} /></label>
         </>}
         {requestedEnquiryTopic === 'concierge' && <>
@@ -4633,7 +4661,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <label>Number of passengers<input type="number" name="partySize" data-enquiry-detail data-enquiry-label="Transfer passenger count" min={1} max={20} defaultValue={1} /></label>
         </>}
         {requestedEnquiryTopic === 'housekeeping' && <>
-          <label>What do you need?<select name="housekeepingRequest" data-enquiry-detail data-enquiry-label="Housekeeping request" defaultValue="Room refresh"><option>Room refresh</option><option>Extra towels or amenities</option><option>Housekeeping timing</option><option>Other in-room care</option></select></label>
+          <label>What do you need?<select name="housekeepingRequest" data-enquiry-detail data-enquiry-label="Housekeeping request" defaultValue={searchParams.get('request') ?? 'Room refresh'}><option>Room refresh</option><option>Extra towels or amenities</option><option>Laundry</option><option>Housekeeping timing</option><option>Other in-room care</option></select></label>
           <label>Preferred date<input type="date" name="preferredDate" data-enquiry-detail data-enquiry-label="Housekeeping preferred date" min={dateInputValue()} /></label>
           <label>Preferred time<input type="time" name="preferredTime" data-enquiry-detail data-enquiry-label="Housekeeping preferred time" /></label>
         </>}

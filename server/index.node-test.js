@@ -245,15 +245,30 @@ test('services, facilities, careers, and FAQs have dedicated API page routes', a
     '/images/services/in-room-dining.jpg',
   ])
   assert.ok(!pages[0].page.cards.some((card) => card.link === '/guest-information'))
-  assert.equal(pages[1].page.cards.length, 6)
+  assert.equal(pages[1].page.cards.length, 20)
   assert.deepEqual(pages[1].page.cards.map(({ title, link }) => [title, link]), [
-    ['Pick Up & Drop', '/enquiry?topic=transfers'],
-    ['Parking Space', '/enquiry?topic=facilities&facility=Parking'],
-    ['Room Service', '/enquiry?topic=room_service'],
-    ['Swimming Pool', '/enquiry?topic=pool'],
-    ['Fibre Internet', '/enquiry?topic=facilities&facility=Wi-Fi'],
+    ['Airport Transfers', '/enquiry?topic=transfers'],
+    ['Guest Parking', '/enquiry?topic=facilities&facility=Parking'],
+    ['In-Room Dining', '/enquiry?topic=room_service'],
+    ['Swimming Pool & Health Club', '/enquiry?topic=pool'],
+    ['Fibre Internet & Wi-Fi', '/enquiry?topic=facilities&facility=Wi-Fi'],
     ['Breakfast', '/enquiry?topic=restaurant'],
+    ['Restaurant & Bar', '/restaurant'],
+    ['Spa & Wellness', '/spa'],
+    ['Fitness & Movement', '/enquiry?topic=fitness'],
+    ['Beauty Treatments', '/enquiry?topic=beauty'],
+    ['Concierge & Local Guidance', '/enquiry?topic=concierge'],
+    ['Housekeeping & In-Room Care', '/enquiry?topic=housekeeping'],
+    ['Laundry & Linen', '/enquiry?topic=housekeeping&request=Laundry'],
+    ['Rooms & Suites', '/rooms'],
+    ['Meetings & Events', '/enquiry?topic=facilities&facility=Meetings%20and%20events'],
+    ['Accessibility Arrangements', '/enquiry?topic=facilities&facility=Accessibility'],
+    ['Terrace & Outdoor Spaces', '/enquiry?topic=facilities&facility=Outdoor%20spaces'],
+    ['Guest Support', '/enquiry?topic=services'],
+    ['Luggage Assistance', '/enquiry?topic=services&service=Luggage%20assistance'],
+    ['Business Services', '/enquiry?topic=facilities&facility=Business%20services'],
   ])
+  assert.ok(pages[1].page.cards.every((card) => card.description.length >= 40))
   assert.equal(pages[2].page.empty.title, 'No open roles right now')
   assert.ok(pages[3].page.faqs.length >= 5)
 })
