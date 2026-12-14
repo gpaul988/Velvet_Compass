@@ -114,10 +114,10 @@ const previewServicePage: ServicePageContent = {
   heroImage: '/images/rooms/rooms-banner.jpg',
   active: false,
   features: [
-    { eyebrow: 'AT THE TABLE', title: 'Restaurant & Bar', description: 'Seasonal dining, considered drinks, and warm service make time at the table part of the stay. Contact our team to confirm menus, hours, and reservations.', image: '/images/rooms/service-breakfast.jpg', link: '/restaurant', action: 'Explore dining' },
-    { eyebrow: 'TIME TO RESET', title: 'Spa & Wellness', description: 'Find space to pause with restorative treatments and wellness experiences. Our Spa & Wellness team can confirm current services and appointment availability.', image: '/images/rooms/service-refreshments.jpg', link: '/spa', action: 'Discover wellness' },
-    { eyebrow: 'A PLACE TO UNWIND', title: 'Rooms & Suites', description: 'Thoughtfully prepared rooms and suites offer a calm place to settle in, with details designed to make your time in Lagos feel easy.', image: '/images/rooms/velvet-residence-lounge.jpg', link: '/rooms', action: 'View rooms & suites' },
-    { eyebrow: 'HERE TO HELP', title: 'Guest Services', description: 'From arrival arrangements to thoughtful in-stay requests, our team is here to help you feel at home. Send us a note and we will connect you with the right people.', image: '/images/rooms/service-housekeeping.jpg', link: '/enquiry?topic=services', action: 'Ask Guest Services' },
+    { eyebrow: 'DISCOVER', title: 'The Restaurant & Bar', description: 'Settle in for thoughtful dining, seasonal flavours, and a welcoming bar. Explore the restaurant and bar, or contact the team to confirm menus, hours, and table availability.', image: '/images/rooms/service-breakfast.jpg', link: '/restaurant', action: 'Explore Restaurant & Bar' },
+    { eyebrow: 'EXPERIENCES', title: 'Spa Center', description: 'Make room to slow down with restorative treatments and thoughtful care. Discover Spa & Wellness and contact the team to confirm treatments and appointment availability.', image: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1800&q=85', link: '/spa', action: 'Discover Spa & Wellness' },
+    { eyebrow: 'MODERN', title: 'Fitness Center', description: 'Keep to your own rhythm with space for movement during your stay. Ask our Spa & Wellness team about fitness facilities, access, and available equipment.', image: 'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1400&q=85', link: '/enquiry?topic=fitness', action: 'Ask about Fitness & Movement' },
+    { eyebrow: 'EXPERIENCES', title: 'The Health Club & Pool', description: 'Find time to recharge with a refreshing visit to the health club and pool. Contact the team to confirm current opening hours, access, and guest arrangements.', image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1400&q=85', link: '/enquiry?topic=pool', action: 'Explore Health Club & Pool' },
   ],
 }
 
@@ -2765,13 +2765,19 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
           setError('The saved hotel services content is incomplete or invalid. Contact the hotel administrator before editing it.')
           setLoadFailed(true)
         } else {
+          const features = previewServicePage.features.map((defaultFeature, index) => {
+            const storedFeature = data.features[index]
+            return isServicePageFeature(storedFeature) && storedFeature.title === defaultFeature.title
+              ? { ...defaultFeature, description: storedFeature.description, image: storedFeature.image }
+              : { ...defaultFeature }
+          })
           setContent({
             eyebrow: data.eyebrow,
             title: data.title,
             accent: data.accent,
             intro: data.intro,
             heroImage: data.hero_image,
-            features: data.features,
+            features,
             active: data.active,
           })
         }
@@ -2807,8 +2813,8 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
       setError('Only the General Manager can publish hotel services content.')
       return
     }
-    if (content.features.length < 4 || content.features.some((feature) => !feature.title.trim() || feature.description.trim().length < 40)) {
-      setError('Add at least four complete service features. Each description must be at least 40 characters.')
+    if (content.features.length !== 4 || content.features.some((feature) => !feature.title.trim() || feature.description.trim().length < 40)) {
+      setError('Complete the four fixed service sections. Each description must be at least 40 characters.')
       return
     }
     if (!content.title.trim().endsWith(content.accent.trim())) {
@@ -2867,20 +2873,14 @@ function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }
         <div className="service-content-fields">
           <label>Banner eyebrow<input value={content.eyebrow} maxLength={70} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, eyebrow: event.target.value })) }} required disabled={!canEdit} /></label>
           <label>Page title<input value={content.title} maxLength={100} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, title: event.target.value })) }} required disabled={!canEdit} /></label>
-          <label>Accent text<input value={content.accent} maxLength={60} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, accent: event.target.value })) }} required disabled={!canEdit} /></label>
-          <label>Banner image path or HTTPS URL<input value={content.heroImage} maxLength={2048} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, heroImage: event.target.value })) }} required disabled={!canEdit} /></label>
-          <label className="service-content-full">Introduction<textarea value={content.intro} maxLength={600} rows={3} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, intro: event.target.value })) }} required disabled={!canEdit} /></label>
+          <label className="service-content-full">Banner image path or HTTPS URL<input value={content.heroImage} maxLength={2048} onChange={(event) => { setDirty(true); setContent((current) => ({ ...current, heroImage: event.target.value })) }} required disabled={!canEdit} /></label>
         </div>
-        <div className="service-feature-editor-heading"><div><h3>Service features</h3><p>Use an existing service or enquiry route for each action.</p></div><button className="button button-outline" type="button" disabled={!canEdit || content.features.length >= 8} onClick={() => { setDirty(true); setContent((current) => ({ ...current, features: [...current.features, { eyebrow: 'HOTEL SERVICES', title: '', description: '', image: '/images/rooms/rooms-banner.jpg', link: '/enquiry?topic=services', action: 'Ask Guest Services' }] })) }}><Plus size={14} /> Add feature</button></div>
+        <div className="service-feature-editor-heading"><div><h3>Services &amp; experiences</h3><p>These four service destinations and their enquiry routes are fixed to keep guest navigation consistent.</p></div></div>
         {content.features.map((feature, index) => <fieldset className="service-feature-editor" key={index}>
-          <legend>Feature {String(index + 1).padStart(2, '0')}</legend>
-          <label>Eyebrow<input value={feature.eyebrow} maxLength={70} onChange={(event) => updateFeature(index, 'eyebrow', event.target.value)} required disabled={!canEdit} /></label>
-          <label>Title<input value={feature.title} maxLength={100} onChange={(event) => updateFeature(index, 'title', event.target.value)} required disabled={!canEdit} /></label>
+          <legend>{String(index + 1).padStart(2, '0')} · {feature.title}</legend>
           <label className="service-content-full">Description<textarea value={feature.description} maxLength={800} minLength={40} rows={3} onChange={(event) => updateFeature(index, 'description', event.target.value)} required disabled={!canEdit} /></label>
-          <label>Image path or HTTPS URL<input value={feature.image} maxLength={2048} onChange={(event) => updateFeature(index, 'image', event.target.value)} required disabled={!canEdit} /></label>
-          <label>Action destination<input value={feature.link} maxLength={300} onChange={(event) => updateFeature(index, 'link', event.target.value)} placeholder="/restaurant or /enquiry?topic=services" required disabled={!canEdit} /></label>
-          <label>Action label<input value={feature.action} maxLength={60} onChange={(event) => updateFeature(index, 'action', event.target.value)} required disabled={!canEdit} /></label>
-          <button className="button button-outline service-feature-remove" type="button" disabled={!canEdit || content.features.length <= 4} onClick={() => { setDirty(true); setContent((current) => ({ ...current, features: current.features.filter((_, featureIndex) => featureIndex !== index) })) }}>Remove feature</button>
+          <label className="service-content-full">Image path or HTTPS URL<input value={feature.image} maxLength={2048} onChange={(event) => updateFeature(index, 'image', event.target.value)} required disabled={!canEdit} /></label>
+          <p className="service-feature-route">Guest action: <strong>{feature.action}</strong> · <code>{feature.link}</code></p>
         </fieldset>)}
         <div className="modal-note"><ShieldCheck size={15} /> {content.active ? 'This page is live. Saving changes updates the public page immediately.' : 'Drafts stay private until the General Manager publishes them.'}</div>
         <div className="modal-actions"><button type="submit" className="button button-outline" disabled={saving || !canEdit}>{saving ? 'Saving…' : content.active ? 'Save & keep published' : 'Save draft'}</button>{canPublish && <button type="button" className="button button-primary" disabled={saving || (!dirty && content.active)} onClick={() => void saveContent(true)}>{saving ? 'Saving…' : content.active ? 'Update & publish' : 'Publish page'}</button>}</div>
@@ -4163,19 +4163,18 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       {editorialPageLoading && <div className="page-empty-state" role="status"><span className="public-eyebrow"><i /> LOADING HOTEL INFORMATION</span><h2>One moment, please.</h2><p>This page is loading its latest content from the hotel service.</p></div>}
       {editorialPageError && <div className="page-empty-state" role="alert"><CircleHelp size={25} /><h2>We couldn’t load this page</h2><p>The hotel page service is unavailable right now. Please try again.</p><button className="public-action-button" onClick={() => setPageRequestNonce((nonce) => nonce + 1)}>Try again <ArrowRight size={15} /></button></div>}
       {editorialPage?.slug === pathname.slice(1) && (editorialPage.slug === 'services' && editorialPage.features?.length ? <>
-        <section className="services-page-hero">
-          <div className="services-page-hero-image"><img src={editorialPage.heroImage || '/images/rooms/rooms-banner.jpg'} alt="" /><span /></div>
-          <div className="services-page-hero-copy"><span className="public-eyebrow"><i /> {editorialPage.eyebrow}</span><h1>{editorialPage.title.slice(0, editorialPage.title.length - editorialPage.accent.length)}<em>{editorialPage.accent}</em></h1><p>{editorialPage.intro}</p><div className="services-page-hero-actions">{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}{routeLink('/enquiry?topic=services', 'Speak with our team', 'services-page-contact-link')}</div></div>
-          <span className="services-page-hero-caption">THE VELVET HOUSE · THOUGHTFUL FROM THE FIRST HELLO</span>
+        <section className="services-page-banner" aria-labelledby="services-page-title">
+          <img className="services-page-banner-image" src={editorialPage.heroImage || '/images/rooms/rooms-banner.jpg'} alt="" />
+          <span className="services-page-banner-shade" />
+          <div className="services-page-banner-copy"><span>{editorialPage.eyebrow}</span><h1 id="services-page-title">{editorialPage.title}</h1></div>
+          {!editorialPage.published && <span className="services-page-preview-flag">HOTEL PREVIEW · DETAILS TO BE CONFIRMED</span>}
         </section>
-        {!editorialPage.published && <div className="services-preview-note"><span className="page-preview-label">HOTEL INFORMATION · PREVIEW</span><span>Service information will be confirmed by the hotel before publication.</span></div>}
         <section className="services-feature-list" aria-label="Hotel services">
           {editorialPage.features.map((feature, index) => <article className="services-feature-row" key={`${feature.title}-${index}`}>
-            <div className="services-feature-image"><img src={feature.image} alt={feature.title} loading="lazy" /></div>
-            <div className="services-feature-copy"><span className="public-eyebrow"><i /> {feature.eyebrow}</span><span className="services-feature-index">{String(index + 1).padStart(2, '0')}</span><h2>{feature.title}</h2><p>{feature.description}</p>{routeLink(feature.link, <>{feature.action} <ArrowRight size={15} /></>, 'services-feature-link')}</div>
+            {routeLink(feature.link, <img src={feature.image} alt={`${feature.title} at the hotel`} loading={index < 2 ? 'eager' : 'lazy'} /> , 'services-feature-image')}
+            <div className="services-feature-copy"><div className="services-feature-content"><span className="services-feature-eyebrow">{feature.eyebrow}</span><h2>{feature.title}</h2><p>{feature.description}</p>{routeLink(feature.link, <>{feature.action} <ArrowRight size={15} /></>, 'services-feature-link')}</div></div>
           </article>)}
         </section>
-        <section className="services-page-end"><span className="public-eyebrow"><i /> A STAY, MADE EASIER</span><h2>We’re here to make it <em>feel like yours.</em></h2><p>Tell us what would make your stay more comfortable. Our Guest Services team will connect you with the right people.</p>{routeLink('/enquiry?topic=services', <>Ask Guest Services <ArrowRight size={15} /></>, 'public-book-link')}</section>
       </> : <>
         <div className="public-page-heading"><span className="public-eyebrow"><i /> {editorialPage.eyebrow}</span><h1>{editorialPage.title.slice(0, editorialPage.title.length - editorialPage.accent.length)}<em>{editorialPage.accent}</em></h1><p>{editorialPage.intro}</p><span className="page-preview-label">HOTEL INFORMATION · PREVIEW</span></div>
         {editorialPage.cards.length > 0 && <div className="public-editorial-cards">{editorialPage.cards.map((card, index) => <article className="public-editorial-card" key={card.title}><span className="editorial-card-index">0{index + 1}</span><h2>{card.title}</h2><p>{card.description}</p>{routeLink(card.link, <>{card.action} <ArrowRight size={15} /></>, 'public-page-card-link')}</article>)}</div>}

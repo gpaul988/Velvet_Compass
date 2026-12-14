@@ -217,6 +217,12 @@ test('services, facilities, careers, and FAQs have dedicated API page routes', a
   assert.ok(pages[0].page.heroImage)
   assert.equal(pages[0].page.features.length, 4)
   assert.ok(pages[0].page.features.every((feature) => feature.image && feature.link && feature.action))
+  assert.deepEqual(pages[0].page.features.map(({ title, link }) => [title, link]), [
+    ['The Restaurant & Bar', '/restaurant'],
+    ['Spa Center', '/spa'],
+    ['Fitness Center', '/enquiry?topic=fitness'],
+    ['The Health Club & Pool', '/enquiry?topic=pool'],
+  ])
   assert.ok(!pages[0].page.cards.some((card) => card.link === '/guest-information'))
   assert.equal(pages[2].page.empty.title, 'No open roles right now')
   assert.ok(pages[3].page.faqs.length >= 5)

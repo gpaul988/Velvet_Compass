@@ -127,22 +127,14 @@ const publicEditorialPages = {
     intro: 'Thoughtful services, shaped around the way you like to stay.',
     heroImage: '/images/rooms/rooms-banner.jpg',
     features: [
-      { eyebrow: 'AT THE TABLE', title: 'Restaurant & Bar', description: 'Seasonal dining, considered drinks, and warm service make time at the table part of the stay. Contact our team to confirm menus, hours, and reservations.', image: '/images/rooms/service-breakfast.jpg', link: '/restaurant', action: 'Explore dining' },
-      { eyebrow: 'TIME TO RESET', title: 'Spa & Wellness', description: 'Find space to pause with restorative treatments and wellness experiences. Our Spa & Wellness team can confirm current services and appointment availability.', image: '/images/rooms/service-refreshments.jpg', link: '/spa', action: 'Discover wellness' },
-      { eyebrow: 'A PLACE TO UNWIND', title: 'Rooms & Suites', description: 'Thoughtfully prepared rooms and suites offer a calm place to settle in, with details designed to make your time in Lagos feel easy.', image: '/images/rooms/velvet-residence-lounge.jpg', link: '/rooms', action: 'View rooms & suites' },
-      { eyebrow: 'HERE TO HELP', title: 'Guest Services', description: 'From arrival arrangements to thoughtful in-stay requests, our team is here to help you feel at home. Send us a note and we will connect you with the right people.', image: '/images/rooms/service-housekeeping.jpg', link: '/enquiry?topic=services', action: 'Ask Guest Services' },
+      { eyebrow: 'DISCOVER', title: 'The Restaurant & Bar', description: 'Settle in for thoughtful dining, seasonal flavours, and a welcoming bar. Explore the restaurant and bar, or contact the team to confirm menus, hours, and table availability.', image: '/images/rooms/service-breakfast.jpg', link: '/restaurant', action: 'Explore Restaurant & Bar' },
+      { eyebrow: 'EXPERIENCES', title: 'Spa Center', description: 'Make room to slow down with restorative treatments and thoughtful care. Discover Spa & Wellness and contact the team to confirm treatments and appointment availability.', image: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1800&q=85', link: '/spa', action: 'Discover Spa & Wellness' },
+      { eyebrow: 'MODERN', title: 'Fitness Center', description: 'Keep to your own rhythm with space for movement during your stay. Ask our Spa & Wellness team about fitness facilities, access, and available equipment.', image: 'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1400&q=85', link: '/enquiry?topic=fitness', action: 'Ask about Fitness & Movement' },
+      { eyebrow: 'EXPERIENCES', title: 'The Health Club & Pool', description: 'Find time to recharge with a refreshing visit to the health club and pool. Contact the team to confirm current opening hours, access, and guest arrangements.', image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1400&q=85', link: '/enquiry?topic=pool', action: 'Explore Health Club & Pool' },
     ],
     published: false,
-    sections: [
-      { title: 'A considered welcome', body: 'Our team is here to help you settle in and find your rhythm. Share arrival needs or special requests with us ahead of time so the hotel can confirm what is available.' },
-      { title: 'Support throughout your stay', body: 'Guests with an active, verified reservation can use the secure guest dashboard to contact hotel departments during their stay. Access closes at the scheduled checkout time.' },
-    ],
-    cards: [
-      { title: 'Before you arrive', description: 'Ask about arrival arrangements, accessibility needs, or a detail that would make your stay more comfortable.', link: '/enquiry?topic=services', action: 'Plan ahead' },
-      { title: 'While you are here', description: 'Reach the appropriate hotel team from your verified guest dashboard while your stay is active.', link: '/enquiry?topic=services', action: 'Ask about services' },
-      { title: 'A table at the restaurant', description: 'Ask about dining reservations, menus, dietary needs, or a special occasion.', link: '/enquiry?topic=restaurant', action: 'Ask the restaurant' },
-      { title: 'Time to unwind', description: 'Ask the Spa & Wellness team about treatments, facilities, and appointment availability.', link: '/enquiry?topic=spa', action: 'Ask the spa team' },
-    ],
+    sections: [],
+    cards: [],
   },
   facilities: {
     eyebrow: 'SPACES TO MAKE YOUR OWN',
@@ -1592,6 +1584,14 @@ async function handleApiRequest(request, response) {
           page: { slug: 'services', ...publicEditorialPages.services },
         })
       }
+      const features = publicEditorialPages.services.features.map((defaultFeature, index) => {
+        const savedFeature = Array.isArray(data.features) ? data.features[index] : null
+        if (!savedFeature
+          || savedFeature.title !== defaultFeature.title
+          || typeof savedFeature.description !== 'string'
+          || typeof savedFeature.image !== 'string') return defaultFeature
+        return { ...defaultFeature, description: savedFeature.description, image: savedFeature.image }
+      })
       return sendJson(response, 200, {
         mode: 'live',
         page: {
@@ -1601,7 +1601,7 @@ async function handleApiRequest(request, response) {
           accent: data.accent,
           intro: data.intro,
           heroImage: data.hero_image,
-          features: data.features,
+          features,
           sections: [],
           cards: [],
           published: true,
