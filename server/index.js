@@ -994,20 +994,54 @@ function formatLiveRoom(row, index) {
   }
 }
 
-async function loadPublishedHotel() {
-  if (!supabase || !hotelId) return { hotel: null, error: null }
+async function loadPublishedHotel(selectedHotelId = configuredHotelId) {
+  if (!supabase || !selectedHotelId) return { hotel: null, error: null }
   const { data: hotel, error } = await supabase
     .from('hotels')
-    .select('id, name, city, country')
-    .eq('id', hotelId)
+    .select('id, slug, name, address, city, country, phone, email, website_url, latitude, longitude')
+    .eq('id', selectedHotelId)
     .eq('published', true)
     .maybeSingle()
   return { hotel, error }
 }
 
+async function loadPublicLocations() {
+  if (!supabase) return { locations: [], error: null }
+  const { data, error } = await supabase.from('hotels')
+    .select('slug, name, address, city, country, phone, email, website_url, latitude, longitude')
+    .eq('published', true)
+    .order('city')
+    .order('name')
+  return { locations: data || [], error }
+}
+
 async function handleApiRequest(request, response) {
     const url = new URL(request.url || '/', 'http://localhost')
     const method = request.method || 'GET'
+    let hotelId = configuredHotelId
+    const isPublicHotelRequest = url.pathname.startsWith('/api/public/')
+    const requestedProperty = isPublicHotelRequest ? url.searchParams.get('property') : null
+    if (requestedProperty) {
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(requestedProperty)) {
+        return sendJson(response, 400, { error: 'Choose a valid hotel location.' })
+      }
+      if (!supabase) return sendJson(response, 503, { error: 'Hotel locations are not configured.' })
+      const { data: selectedHotel, error: selectedHotelError } = await supabase.from('hotels')
+        .select('id')
+        .eq('slug', requestedProperty)
+        .eq('published', true)
+        .maybeSingle()
+      if (selectedHotelError) return sendJson(response, 502, { error: 'Could not verify the selected hotel location.' })
+      if (!selectedHotel) return sendJson(response, 404, { error: 'This hotel location is not available.' })
+      hotelId = selectedHotel.id
+    } else if (isPublicHotelRequest && !hotelId && supabase) {
+      const { data: publishedHotels, error: publishedHotelsError } = await supabase.from('hotels')
+        .select('id')
+        .eq('published', true)
+        .limit(2)
+      if (publishedHotelsError) return sendJson(response, 502, { error: 'Could not load published hotel locations.' })
+      if (publishedHotels?.length === 1) hotelId = publishedHotels[0].id
+    }
 
     if (method === 'GET' && url.pathname === '/api/health') {
       return sendJson(response, 200, { status: 'ok', database: Boolean(supabase && hotelId) })
@@ -2315,15 +2349,34 @@ async function handleApiRequest(request, response) {
       })
     }
 
+    if (method === 'GET' && url.pathname === '/api/public/locations') {
+      if (!supabase) return sendJson(response, 200, { mode: 'preview', locations: [] })
+      const { locations, error } = await loadPublicLocations()
+      if (error) return sendJson(response, 502, { error: 'Could not load published hotel locations.' })
+      return sendJson(response, 200, { mode: 'live', locations })
+    }
+
     if (method === 'GET' && url.pathname === '/api/public/site-content') {
-      if (supabase && hotelId) {
-        const { hotel, error } = await loadPublishedHotel()
-        if (error) return sendJson(response, 502, { error: 'Could not load the public hotel profile.' })
-        if (!hotel) return sendJson(response, 503, { error: 'The configured hotel does not have a published public profile.' })
-        const { id, ...publicHotel } = hotel
-        return sendJson(response, 200, {
+      if (supabase) {
+        const { locations, error: locationsError } = await loadPublicLocations()
+        if (locationsError) return sendJson(response, 502, { error: 'Could not load published hotel locations.' })
+        if (hotelId) {
+          const { hotel, error } = await loadPublishedHotel(hotelId)
+          if (error) return sendJson(response, 502, { error: 'Could not load the public hotel profile.' })
+          if (!hotel) return sendJson(response, 503, { error: 'The selected hotel does not have a published public profile.' })
+          const { id, ...publicHotel } = hotel
+          return sendJson(response, 200, {
+            mode: 'live',
+            hotel: publicHotel,
+            locations,
+            navigation: publicPages,
+            sections: ['Rooms & Suites', 'Services', 'Facilities', 'Restaurant & Bar', 'Spa & Wellness', 'Careers', 'FAQs', 'Gallery', 'Guest stories', 'Journal'],
+          })
+        }
+        if (locations.length > 1) return sendJson(response, 200, {
           mode: 'live',
-          hotel: publicHotel,
+          hotel: null,
+          locations,
           navigation: publicPages,
           sections: ['Rooms & Suites', 'Services', 'Facilities', 'Restaurant & Bar', 'Spa & Wellness', 'Careers', 'FAQs', 'Gallery', 'Guest stories', 'Journal'],
         })
@@ -2331,6 +2384,7 @@ async function handleApiRequest(request, response) {
       return sendJson(response, 200, {
         mode: 'preview',
         hotel: { name: 'The Velvet House', city: 'Lagos', country: 'Nigeria' },
+        locations: [],
         navigation: publicPages,
         sections: ['Rooms & Suites', 'Services', 'Facilities', 'Restaurant & Bar', 'Spa & Wellness', 'Careers', 'FAQs', 'Gallery', 'Guest stories', 'Journal'],
       })

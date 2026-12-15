@@ -19,6 +19,7 @@ import { DepartmentDashboard } from './components/DepartmentDashboard'
 import { SpaWellnessDashboard, type SpaAppointment, type SpaTreatment } from './components/SpaWellnessDashboard'
 import { departmentDashboardProfiles } from './data/departmentDashboards'
 import { fallbackRoomGallery, roomPhotoGalleries } from './data/roomGalleries'
+import { HotelLocationsMap, type HotelLocation } from './components/HotelLocationsMap'
 
 type IconName = typeof navigation[number]['icon']
 type Modal = 'reservation' | 'help' | null
@@ -1232,7 +1233,7 @@ function App() {
           {activePage === 'Finance' && canAccessPage('Finance') && <FinancePage />}
           {activePage === 'Channels' && canAccessPage('Channels') && <ChannelsPage />}
           {activePage === 'Reports' && canAccessPage('Reports') && <ReportsPage />}
-          {activePage === 'Settings' && canAccessPage('Settings') && <SettingsPage onSignOut={session ? () => { void supabase?.auth.signOut() } : undefined} />}
+          {activePage === 'Settings' && canAccessPage('Settings') && <SettingsPage onSignOut={session ? () => { void supabase?.auth.signOut() } : undefined} hotelId={activeHotelId} session={session} />}
         </div>
       </main>
       {modal === 'reservation' && <ReservationModal onClose={() => setModal(null)} onSubmit={createReservation} rooms={session ? roomOptions : undefined} isSaving={savingReservation} serverError={dataError} />}
@@ -1447,9 +1448,12 @@ function GuestReservationList({ reservations, reviews, onWriteReview }: {
   })}</section>
 }
 
-function HotelNewsPage({ pathname, routeLink }: {
+function HotelNewsPage({ pathname, routeLink, propertySlug, hotelName, hotelLocationLabel }: {
   pathname: string
   routeLink: (path: string, label: ReactNode, className?: string) => ReactNode
+  propertySlug: string
+  hotelName: string
+  hotelLocationLabel: string
 }) {
   const [posts, setPosts] = useState<HotelNewsPost[]>([])
   const [post, setPost] = useState<HotelNewsPost | null>(null)
@@ -1467,10 +1471,11 @@ function HotelNewsPage({ pathname, routeLink }: {
       setError('')
       setPost(null)
       try {
-        const endpoint = articleSlug
+        const endpoint = new URL(articleSlug
           ? `/api/public/news/${encodeURIComponent(articleSlug)}`
-          : `/api/public/news${edition === 'all' ? '' : `?edition=${edition}`}`
-        const response = await fetch(endpoint)
+          : `/api/public/news${edition === 'all' ? '' : `?edition=${edition}`}`, window.location.origin)
+        if (propertySlug) endpoint.searchParams.set('property', propertySlug)
+        const response = await fetch(`${endpoint.pathname}${endpoint.search}`)
         const result = await response.json() as { posts?: HotelNewsPost[]; post?: HotelNewsPost; error?: string }
         if (!response.ok) throw new Error(result.error || 'The hotel journal could not be loaded.')
         if (articleSlug) {
@@ -1488,12 +1493,12 @@ function HotelNewsPage({ pathname, routeLink }: {
     }
     void loadJournal()
     return () => { active = false }
-  }, [articleSlug, edition, retry])
+  }, [articleSlug, edition, propertySlug, retry])
 
   const banner = <section className="cappa-news-banner">
     <div className="cappa-news-banner-shade" />
     <div className="cappa-news-banner-inner"><span>THE VELVET JOURNAL</span><h1>{articleSlug ? 'The Journal' : <>News &amp; <em>stories.</em></>}</h1><p>Thoughtful notes on the people, places, and moments around a stay.</p></div>
-    <div className="cappa-news-banner-caption"><span>THE VELVET HOUSE <i /> LAGOS, NIGERIA</span><span>STORIES, CONSIDERED</span></div>
+    <div className="cappa-news-banner-caption"><span>{hotelName}{hotelLocationLabel && <> <i /> {hotelLocationLabel.toUpperCase()}</>}</span><span>STORIES, CONSIDERED</span></div>
   </section>
 
   if (articleSlug) return <main className="cappa-news-page">
@@ -3288,9 +3293,14 @@ function ReportsPage() {
   return <><PageHeading eyebrow="SEE THE WHOLE STORY" title="Reports & insights" description="Hotel performance, made clear enough to act on." action={<button className="button button-outline" onClick={() => exportCsv('velvet-compass-insights-preview.csv', rows)}><ArrowDownLeft size={15} /> Export insights</button>} /><div className="report-filter-row"><button className="button button-outline" onClick={() => requestAction('Report period', 'The report currently shows a fixed sample period.', 'Connect live analytics to choose a date range and compare hotel performance.') }><CalendarDays size={15} /> Last 30 days <ChevronDown size={14} /></button><button className="button button-outline" onClick={() => requestAction('Report property', 'Only sample data for The Velvet House is shown in this preview.', 'Add and connect hotel properties before selecting another property.') }><House size={15} /> The Velvet House <ChevronDown size={14} /></button></div><div className="metrics-grid compact-metrics"><MetricCard title="Occupancy" value="78.4%" change="+6.2%" icon={<BedDouble size={17} />} detail="compared to previous period" /><MetricCard title="Average daily rate" value="₦246k" change="+4.1%" icon={<WalletCards size={17} />} detail="compared to previous period" /><MetricCard title="Revenue per room" value="₦193k" change="+8.7%" icon={<ArrowUpRight size={17} />} detail="compared to previous period" /><MetricCard title="Average stay" value="3.2 nights" change="+0.4 nights" icon={<CalendarDays size={17} />} detail="compared to previous period" /></div><div className="dashboard-grid report-grid"><section className="panel revenue-panel"><div className="panel-heading"><div><div className="panel-kicker">ROOM REVENUE</div><h2>Revenue over time</h2></div><span className="soft-count">7 day view</span></div><div className="chart-summary"><strong>₦18,460,000</strong><span className="positive-change"><ArrowUpRight size={15} /> 8.6%</span></div><div className="revenue-chart report-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={revenueData} margin={{ top: 8, right: 4, left: -20, bottom: 0 }}><defs><linearGradient id="reportGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#285c4d" stopOpacity={0.19} /><stop offset="100%" stopColor="#285c4d" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#eeeae2" strokeDasharray="3 5" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#8b8b82', fontSize: 11 }} dy={10} /><YAxis axisLine={false} tickLine={false} tick={{ fill: '#8b8b82', fontSize: 10 }} tickFormatter={(value: number) => `₦${value / 1000}k`} /><Tooltip /><Area type="monotone" dataKey="current" stroke="#285c4d" strokeWidth={2.5} fill="url(#reportGradient)" /></AreaChart></ResponsiveContainer></div></section><section className="panel report-insight"><div className="panel-kicker">A MOMENT OF CLARITY</div><Sparkles size={22} /><h2>Direct bookings are growing.</h2><p>Your direct channel contributed 42% of bookings this week, up 7 points from the previous period.</p><button className="text-link" onClick={() => document.dispatchEvent(new CustomEvent('navigate', { detail: 'Channels' }))}>Explore channel mix <ArrowRight size={14} /></button></section></div></>
 }
 
-function SettingsPage({ onSignOut }: { onSignOut?: () => void }) {
+function SettingsPage({ onSignOut, hotelId, session }: { onSignOut?: () => void; hotelId: string | null; session: Session | null }) {
+  const [profileEditorOpen, setProfileEditorOpen] = useState(false)
   const settings = [{ icon: <House size={18} />, name: 'Hotel profile', desc: 'Brand, address, hotel details and guest-facing policies' }, { icon: <Users size={18} />, name: 'Team & permissions', desc: 'Roles and hotel-scoped access controls' }, { icon: <CreditCard size={18} />, name: 'Payments & billing', desc: 'Provider setup, deposits, taxes and payment terms' }, { icon: <Globe2 size={18} />, name: 'Website & booking engine', desc: 'Direct site, domain, rates and booking preferences' }, { icon: <Share2 size={18} />, name: 'Channel connections', desc: 'OTA credentials, sync health and conflict handling' }, { icon: <ShieldCheck size={18} />, name: 'Privacy & security', desc: 'Authentication, guest access, retention and audit logs' }]
   function openSetting(name: string) {
+    if (name === 'Hotel profile') {
+      setProfileEditorOpen(true)
+      return
+    }
     const destinations: Record<string, string> = { 'Team & permissions': 'People & HR', 'Payments & billing': 'Finance', 'Channel connections': 'Channels' }
     if (destinations[name]) {
       document.dispatchEvent(new CustomEvent('navigate', { detail: destinations[name] }))
@@ -3302,7 +3312,121 @@ function SettingsPage({ onSignOut }: { onSignOut?: () => void }) {
     }
     requestAction(name, `${name} controls are not yet connected in this preview.`, 'Configure the corresponding hotel settings in a secure, connected workspace before using this feature.')
   }
-  return <><PageHeading eyebrow="YOUR HOTEL, YOUR WAY" title="Settings & integrations" description="Keep the right details, people and connections in good order." action={onSignOut && <button className="button button-outline" onClick={onSignOut}><X size={14} /> Sign out</button>} /><div className="settings-grid">{settings.map((setting) => <button className="setting-card" key={setting.name} onClick={() => openSetting(setting.name)}><span className="setting-icon">{setting.icon}</span><span><strong>{setting.name}</strong><small>{setting.desc}</small></span><ArrowRight size={16} /></button>)}</div><div className="connection-card"><div><div className="panel-kicker">BACKEND CONNECTION</div><h2>{isSupabaseConfigured ? 'Supabase environment detected' : 'Your operations are ready to connect.'}</h2><p>{isSupabaseConfigured ? 'Environment keys are present. Deploy the migration before using production data. Reservation listing and front-desk creation are connected; dashboard analytics remain illustrative.' : 'Add Supabase project keys to your local environment to enable secure sign-in and live reservation management.'}</p></div><div className={`connection-indicator ${isSupabaseConfigured ? 'connection-ready' : ''}`}><span />{isSupabaseConfigured ? 'Configured' : 'Not connected'}</div></div><div className="settings-tip"><ShieldCheck size={17} /><p><strong>Stay access and team roles are server-enforced.</strong> Configure and deploy the database policies before using real guest or employee information.</p></div></>
+  return <><PageHeading eyebrow="YOUR HOTEL, YOUR WAY" title="Settings & integrations" description="Keep the right details, people and connections in good order." action={onSignOut && <button className="button button-outline" onClick={onSignOut}><X size={14} /> Sign out</button>} /><div className="settings-grid">{settings.map((setting) => <button className="setting-card" key={setting.name} onClick={() => openSetting(setting.name)}><span className="setting-icon">{setting.icon}</span><span><strong>{setting.name}</strong><small>{setting.desc}</small></span><ArrowRight size={16} /></button>)}</div><div className="connection-card"><div><div className="panel-kicker">BACKEND CONNECTION</div><h2>{isSupabaseConfigured ? 'Supabase environment detected' : 'Your operations are ready to connect.'}</h2><p>{isSupabaseConfigured ? 'Environment keys are present. Deploy the migration before using production data. Reservation listing and front-desk creation are connected; dashboard analytics remain illustrative.' : 'Add Supabase project keys to your local environment to enable secure sign-in and live reservation management.'}</p></div><div className={`connection-indicator ${isSupabaseConfigured ? 'connection-ready' : ''}`}><span />{isSupabaseConfigured ? 'Configured' : 'Not connected'}</div></div><div className="settings-tip"><ShieldCheck size={17} /><p><strong>Stay access and team roles are server-enforced.</strong> Configure and deploy the database policies before using real guest or employee information.</p></div>{profileEditorOpen && hotelId && session && <HotelProfileEditor hotelId={hotelId} onClose={() => setProfileEditorOpen(false)} />}</>
+}
+
+function HotelProfileEditor({ hotelId, onClose }: { hotelId: string; onClose: () => void }) {
+  const [profile, setProfile] = useState<{ name: string; address: string; city: string; country: string; phone: string; email: string; website_url: string; latitude: string; longitude: string } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    async function loadProfile() {
+      if (!supabase) {
+        setError('Hotel profile editing requires a configured database.')
+        setLoading(false)
+        return
+      }
+      const { data, error: loadError } = await supabase.from('hotels')
+        .select('name, address, city, country, phone, email, website_url, latitude, longitude')
+        .eq('id', hotelId)
+        .single()
+      if (!active) return
+      if (loadError) {
+        setError(`Could not load the hotel profile: ${loadError.message}`)
+      } else {
+        setProfile({
+          name: data.name,
+          address: data.address,
+          city: data.city,
+          country: data.country,
+          phone: data.phone || '',
+          email: data.email || '',
+          website_url: data.website_url || '',
+          latitude: data.latitude === null ? '' : String(data.latitude),
+          longitude: data.longitude === null ? '' : String(data.longitude),
+        })
+      }
+      setLoading(false)
+    }
+    void loadProfile()
+    return () => { active = false }
+  }, [hotelId])
+
+  function updateField(field: keyof NonNullable<typeof profile>, value: string) {
+    setProfile((current) => current ? { ...current, [field]: value } : current)
+    setSaved(false)
+    setError('')
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!profile || !supabase || saving) return
+    const latitude = profile.latitude.trim() ? Number(profile.latitude) : null
+    const longitude = profile.longitude.trim() ? Number(profile.longitude) : null
+    if ((latitude === null) !== (longitude === null)) {
+      setError('Enter both coordinates, or leave both empty until the location is verified.')
+      return
+    }
+    if (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) {
+      setError('Latitude must be between -90 and 90.')
+      return
+    }
+    if (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) {
+      setError('Longitude must be between -180 and 180.')
+      return
+    }
+    if (!profile.name.trim() || !profile.address.trim() || !profile.city.trim() || !profile.country.trim()) {
+      setError('Hotel name, address, city, and country are required.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    const { error: saveError } = await supabase.from('hotels').update({
+      name: profile.name.trim(),
+      address: profile.address.trim(),
+      city: profile.city.trim(),
+      country: profile.country.trim(),
+      phone: profile.phone.trim() || null,
+      email: profile.email.trim() || null,
+      website_url: profile.website_url.trim() || null,
+      latitude,
+      longitude,
+    }).eq('id', hotelId)
+    setSaving(false)
+    if (saveError) {
+      setError(`Could not save hotel details: ${saveError.message}`)
+      return
+    }
+    setSaved(true)
+  }
+
+  return <div className="modal-backdrop hotel-profile-backdrop" role="presentation" onMouseDown={(event) => {
+    if (event.target === event.currentTarget && !saving) onClose()
+  }}>
+    <section className="modal-card hotel-profile-modal" role="dialog" aria-modal="true" aria-labelledby="hotel-profile-editor-title">
+      <div className="modal-header"><div><span className="eyebrow">HOTEL PROFILE</span><h2 id="hotel-profile-editor-title">Location & contact details</h2></div><button className="icon-button" aria-label="Close hotel profile editor" onClick={onClose} disabled={saving}><X size={18} /></button></div>
+      <p className="modal-description">Published address and contact information appear on the public location and contact pages. Map pins require verified coordinates. Database permissions restrict profile changes to the General Manager.</p>
+      {loading ? <p role="status">Loading hotel profile…</p> : profile && <form className="hotel-profile-form" onSubmit={(event) => void saveProfile(event)}>
+        <label>Hotel name<input value={profile.name} onChange={(event) => updateField('name', event.currentTarget.value)} maxLength={160} required /></label>
+        <label>Street address<input value={profile.address} onChange={(event) => updateField('address', event.currentTarget.value)} maxLength={300} required /></label>
+        <label>City<input value={profile.city} onChange={(event) => updateField('city', event.currentTarget.value)} maxLength={120} required /></label>
+        <label>Country<input value={profile.country} onChange={(event) => updateField('country', event.currentTarget.value)} maxLength={120} required /></label>
+        <label>Phone<input type="tel" value={profile.phone} onChange={(event) => updateField('phone', event.currentTarget.value)} maxLength={40} /></label>
+        <label>Email<input type="email" value={profile.email} onChange={(event) => updateField('email', event.currentTarget.value)} maxLength={254} /></label>
+        <label className="hotel-profile-wide">Website URL<input type="url" value={profile.website_url} onChange={(event) => updateField('website_url', event.currentTarget.value)} maxLength={500} placeholder="https://" /></label>
+        <div className="hotel-profile-coordinate-note">Coordinates must come from a verified address or a reliable map pin; no approximate locations are published.</div>
+        <label>Latitude<input type="number" step="any" min="-90" max="90" value={profile.latitude} onChange={(event) => updateField('latitude', event.currentTarget.value)} placeholder="e.g. 6.4281" /></label>
+        <label>Longitude<input type="number" step="any" min="-180" max="180" value={profile.longitude} onChange={(event) => updateField('longitude', event.currentTarget.value)} placeholder="e.g. 3.4219" /></label>
+        {error && <div className="inline-error hotel-profile-wide" role="alert">{error}</div>}
+        {saved && <p className="hotel-profile-saved hotel-profile-wide" role="status">Hotel profile updated. Public pages will show the saved details on their next load.</p>}
+        <div className="modal-actions hotel-profile-wide"><button type="button" className="button button-outline" onClick={onClose} disabled={saving}>Close</button><button type="submit" className="button button-primary" disabled={saving || loading}>{saving ? 'Saving…' : 'Save hotel profile'} <ArrowRight size={14} /></button></div>
+      </form>}
+    </section>
+  </div>
 }
 
 function ActivityItem({ icon, tone, title, subtitle, time }: { icon: ReactNode; tone: string; title: string; subtitle: string; time: string }) {
@@ -4275,7 +4399,30 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [selectedRoomPhotoIndex, setSelectedRoomPhotoIndex] = useState(0)
   const [extraServicesPage, setExtraServicesPage] = useState(0)
   const [extraServicesPageCount, setExtraServicesPageCount] = useState(1)
-  const [hotelProfile, setHotelProfile] = useState({ name: 'The Velvet House', city: 'Lagos', country: 'Nigeria' })
+  const [hotelProfile, setHotelProfile] = useState<{
+    slug: string
+    name: string
+    address: string
+    city: string
+    country: string
+    phone: string | null
+    email: string | null
+    website_url: string | null
+    latitude: number | null
+    longitude: number | null
+  }>({
+    slug: '',
+    name: 'The Velvet House',
+    address: '',
+    city: '',
+    country: '',
+    phone: null,
+    email: null,
+    website_url: null,
+    latitude: null,
+    longitude: null,
+  })
+  const [locations, setLocations] = useState<HotelLocation[]>([])
   const [siteContentUnavailable, setSiteContentUnavailable] = useState(false)
   const [editorialPage, setEditorialPage] = useState<PublicEditorialPage | null>(null)
   const [faqCategory, setFaqCategory] = useState('All topics')
@@ -4304,6 +4451,15 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     '/enquiry': 'Guest Enquiry | The Velvet House',
     '/room-enquiry': 'Room Enquiry | The Velvet House',
     '/privacy': 'Privacy | The Velvet House',
+  }
+  const requestedPropertySlug = new URLSearchParams(searchString).get('property') || ''
+  const selectedPropertySlug = requestedPropertySlug || hotelProfile.slug
+  const hotelLocationLabel = [hotelProfile.city, hotelProfile.country].filter(Boolean).join(', ')
+
+  function publicApiUrl(path: string) {
+    const url = new URL(path, window.location.origin)
+    if (requestedPropertySlug) url.searchParams.set('property', requestedPropertySlug)
+    return `${url.pathname}${url.search}`
   }
 
   useEffect(() => {
@@ -4346,23 +4502,40 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
 
   useEffect(() => {
     let active = true
-    fetch('/api/public/site-content')
+    fetch(publicApiUrl('/api/public/site-content'))
       .then(async (response) => {
         if (!response.ok) throw new Error('Public hotel profile is unavailable.')
-        return response.json() as Promise<{ hotel?: { name?: string; city?: string; country?: string } }>
+        return response.json() as Promise<{ hotel?: HotelLocation; locations?: HotelLocation[] }>
       })
       .then((result) => {
-        if (!active || !result.hotel) return
-        setHotelProfile({
-          name: result.hotel.name || 'The Velvet House',
-          city: result.hotel.city || 'Lagos',
-          country: result.hotel.country || 'Nigeria',
-        })
+        if (!active) return
+        if (Array.isArray(result.locations)) setLocations(result.locations)
+        if (result.hotel) {
+          setHotelProfile({
+            ...result.hotel,
+            name: result.hotel.name || 'The Velvet House',
+            city: result.hotel.city || '',
+            country: result.hotel.country || '',
+          })
+        } else if (result.locations && result.locations.length > 1) {
+          setHotelProfile({
+            slug: '',
+            name: 'Choose a hotel location',
+            address: '',
+            city: '',
+            country: '',
+            phone: null,
+            email: null,
+            website_url: null,
+            latitude: null,
+            longitude: null,
+          })
+        }
       })
       .catch(() => {
         if (active) setSiteContentUnavailable(true)
       })
-    fetch('/api/public/rooms')
+    fetch(publicApiUrl('/api/public/rooms'))
       .then(async (response) => {
         if (!response.ok) throw new Error('Public room data is unavailable.')
         return response.json() as Promise<{ mode: 'live' | 'preview'; rooms: PublicRoom[] }>
@@ -4376,7 +4549,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         if (active) setRoomDataMode('offline')
       })
     return () => { active = false }
-  }, [])
+  }, [requestedPropertySlug])
 
   useEffect(() => {
     const slug = pathname.slice(1)
@@ -4393,7 +4566,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     setEditorialPage(null)
     setEditorialPageError(false)
     setEditorialPageLoading(true)
-    fetch(`/api/public/${slug}`)
+    fetch(publicApiUrl(`/api/public/${slug}`))
       .then(async (response) => {
         if (!response.ok) throw new Error('Public page content is unavailable.')
         return response.json() as Promise<{ page?: PublicEditorialPage; openings?: CareerOpening[] }>
@@ -4444,7 +4617,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         if (active) setEditorialPageLoading(false)
       })
     return () => { active = false }
-  }, [pathname, pageRequestNonce])
+  }, [pathname, pageRequestNonce, requestedPropertySlug])
 
   useEffect(() => {
     if (!selectedGalleryItem) return
@@ -4480,7 +4653,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     setActiveRestaurantPhotoIndex(0)
     setRestaurantProfileError('')
     setRestaurantProfileLoading(true)
-    fetch('/api/public/restaurant')
+    fetch(publicApiUrl('/api/public/restaurant'))
       .then(async (response) => {
         if (!response.ok) throw new Error('Restaurant & Bar information is temporarily unavailable.')
         return response.json() as Promise<{ profile?: RestaurantProfile }>
@@ -4501,7 +4674,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         if (active) setRestaurantProfileLoading(false)
       })
     return () => { active = false }
-  }, [pathname, pageRequestNonce])
+  }, [pathname, pageRequestNonce, requestedPropertySlug])
 
   useEffect(() => {
     const photoCount = restaurantProfile.imagePaths.length || 3
@@ -4523,7 +4696,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     setActiveSpaPhotoIndex(0)
     setSpaProfileError('')
     setSpaProfileLoading(true)
-    fetch('/api/public/spa')
+    fetch(publicApiUrl('/api/public/spa'))
       .then(async (response) => {
         if (!response.ok) throw new Error('Spa & Wellness information is temporarily unavailable.')
         return response.json() as Promise<{ profile?: SpaProfile }>
@@ -4543,7 +4716,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         if (active) setSpaProfileLoading(false)
       })
     return () => { active = false }
-  }, [pathname, pageRequestNonce])
+  }, [pathname, pageRequestNonce, requestedPropertySlug])
 
   useEffect(() => {
     if (pathname !== '/gallery') {
@@ -4555,7 +4728,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     let active = true
     setGalleryLoading(true)
     setGalleryError('')
-    fetch('/api/public/gallery')
+    fetch(publicApiUrl('/api/public/gallery'))
       .then(async (response) => {
         const result = await response.json() as { mode?: 'live' | 'preview'; items?: GalleryItem[]; error?: string; hint?: string }
         if (!response.ok) throw new Error([result.error || `Hotel gallery request failed (${response.status}).`, result.hint].filter(Boolean).join(' '))
@@ -4574,7 +4747,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         if (active) setGalleryLoading(false)
       })
     return () => { active = false }
-  }, [pathname, pageRequestNonce])
+  }, [pathname, pageRequestNonce, requestedPropertySlug])
 
   useEffect(() => {
     const photoCount = spaProfile.imagePaths.length || 3
@@ -4595,10 +4768,22 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   function navigate(path: string) {
     const [nextPath, search = ''] = path.split('?')
     const normalizedPath = nextPath.replace(/\/$/, '') || '/'
-    window.history.pushState(null, '', `${normalizedPath}${search ? `?${search}` : ''}`)
+    const params = new URLSearchParams(search)
+    const currentProperty = new URLSearchParams(searchString).get('property')
+    if (currentProperty && !params.has('property')) params.set('property', currentProperty)
+    const nextSearch = params.toString()
+    window.history.pushState(null, '', `${normalizedPath}${nextSearch ? `?${nextSearch}` : ''}`)
     setPathname(normalizedPath)
-    setSearchString(search ? `?${search}` : '')
+    setSearchString(nextSearch ? `?${nextSearch}` : '')
     setMobileMenuOpen(false)
+  }
+
+  function selectProperty(slug: string) {
+    const params = new URLSearchParams(searchString)
+    if (slug) params.set('property', slug)
+    else params.delete('property')
+    const query = params.toString()
+    navigate(`${pathname}${query ? `?${query}` : ''}`)
   }
 
   function toggleTheme() {
@@ -4656,13 +4841,13 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     })
     setSearching(true)
     try {
-      const response = await fetch(`/api/public/availability?${new URLSearchParams({
+      const response = await fetch(publicApiUrl(`/api/public/availability?${new URLSearchParams({
         checkIn: arrival,
         checkOut: departure,
         adults: String(formData.get('adults')),
         children: String(formData.get('children')),
         rooms: String(formData.get('rooms')),
-      })}`)
+      })}`))
       const result = await response.json() as { mode?: 'live' | 'preview'; liveAvailability?: boolean; rooms?: PublicAvailability['rooms']; error?: string }
       if (!response.ok) throw new Error(result.error || 'Availability could not be checked.')
       setAvailability({
@@ -4712,7 +4897,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     submission.append('resume', resume, resume.name)
     if (coverLetterDocument instanceof File && coverLetterDocument.size > 0) submission.append('coverLetterDocument', coverLetterDocument, coverLetterDocument.name)
     supportingDocuments.forEach((file) => submission.append('supportingDocuments', file, file.name))
-    const response = await fetch('/api/public/career-applications', {
+    const response = await fetch(publicApiUrl('/api/public/career-applications'), {
       method: 'POST',
       headers: {
         'X-Career-Submission': JSON.stringify(payload),
@@ -4784,7 +4969,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         form.reset()
         return
       }
-      const response = await fetch('/api/public/enquiries', {
+      const response = await fetch(publicApiUrl('/api/public/enquiries'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -5026,7 +5211,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         </div>
         {routeLink('/contact', 'Contact')}
       </nav>
-      <div className="public-header-actions">{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}<button className="public-stay" onClick={onGuestLogin}>My stay</button></div>
+      <div className="public-header-actions">{locations.length > 1 && <label className="public-location-switcher"><MapPin size={14} /><span className="sr-only">Choose hotel location</span><select aria-label="Choose hotel location" value={selectedPropertySlug} onChange={(event) => selectProperty(event.currentTarget.value)}><option value="" disabled>Choose location</option>{locations.map((location) => <option value={location.slug} key={location.slug}>{location.name} · {location.city}</option>)}</select></label>}{routeLink('/booking', <>Book your stay <ArrowRight size={15} /></>, 'public-book-link')}<button className="public-stay" onClick={onGuestLogin}>My stay</button></div>
       <button className="public-theme-toggle" type="button" onClick={toggleTheme} aria-label={`Switch to ${theme === 'night' ? 'day' : 'night'} mode`} aria-pressed={theme === 'night'} title={`Switch to ${theme === 'night' ? 'day' : 'night'} mode`}>{theme === 'night' ? <Sun size={16} /> : <Moon size={16} />}<span>{theme === 'night' ? 'Day' : 'Night'}</span></button>
       <button className="mobile-public-menu" aria-expanded={mobileMenuOpen} aria-controls="mobile-public-nav" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <><X size={17} /> Close</> : <><Menu size={17} /> Menu</>}</button>
       {mobileMenuOpen && <nav className="mobile-public-nav" id="mobile-public-nav" aria-label="Mobile navigation">
@@ -5646,10 +5831,27 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <div className="cappa-gallery-dialog-caption"><span>{selectedGalleryItem.category.replaceAll('_', ' ')}</span><strong>{selectedGalleryItem.title}</strong>{selectedGalleryItem.caption && <p>{selectedGalleryItem.caption}</p>}</div>
       </section>
     </div>}
-    {pathname === '/testimonials' && <GuestTestimonialsPage routeLink={routeLink} />}
-    {pathname === '/news' || pathname.startsWith('/news/') ? <HotelNewsPage pathname={pathname} routeLink={routeLink} /> : null}
+    {pathname === '/testimonials' && <GuestTestimonialsPage routeLink={routeLink} propertySlug={selectedPropertySlug} />}
+    {pathname === '/news' || pathname.startsWith('/news/') ? <HotelNewsPage pathname={pathname} routeLink={routeLink} propertySlug={selectedPropertySlug} hotelName={hotelProfile.name} hotelLocationLabel={hotelLocationLabel} /> : null}
     {pathname === '/experience' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><h1>Good hospitality<br /><em>is a feeling.</em></h1><p>A quieter kind of luxury, shaped around the moments that make a stay memorable.</p></div><div className="editorial-content"><h2>Thoughtful, never overdone.</h2><p>From a warm welcome after a long journey to the calm of a well-prepared room, The Velvet House is designed to make it easier to slow down and feel at home.</p><p>Our team is here to help you make the most of your time in Lagos. Guest services and in-stay requests are available through the secure guest dashboard during an active, verified stay.</p>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={16} /></>, 'public-book-link')}</div></main>}
-    {pathname === '/location' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> FIND YOUR WAY HERE</span><h1>In the heart of<br /><em>Lagos.</em></h1><p>The Velvet House · Lagos, Nigeria</p></div><div className="editorial-content"><h2>A Lagos stay, at your own pace.</h2><p>We look forward to welcoming you to The Velvet House. Specific street address, directions, and transport arrangements have not been configured for this website preview.</p><p>Contact details will be published here once provided by the hotel. Please confirm the exact address and arrival arrangements with the hotel before travelling.</p>{routeLink('/enquiry?topic=location', 'Ask about directions and arrival', 'public-book-link')}</div></main>}
+    {pathname === '/location' && <main className="public-page locations-page">
+      <div className="public-page-heading"><span className="public-eyebrow"><i /> FIND YOUR WAY HERE</span><h1>Find your <em>place.</em></h1><p>{locations.length > 1 ? 'Explore our hotels and choose the location that feels right for your stay.' : `${hotelProfile.name}${hotelLocationLabel ? ` · ${hotelLocationLabel}` : ''}`}</p></div>
+      <section className="hotel-locations-section">
+        <div className="hotel-locations-map-panel"><HotelLocationsMap locations={locations} /></div>
+        {locations.length ? <div className="hotel-location-cards">{locations.map((location) => {
+          const address = [location.address, location.city, location.country].filter(Boolean).join(', ')
+          const directionsUrl = location.latitude !== null && location.longitude !== null
+            ? `https://www.openstreetmap.org/?mlat=${location.latitude}&mlon=${location.longitude}#map=16/${location.latitude}/${location.longitude}`
+            : `https://www.openstreetmap.org/search?query=${encodeURIComponent(address)}`
+          return <article className={`hotel-location-card${location.slug === selectedPropertySlug ? ' is-selected' : ''}`} key={location.slug}>
+            <span className="public-eyebrow"><i /> {location.city}, {location.country}</span>
+            <h2>{location.name}</h2>
+            <p>{address || 'Address details are being prepared by the hotel.'}</p>
+            <div className="hotel-location-actions"><a href={directionsUrl} target="_blank" rel="noreferrer"><MapPin size={15} /> Directions</a><button type="button" onClick={() => selectProperty(location.slug)}>{location.slug === selectedPropertySlug ? 'Selected location' : 'Explore this hotel'} <ArrowRight size={14} /></button></div>
+          </article>
+        })}</div> : <div className="locations-no-properties"><h2>Hotel locations are being prepared.</h2><p>Published properties will appear here with their verified addresses and directions.</p></div>}
+      </section>
+    </main>}
     {pathname === '/booking' && <main className="public-page booking-page">
       <div className="booking-print-brand"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div><strong>Booking request form</strong><span>{hotelProfile.name} · {hotelProfile.city}, {hotelProfile.country}</span></div></div>
       <div className="booking-print-actions"><button type="button" className="public-book-link" onClick={() => window.print()}><Printer size={16} /> Print booking form</button></div>
