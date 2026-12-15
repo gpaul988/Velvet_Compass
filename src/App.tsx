@@ -1710,7 +1710,59 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
     }
   }
 
-  return <main className="auth-page"><div className="auth-card guest-auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">YOUR STAY, THOUGHTFULLY CONNECTED</div><h1>{resetMode ? 'Reset your password.' : 'Welcome back.'}</h1><p className="auth-intro">{resetMode ? 'We’ll send a private reset link if a confirmed guest account matches your email.' : 'Use the same account at every hotel location to view your bookings and access stay services.'}</p><div className="auth-notice" role="note">The hotel creates your guest account after your first reservation is confirmed. Rebook with the same email to keep using this account. Stay services unlock after front-desk check-in and close at scheduled checkout; your account and booking history remain available.</div>{!supabase && <div className="auth-notice" role="status">Guest access is unavailable until this hotel connects its secure account service.</div>}<form onSubmit={submit}><label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required /></label>{!resetMode && <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" minLength={8} required /></label>}{!resetMode && <button className="auth-inline-link" type="button" onClick={() => { setResetMode(true); setError(''); setNotice('') }}>Forgot your password?</button>}{error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}<button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase}>{busy ? 'Please wait…' : resetMode ? 'Send secure reset link' : 'Sign in to my stay'} <ArrowRight size={15} /></button></form>{resetMode && <div className="auth-switch">Remembered your password? <button onClick={() => { setResetMode(false); setError(''); setNotice('') }}>Return to sign in</button></div>}<div className="auth-security"><ShieldCheck size={14} /> Hotel-created accounts are linked to your confirmed reservation email.</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button></div></main>
+  async function sendSignInLink() {
+    if (!supabase) {
+      setError('Secure sign-in is unavailable because this hotel has not connected its authentication service.')
+      return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Enter a valid email address used for your confirmed hotel reservation.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const { error: linkError } = await supabase.auth.signInWithOtp({
+        email: email.trim().toLowerCase(),
+        options: {
+          emailRedirectTo: `${window.location.origin}/`,
+          shouldCreateUser: false,
+        },
+      })
+      if (linkError) throw linkError
+      setNotice('If a guest account exists for this email, a secure sign-in link is on its way. Use this same email for every hotel location.')
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'A secure sign-in link could not be sent.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <div className="auth-card guest-auth-card">
+        <img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" />
+        <div className="auth-eyebrow">YOUR STAY, THOUGHTFULLY CONNECTED</div>
+        <h1>{resetMode ? 'Reset your password.' : 'Welcome back.'}</h1>
+        <p className="auth-intro">{resetMode ? 'We’ll send a private reset link if a confirmed guest account matches your email.' : 'Use the same account at every hotel location to view your bookings and access stay services.'}</p>
+        <div className="auth-notice" role="note">The hotel creates your guest account after your first reservation is confirmed. Rebook with the same email to keep using this account. Stay services unlock after front-desk check-in and close at scheduled checkout; your account and booking history remain available.</div>
+        {!supabase && <div className="auth-notice" role="status">Guest access is unavailable until this hotel connects its secure account service.</div>}
+        <form onSubmit={submit}>
+          <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required /></label>
+          {!resetMode && <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" minLength={8} required /></label>}
+          {!resetMode && <button className="auth-inline-link" type="button" onClick={() => { setResetMode(true); setError(''); setNotice('') }}>Forgot your password?</button>}
+          {error && <div className="auth-error" role="alert">{error}</div>}
+          {notice && <div className="auth-notice" role="status">{notice}</div>}
+          <button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase}>{busy ? 'Please wait…' : resetMode ? 'Send secure reset link' : 'Sign in to my stay'} <ArrowRight size={15} /></button>
+        </form>
+        {!resetMode && <button className="auth-inline-link" type="button" onClick={() => void sendSignInLink()} disabled={busy || !supabase}>Email me a secure sign-in link</button>}
+        {resetMode && <div className="auth-switch">Remembered your password? <button onClick={() => { setResetMode(false); setError(''); setNotice('') }}>Return to sign in</button></div>}
+        <div className="auth-security"><ShieldCheck size={14} /> Hotel-created accounts are linked to your confirmed reservation email.</div>
+        <button className="auth-back" onClick={onBack}>Return to the hotel website</button>
+      </div>
+    </main>
+  )
 }
 
 function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session) => void; onBack: () => void }) {
