@@ -2263,6 +2263,24 @@ async function handleApiRequest(request, response) {
       })
     }
 
+    const enquiryRejectId = url.pathname.match(/^\/api\/staff\/enquiries\/([0-9a-f-]{36})\/reject$/i)?.[1]
+    if (method === 'POST' && enquiryRejectId) {
+      const { data: enquiry, error: enquiryError } = await supabase
+        .from('public_hotel_enquiries')
+        .select('id, hotel_id')
+        .eq('id', enquiryRejectId)
+        .maybeSingle()
+      if (enquiryError || !enquiry) return sendJson(response, 404, { error: 'Booking enquiry not found.' })
+      const authorization = await authorizeHotelStaff(request, enquiry.hotel_id, canAcceptReservations)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const { error: rejectionError } = await supabase.rpc('reject_public_hotel_enquiry', {
+        p_enquiry_id: enquiry.id,
+        p_actor_id: authorization.user.id,
+      })
+      if (rejectionError) return sendJson(response, rejectionError.code === '42501' ? 403 : 409, { error: rejectionError.message })
+      return sendJson(response, 200, { rejected: true })
+    }
+
     const enquiryAcceptId = url.pathname.match(/^\/api\/staff\/enquiries\/([0-9a-f-]{36})\/accept$/i)?.[1]
     if (method === 'POST' && enquiryAcceptId) {
       if (emailConfigurationError()) return sendJson(response, 503, { error: emailConfigurationError() })

@@ -480,7 +480,7 @@ function App() {
 
         if (isGeneralManager) {
           const [{ data: bookingRows, error: bookingError }, { data: roomRows, error: roomError }, { data: typeRows, error: typeError }, { data: requestRows, error: requestError }] = await Promise.all([
-            supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true }),
+            supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).is('public_enquiry_id', null).order('check_in', { ascending: true }),
             supabase!.from('rooms').select('id, room_number, room_type_id, status').eq('hotel_id', membership.hotel_id),
             supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities, image_paths, check_in_details, check_out_details, arrival_instructions, pet_policy, children_policy, active').eq('hotel_id', membership.hotel_id).order('base_rate'),
             supabase!.from('service_requests').select('id, title, details, status, department, created_at').eq('hotel_id', membership.hotel_id).order('created_at', { ascending: false }),
@@ -600,7 +600,7 @@ function App() {
 
           if (canViewReservations) {
             const { data: bookingRows, error: bookingError } = await supabase!
-              .from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true })
+              .from('reservations').select('*').eq('hotel_id', membership.hotel_id).is('public_enquiry_id', null).order('check_in', { ascending: true })
             if (bookingError) throw bookingError
             liveBookings = (bookingRows ?? []).map((booking) => ({
               id: booking.confirmation_code,
@@ -1978,15 +1978,67 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, l
   actionId: string
   actionError: string
 }) {
+  const [rejectedEnquiryIds, setRejectedEnquiryIds] = useState<string[]>([])
+  const [rejectingEnquiryId, setRejectingEnquiryId] = useState('')
+  const [rejectError, setRejectError] = useState('')
+
+  async function rejectBookingEnquiry(enquiry: BookingEnquiry) {
+    if (!supabase || !canAccept) {
+      setRejectError('You do not have permission to reject this booking enquiry.')
+      return
+    }
+    setRejectingEnquiryId(enquiry.id)
+    setRejectError('')
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError || !sessionData.session) throw new Error('Your staff session has expired. Sign in again to continue.')
+      const response = await fetch(`/api/staff/enquiries/${encodeURIComponent(enquiry.id)}/reject`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${sessionData.session.access_token}` },
+      })
+      const result = await response.json() as { rejected?: boolean; error?: string }
+      if (!response.ok || !result.rejected) throw new Error(result.error || 'The booking enquiry could not be rejected.')
+      setRejectedEnquiryIds((current) => [...current, enquiry.id])
+    } catch (error) {
+      setRejectError(error instanceof Error ? error.message : 'The booking enquiry could not be rejected.')
+    } finally {
+      setRejectingEnquiryId('')
+    }
+  }
+
   function nextStatus(status: ReservationStatus): ReservationStatus {
     if (status === 'Pending') return 'Confirmed'
     if (status === 'Confirmed') return 'Checked in'
     if (status === 'Checked in') return 'Checked out'
     return 'Confirmed'
   }
-  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Review online booking requests, accept hotel reservations, and send each guest a secure confirmation." action={<button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button>} /><div className="summary-strip"><span><strong>{reservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{reservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{reservations.filter((item) => item.status === 'Pending').length + enquiries.length} need attention</span></div>
-    {actionError && <div className="inline-error" role="alert">{actionError}</div>}
-    {enquiries.length > 0 && <section className="panel booking-enquiries-panel"><div className="section-title-row"><div><h2>Online booking enquiries</h2><p>Accepting a request assigns available room inventory and sends the guest a unique confirmation and sign-in link.</p></div><span className="soft-count">{enquiries.length} awaiting review</span></div><div className="booking-enquiry-list">{enquiries.map((enquiry) => <article className="booking-enquiry-card" key={enquiry.id}><div className="booking-enquiry-main"><span className="guest-avatar avatar-blue">{enquiry.guest_name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')}</span><div><strong>{enquiry.guest_name}</strong><small>{enquiry.guest_email}{enquiry.guest_phone ? ` · ${enquiry.guest_phone}` : ''}</small><p>{enquiry.requested_room_type || 'Room request'} · {enquiry.check_in} to {enquiry.check_out} · {enquiry.requested_rooms} {enquiry.requested_rooms === 1 ? 'room' : 'rooms'} · {enquiry.adults} adults{enquiry.children ? `, ${enquiry.children} children` : ''}</p>{enquiry.message && <small className="booking-enquiry-message">{enquiry.message}</small>}</div></div><button className="button button-primary" disabled={!canAccept || actionId === enquiry.id} onClick={() => onAcceptEnquiry(enquiry)}>{actionId === enquiry.id ? 'Accepting & emailing…' : 'Accept booking'} <ArrowRight size={14} /></button><details className="booking-enquiry-private"><summary>Guest details & emergency contact</summary><dl><div><dt>Nationality / language</dt><dd>{countryNameForCode(enquiry.guest_nationality) || 'Not provided'} · {enquiry.preferred_language || 'Not provided'}</dd></div><div><dt>Arrival time</dt><dd>{enquiry.arrival_time?.slice(0, 5) || 'Not provided'}</dd></div><div><dt>Accessibility needs</dt><dd>{enquiry.accessibility_needs || 'None provided'}</dd></div><div><dt>Dietary requirements</dt><dd>{enquiry.dietary_requirements || 'None provided'}</dd></div><div><dt>Home address</dt><dd>{formatGuestAddress([enquiry.guest_address_line1, enquiry.guest_address_line2, enquiry.guest_address_city, enquiry.guest_address_region, enquiry.guest_address_postal_code, enquiry.guest_address_country])}</dd></div><div><dt>Document type</dt><dd>{enquiry.identity_document_type?.replaceAll('_', ' ') || 'Not provided'}</dd></div><div><dt>Document number</dt><dd>{enquiry.identity_document_number_masked || 'Not provided'}</dd></div><div><dt>Issuing country</dt><dd>{countryNameForCode(enquiry.identity_document_country) || 'Not provided'}</dd></div><div><dt>Expiry date</dt><dd>{enquiry.identity_document_expiry || 'Not provided'}</dd></div><div><dt>Next of kin</dt><dd>{enquiry.next_of_kin_name || 'Not provided'}{enquiry.next_of_kin_relationship ? ` · ${enquiry.next_of_kin_relationship}` : ''}</dd></div><div><dt>Emergency contact</dt><dd>{enquiry.next_of_kin_phone || 'Not provided'}{enquiry.next_of_kin_email ? ` · ${enquiry.next_of_kin_email}` : ''}</dd></div><div><dt>Emergency contact address</dt><dd>{formatGuestAddress([enquiry.next_of_kin_address_line1, enquiry.next_of_kin_address_line2, enquiry.next_of_kin_address_city, enquiry.next_of_kin_address_region, enquiry.next_of_kin_address_postal_code, enquiry.next_of_kin_address_country])}</dd></div></dl></details></article>)}</div></section>}
+  const activeEnquiries = enquiries.filter((enquiry) => !rejectedEnquiryIds.includes(enquiry.id))
+  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Review online booking requests, accept hotel reservations, and send each guest a secure confirmation." action={<button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button>} /><div className="summary-strip"><span><strong>{reservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{reservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{reservations.filter((item) => item.status === 'Pending').length + activeEnquiries.length} need attention</span></div>
+    {(actionError || rejectError) && <div className="inline-error" role="alert">{actionError || rejectError}</div>}
+    {activeEnquiries.length > 0 && <section className="panel booking-enquiries-panel">
+      <div className="section-title-row"><div><h2>Online booking enquiries</h2><p>Rooms are held for the requested dates until this request is accepted or declined.</p></div><span className="soft-count">{activeEnquiries.length} awaiting review</span></div>
+      <div className="booking-enquiry-list">{activeEnquiries.map((enquiry) => <article className="booking-enquiry-card" key={enquiry.id}>
+        <div className="booking-enquiry-main"><span className="guest-avatar avatar-blue">{enquiry.guest_name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')}</span><div><strong>{enquiry.guest_name}</strong><small>{enquiry.guest_email}{enquiry.guest_phone ? ` · ${enquiry.guest_phone}` : ''}</small><p>{enquiry.requested_room_type || 'Room request'} · {enquiry.check_in} to {enquiry.check_out} · {enquiry.requested_rooms} {enquiry.requested_rooms === 1 ? 'room' : 'rooms'} · {enquiry.adults} adults{enquiry.children ? `, ${enquiry.children} children` : ''}</p>{enquiry.message && <small className="booking-enquiry-message">{enquiry.message}</small>}</div></div>
+        <div className="booking-enquiry-actions">
+          <button className="button button-primary" disabled={!canAccept || actionId === enquiry.id || rejectingEnquiryId === enquiry.id} onClick={() => onAcceptEnquiry(enquiry)}>{actionId === enquiry.id ? 'Accepting & emailing…' : 'Accept booking'} <ArrowRight size={14} /></button>
+          <button className="button button-outline" disabled={!canAccept || actionId === enquiry.id || rejectingEnquiryId === enquiry.id} onClick={() => void rejectBookingEnquiry(enquiry)}>{rejectingEnquiryId === enquiry.id ? 'Declining…' : 'Decline & release rooms'}</button>
+        </div>
+        <details className="booking-enquiry-private"><summary>Guest details & emergency contact</summary><dl>
+          <div><dt>Nationality / language</dt><dd>{countryNameForCode(enquiry.guest_nationality) || 'Not provided'} · {enquiry.preferred_language || 'Not provided'}</dd></div>
+          <div><dt>Arrival time</dt><dd>{enquiry.arrival_time?.slice(0, 5) || 'Not provided'}</dd></div>
+          <div><dt>Accessibility needs</dt><dd>{enquiry.accessibility_needs || 'None provided'}</dd></div>
+          <div><dt>Dietary requirements</dt><dd>{enquiry.dietary_requirements || 'None provided'}</dd></div>
+          <div><dt>Home address</dt><dd>{formatGuestAddress([enquiry.guest_address_line1, enquiry.guest_address_line2, enquiry.guest_address_city, enquiry.guest_address_region, enquiry.guest_address_postal_code, enquiry.guest_address_country])}</dd></div>
+          <div><dt>Document type</dt><dd>{enquiry.identity_document_type?.replaceAll('_', ' ') || 'Not provided'}</dd></div>
+          <div><dt>Document number</dt><dd>{enquiry.identity_document_number_masked || 'Not provided'}</dd></div>
+          <div><dt>Issuing country</dt><dd>{countryNameForCode(enquiry.identity_document_country) || 'Not provided'}</dd></div>
+          <div><dt>Expiry date</dt><dd>{enquiry.identity_document_expiry || 'Not provided'}</dd></div>
+          <div><dt>Next of kin</dt><dd>{enquiry.next_of_kin_name || 'Not provided'}{enquiry.next_of_kin_relationship ? ` · ${enquiry.next_of_kin_relationship}` : ''}</dd></div>
+          <div><dt>Emergency contact</dt><dd>{enquiry.next_of_kin_phone || 'Not provided'}{enquiry.next_of_kin_email ? ` · ${enquiry.next_of_kin_email}` : ''}</dd></div>
+          <div><dt>Emergency contact address</dt><dd>{formatGuestAddress([enquiry.next_of_kin_address_line1, enquiry.next_of_kin_address_line2, enquiry.next_of_kin_address_city, enquiry.next_of_kin_address_region, enquiry.next_of_kin_address_postal_code, enquiry.next_of_kin_address_country])}</dd></div>
+        </dl></details>
+      </article>)}</div>
+    </section>}
     <section className="panel bookings-panel full-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div><button className="button button-outline" onClick={() => requestAction('Reservation filters', 'Search by guest, room or booking ID using the search field. Advanced status and channel filters are not connected in this preview.', 'Connect the reservations API before relying on advanced operational filters.') }><Filter size={15} /> Filters</button><button className="button button-outline" onClick={() => requestAction('Reservation calendar', 'The list is not yet linked to an interactive availability calendar.', 'Connect the live inventory calendar to view dates and room availability.') }><CalendarDays size={15} /> Dec 2026 <ChevronDown size={14} /></button></div><ReservationTable reservations={reservations} onAccept={liveMode && canAccept ? onAcceptReservation : undefined} onRetryConfirmation={liveMode && canAccept ? onRetryConfirmation : undefined} emailStatuses={emailStatuses} guestIdentitySummaries={guestIdentitySummaries} actionId={actionId} />  {!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{reservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</section></>
 }
 

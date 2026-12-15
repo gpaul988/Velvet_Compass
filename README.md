@@ -111,3 +111,5 @@ Airbnb and OTA synchronization, payment processing, payroll, hotel-staff request
 npm run typecheck
 npm run build
 ```
+
+Booking enquiries hold room inventory for their stay dates as soon as they are submitted. Staff acceptance confirms those held rooms; declining the enquiry releases them. Apply `202612210001_public_booking_inventory_holds.sql` to enable this workflow.
