@@ -18,14 +18,12 @@ export function staysOverlap(
   return first.checkIn < second.checkOut && second.checkIn < first.checkOut
 }
 
-export function guestServiceWindowOpen(
-  status: string,
+export function guestCheckoutPassed(
   checkoutDate: string,
   checkoutTime: string,
   timeZone: string,
   now: Date = new Date(),
 ): boolean {
-  if (status !== 'Checked in') return false
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
@@ -38,8 +36,21 @@ export function guestServiceWindowOpen(
   }).formatToParts(now)
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
   const localDate = `${values.year}-${values.month}-${values.day}`
-  if (localDate < checkoutDate) return true
-  if (localDate > checkoutDate) return false
-  const localTime = `${values.hour}:${values.minute}:${values.second}`
-  return localTime < checkoutTime
+  if (localDate > checkoutDate) return true
+  if (localDate < checkoutDate) return false
+  return `${values.hour}:${values.minute}:${values.second}` >= checkoutTime
+}
+
+export function guestServiceWindowOpen(
+  status: string,
+  checkInDate: string,
+  checkoutDate: string,
+  checkoutTime: string,
+  timeZone: string,
+  now: Date = new Date(),
+): boolean {
+  if (status !== 'Checked in') return false
+  if (guestCheckoutPassed(checkoutDate, checkoutTime, timeZone, now)) return false
+  const localDate = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+  return localDate >= checkInDate
 }

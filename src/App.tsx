@@ -12,7 +12,7 @@ import {
 } from 'recharts'
 import type { Session } from '@supabase/supabase-js'
 import { channelData, initialReservations, navigation, revenueData, type Reservation, type ReservationStatus } from './data'
-import { guestServiceWindowOpen, isValidDateInput, nextDateInputValue } from './lib/bookingRules'
+import { guestCheckoutPassed, guestServiceWindowOpen, isValidDateInput, nextDateInputValue } from './lib/bookingRules'
 import { countries, countryNameForCode } from './lib/countries'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { DepartmentDashboard } from './components/DepartmentDashboard'
@@ -373,28 +373,42 @@ function App() {
         if (authPortal === 'guest') {
           const { error: claimError } = await supabase!.rpc('claim_guest_reservations')
           if (claimError) throw claimError
-          const { data: guestRows, error: guestError } = await supabase!
-            .from('reservations')
-            .select('*')
-            .eq('guest_id', session!.user.id)
-            .order('check_in', { ascending: false })
-          if (guestError) throw guestError
+          const staysResponse = await fetch('/api/guest/stays', {
+            headers: { Authorization: `Bearer ${session!.access_token}` },
+          })
+          const staysResult = await staysResponse.json() as { stays?: Array<{
+            id: string
+            recordId: string
+            hotelId: string
+            hotelName: string
+            hotelCity: string | null
+            hotelCountry: string | null
+            hotelTimezone: string
+            checkoutTime: string
+            guest: string
+            room: string
+            roomImage: string | null
+            arrival: string
+            departure: string
+            amount: number
+            currency: string
+            source: string
+            status: string
+          }>; error?: string }
+          if (!staysResponse.ok || !Array.isArray(staysResult.stays)) {
+            throw new Error(staysResult.error || 'Could not load your hotel stays.')
+          }
           if (active) {
-            setGuestReservations((guestRows ?? []).map((booking) => ({
-              id: booking.confirmation_code,
-              recordId: booking.id,
-              hotelId: booking.hotel_id,
-              hotelTimezone: booking.hotel_timezone,
-              checkoutTime: booking.checkout_time,
-              guest: booking.guest_name,
-              initials: booking.guest_name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() ?? '').join(''),
-              room: 'Your room',
-              arrival: booking.check_in,
-              departure: booking.check_out,
-              dates: `${new Date(`${booking.check_in}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${booking.check_out}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
-              amount: Number(booking.total_amount),
-              source: String(booking.source).replaceAll('_', ' '),
-              status: reservationStatusLabel[booking.status] ?? 'Pending',
+            setGuestReservations(staysResult.stays.map((stay) => ({
+              ...stay,
+              roomImage: stay.roomImage ?? undefined,
+              hotelTimezone: stay.hotelTimezone,
+              checkoutTime: stay.checkoutTime,
+              hotelCity: stay.hotelCity ?? undefined,
+              hotelCountry: stay.hotelCountry ?? undefined,
+              dates: `${new Date(`${stay.arrival}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })} — ${new Date(`${stay.departure}T12:00:00`).toLocaleDateString('en', { month: 'short', day: 'numeric' })}`,
+              initials: stay.guest.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toUpperCase() ?? '').join(''),
+              status: reservationStatusLabel[stay.status] ?? 'Pending',
               color: 'green',
             })))
             setGuestMode(true)
@@ -1154,6 +1168,31 @@ function App() {
           {visibleNavigation.map((item) => {
             const Icon = iconMap[item.icon as keyof typeof iconMap]
             return (
+  async function updateReservationStayStatus(reservation: Reservation, action: 'check-in' | 'check-out') {
+    if (!supabase || !session || !reservation.recordId || !canAccessPage('Reservations')) {
+      throw new Error('You do not have permission to update this reservation stay.')
+    }
+    setReservationActionId(reservation.recordId)
+    setReservationActionError('')
+    try {
+      const response = await fetch(`/api/staff/reservations/${encodeURIComponent(reservation.recordId)}/${action}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+      const result = await response.json() as { reservationId?: string; status?: string; error?: string }
+      if (!response.ok || result.reservationId !== reservation.recordId) {
+        throw new Error(result.error || `The guest could not be checked ${action === 'check-in' ? 'in' : 'out'}.`)
+      }
+      setReservations((current) => current.map((item) => item.recordId === reservation.recordId
+        ? { ...item, status: action === 'check-in' ? 'Checked in' : 'Checked out' }
+        : item))
+    } catch (error) {
+      setReservationActionError(error instanceof Error ? error.message : 'The reservation status could not be updated.')
+    } finally {
+      setReservationActionId('')
+    }
+  }
+
               <button
                 className={`nav-item ${activePage === item.label ? 'nav-item-active' : ''}`}
                 key={item.label}
@@ -1225,7 +1264,7 @@ function App() {
             : <DepartmentDashboard department={departmentAccess.department} />)}
           {activePage === 'Tasks' && canAccessPage('Tasks') && activeHotelId && departmentAccess && <TasksPage hotelId={activeHotelId} access={departmentAccess} session={session} />}
           {activePage === 'Departments' && canAccessPage('Departments') && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
-          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} enquiries={bookingEnquiries} guestIdentitySummaries={guestIdentitySummaries} canAccept={Boolean(session)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
+          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} enquiries={bookingEnquiries} guestIdentitySummaries={guestIdentitySummaries} canAccept={Boolean(session)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} onCheckIn={(booking) => void updateReservationStayStatus(booking, 'check-in')} onCheckOut={(booking) => void updateReservationStayStatus(booking, 'check-out')} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
           {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={canManagePublicContent} onCreateRoom={createRoomInventory} onUpdateRoom={updateRoomListing} onPublishRoom={publishRoomListing} saving={savingRoomInventory} error={roomInventoryError} />}
           {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage requests={isSupabaseConfigured ? serviceRequests : undefined} canManage={isGeneralManager || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage')} onUpdate={updateServiceRequest} hotelId={activeHotelId} session={session} canViewReviews={canViewGuestReviews} canModerateReviews={canModerateGuestReviews} />}
           {activePage === 'CRM & pipeline' && canAccessPage('CRM & pipeline') && <CrmPage />}
@@ -1303,7 +1342,23 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
   const [reviewNotice, setReviewNotice] = useState('')
   const [reviewLoadError, setReviewLoadError] = useState('')
   const [guestMenuOpen, setGuestMenuOpen] = useState(false)
-  const activeStay = reservations.find((stay) => guestServiceWindowOpen(stay.status, stay.departure, stay.checkoutTime ?? '11:00:00', stay.hotelTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone))
+  const [guestClock, setGuestClock] = useState(Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setGuestClock(Date.now()), 15_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const activeStays = reservations.filter((stay) => guestServiceWindowOpen(
+    stay.status,
+    stay.arrival,
+    stay.departure,
+    stay.checkoutTime ?? '11:00:00',
+    stay.hotelTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    new Date(guestClock),
+  ))
+  const [selectedStayId, setSelectedStayId] = useState('')
+  const activeStay = activeStays.find((stay) => stay.recordId === selectedStayId) ?? activeStays[0]
+  const expiredStay = reservations.some((stay) => stay.status === 'Checked in'
+    && guestCheckoutPassed(stay.departure, stay.checkoutTime ?? '11:00:00', stay.hotelTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(guestClock)))
 
   useEffect(() => {
     if (demoMode || !supabase || !activeStay?.recordId) return
@@ -1356,6 +1411,10 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
     if (!supabase || !activeStay.recordId || !activeStay.hotelId) {
       setRequestError('This reservation is not available for service requests.')
       setSubmitting(false)
+  useEffect(() => {
+    if (activeStay?.recordId && activeStay.recordId !== selectedStayId) setSelectedStayId(activeStay.recordId)
+  }, [activeStay?.recordId, selectedStayId])
+
       return
     }
     try {
@@ -1420,7 +1479,7 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
   return <main className="guest-portal">
     <header className="guest-topbar"><a className="guest-brand" href="#guest-home" aria-label="Velvet Compass guest dashboard home"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav className="guest-navigation" aria-label="Guest dashboard navigation"><a href="#guest-stay">Your stay</a><a href="#guest-services">Guest services</a><a href="#guest-requests">Requests</a>{reservations.length > 0 && <a href="#guest-bookings">Bookings</a>}</nav><div className="guest-header-actions"><button className="guest-exit" onClick={onBack}>{demoMode ? 'Back to hotel' : 'Sign out'} <ArrowRight size={14} /></button><button className="guest-menu-toggle" aria-label={guestMenuOpen ? 'Close guest menu' : 'Open guest menu'} aria-expanded={guestMenuOpen} aria-controls="guest-mobile-navigation" onClick={() => setGuestMenuOpen(!guestMenuOpen)}>{guestMenuOpen ? <X size={19} /> : <Menu size={19} />}</button></div>{guestMenuOpen && <nav className="guest-mobile-navigation" id="guest-mobile-navigation" aria-label="Mobile guest navigation"><a href="#guest-stay" onClick={() => setGuestMenuOpen(false)}>Your stay</a><a href="#guest-services" onClick={() => setGuestMenuOpen(false)}>Guest services</a><a href="#guest-requests" onClick={() => setGuestMenuOpen(false)}>Recent requests</a>{reservations.length > 0 && <a href="#guest-bookings" onClick={() => setGuestMenuOpen(false)}>Your bookings</a>}</nav>}</header>
     <div className="guest-body" id="guest-home"><div className="guest-welcome"><span className="public-eyebrow"><i /> YOUR OWN LITTLE CORNER</span><h1>Make yourself<br /><em>at home.</em></h1><p>Your stay, the little details, and the people here to make it special.</p></div>
-      <div id="guest-stay">{activeStay ? <section className="guest-stay-card"><div className="guest-stay-photo" /><div className="guest-stay-detail"><span className="eyebrow">YOUR CURRENT STAY</span><h2>The Velvet House</h2><p>{activeStay.room} <span>·</span> {activeStay.dates}</p><div className="stay-confirmation"><span className="live-dot" /> Checked in · {activeStay.id}</div><div className="stay-timing"><div><small>CHECK-IN</small><strong>{new Date(`${activeStay.arrival}T12:00:00`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</strong></div><ArrowRight size={16} /><div><small>CHECK-OUT</small><strong>{new Date(`${activeStay.departure}T12:00:00`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</strong></div></div></div></section> : <section className="guest-empty-stay"><CalendarDays size={21} /><strong>No active stay right now.</strong><span>Your confirmed bookings will be waiting here.</span></section>}</div>
+      <div id="guest-stay">{activeStay ? <section className="guest-stay-card">{activeStay.roomImage ? <img className="guest-stay-photo" src={activeStay.roomImage} alt={`${activeStay.hotelName} · ${activeStay.room}`} /> : <div className="guest-stay-photo" />}<div className="guest-stay-detail"><span className="eyebrow">YOUR CURRENT STAY</span>{activeStays.length > 1 && <label className="guest-stay-selector">Choose a current stay<select value={activeStay.recordId} onChange={(event) => setSelectedStayId(event.currentTarget.value)}>{activeStays.map((stay) => <option key={stay.recordId} value={stay.recordId}>{stay.hotelName} · {stay.room} · {stay.id}</option>)}</select></label>}<h2>{activeStay.hotelName}</h2><p>{[activeStay.hotelCity, activeStay.hotelCountry].filter(Boolean).join(', ')}</p><p>{activeStay.room} <span>·</span> {activeStay.dates}</p><div className="stay-confirmation"><span className="live-dot" /> Checked in · {activeStay.id}</div><div className="stay-timing"><div><small>CHECK-IN</small><strong>{new Date(`${activeStay.arrival}T12:00:00`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</strong></div><ArrowRight size={16} /><div><small>CHECK-OUT</small><strong>{new Date(`${activeStay.departure}T12:00:00`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</strong></div></div></div></section> : <section className="guest-empty-stay"><CalendarDays size={21} /><strong>{expiredStay ? 'Your stay service access has ended.' : 'No active stay right now.'}</strong><span>{expiredStay ? 'Your account and booking history remain available. Book again and check in to reopen stay services.' : 'Your confirmed bookings will be waiting here.'}</span></section>}</div>
       <div className="guest-services-layout" id="guest-services"><section className="guest-service-panel"><div className="guest-panel-title"><div><span className="eyebrow">WE’RE RIGHT HERE</span><h2>What can we do for you?</h2></div><span className="service-open-label"><i /> Service desk</span></div>{activeStay ? <form className="guest-request-form" onSubmit={submitRequest}><label>Send your request to<select name="department"><option value="guest_services">Guest services</option><option value="housekeeping">Housekeeping</option><option value="food_preparation">Kitchen</option><option value="food_beverage">Restaurant & bar</option><option value="event_planning">Event planning</option><option value="accounts">Accounts & billing</option><option value="security">Security</option><option value="information_technology">Information technology</option><option value="maintenance">Maintenance</option></select></label><label>How can we help?<textarea name="request" placeholder="A fresh pot of coffee, an extra towel, help with dinner…" maxLength={500} required /></label><div className="guest-form-foot"><span>Available until your scheduled checkout.</span><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send to the team'} <ArrowRight size={14} /></button></div>{requestError && <p className="guest-request-error" role="alert">{requestError}</p>}{requestSent && <p className="guest-request-success" role="status"><Check size={14} />{requestSent}</p>}</form> : <div className="service-locked"><ShieldCheck size={17} /><span>Stay services unlock after hotel check-in and automatically close at checkout.</span></div>}</section>
         <aside className="guest-side-note"><Sparkles size={18} /><h3>The thoughtful<br />little things.</h3><p>From a dinner recommendation to an extra pillow, our team is one request away.</p><span>THE VELVET HOUSE · LAGOS</span></aside></div>
       <section className="guest-request-history" id="guest-requests"><div><span className="eyebrow">YOUR STAY, TAKEN CARE OF</span><h2>Recent requests</h2></div>{requests.length ? requests.map((request) => <div className="guest-request-row" key={request.id}><span className="request-dot" /><span><strong>{request.title}</strong><small>{request.department.replaceAll('_', ' ')}</small></span><span className="request-state">{request.status.replaceAll('_', ' ')}</span></div>) : <div className="guest-no-requests">No requests yet. We’re here if you need anything.</div>}{demoMode && <p className="guest-preview-disclaimer">Preview only: requests are saved in this browser session and are not sent to hotel staff.</p>}</section>
@@ -1651,7 +1710,7 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
     }
   }
 
-  return <main className="auth-page"><div className="auth-card guest-auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">YOUR STAY, THOUGHTFULLY CONNECTED</div><h1>{resetMode ? 'Reset your password.' : 'Welcome back.'}</h1><p className="auth-intro">{resetMode ? 'We’ll send a private reset link if a confirmed guest account matches your email.' : 'Sign in to view your confirmed bookings and access stay services.'}</p><div className="auth-notice" role="note">Guest accounts are created by the hotel only after your reservation is confirmed. Submit a booking with your identification and next-of-kin details to get started.</div>{!supabase && <div className="auth-notice" role="status">Guest access is unavailable until this hotel connects its secure account service.</div>}<form onSubmit={submit}><label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required /></label>{!resetMode && <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" minLength={8} required /></label>}{!resetMode && <button className="auth-inline-link" type="button" onClick={() => { setResetMode(true); setError(''); setNotice('') }}>Forgot your password?</button>}{error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}<button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase}>{busy ? 'Please wait…' : resetMode ? 'Send secure reset link' : 'Sign in to my stay'} <ArrowRight size={15} /></button></form>{resetMode && <div className="auth-switch">Remembered your password? <button onClick={() => { setResetMode(false); setError(''); setNotice('') }}>Return to sign in</button></div>}<div className="auth-security"><ShieldCheck size={14} /> Hotel-created accounts are linked to your confirmed reservation email.</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button></div></main>
+  return <main className="auth-page"><div className="auth-card guest-auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">YOUR STAY, THOUGHTFULLY CONNECTED</div><h1>{resetMode ? 'Reset your password.' : 'Welcome back.'}</h1><p className="auth-intro">{resetMode ? 'We’ll send a private reset link if a confirmed guest account matches your email.' : 'Use the same account at every hotel location to view your bookings and access stay services.'}</p><div className="auth-notice" role="note">The hotel creates your guest account after your first reservation is confirmed. Rebook with the same email to keep using this account. Stay services unlock after front-desk check-in and close at scheduled checkout; your account and booking history remain available.</div>{!supabase && <div className="auth-notice" role="status">Guest access is unavailable until this hotel connects its secure account service.</div>}<form onSubmit={submit}><label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required /></label>{!resetMode && <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" minLength={8} required /></label>}{!resetMode && <button className="auth-inline-link" type="button" onClick={() => { setResetMode(true); setError(''); setNotice('') }}>Forgot your password?</button>}{error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}<button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase}>{busy ? 'Please wait…' : resetMode ? 'Send secure reset link' : 'Sign in to my stay'} <ArrowRight size={15} /></button></form>{resetMode && <div className="auth-switch">Remembered your password? <button onClick={() => { setResetMode(false); setError(''); setNotice('') }}>Return to sign in</button></div>}<div className="auth-security"><ShieldCheck size={14} /> Hotel-created accounts are linked to your confirmed reservation email.</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button></div></main>
 }
 
 function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session) => void; onBack: () => void }) {
@@ -1941,7 +2000,7 @@ function MetricCard({ title, value, change, icon, detail, calm = false }: { titl
   return <article className="metric-card"><div className="metric-top"><span>{title}</span><span className="metric-icon">{icon}</span></div><div className="metric-value">{value}</div><div className="metric-bottom"><span className={calm ? 'metric-note' : 'metric-change'}>{change}</span><span>{detail}</span></div></article>
 }
 
-function ReservationTable({ reservations, onAccept, onRetryConfirmation, emailStatuses = {}, guestIdentitySummaries = [], actionId = '' }: {
+function ReservationTable({ reservations, onAccept, onRetryConfirmation, onCheckIn, onCheckOut, emailStatuses = {}, guestIdentitySummaries = [], actionId = '' }: {
   reservations: Reservation[]
   onAccept?: (reservation: Reservation) => void
   onRetryConfirmation?: (reservation: Reservation) => void
@@ -1949,19 +2008,23 @@ function ReservationTable({ reservations, onAccept, onRetryConfirmation, emailSt
   guestIdentitySummaries?: GuestIdentitySummary[]
   actionId?: string
 }) {
-  const hasActions = Boolean(onAccept || onRetryConfirmation)
+  const hasActions = Boolean(onAccept || onRetryConfirmation || onCheckIn || onCheckOut)
   return <div className="table-scroll"><table className="data-table"><thead><tr><th>GUEST</th><th>ROOM</th><th>STAY</th><th>BOOKED VIA</th><th>AMOUNT</th><th>STATUS</th>{hasActions && <th>BOOKING ACTION</th>}</tr></thead><tbody>{reservations.length ? reservations.map((booking) => {
     const emailStatus = booking.recordId ? emailStatuses[booking.recordId] : undefined
     const identity = guestIdentitySummaries.find((item) => item.reservation_id === booking.recordId)
     return <tr key={booking.id}><td><div className="guest-cell"><span className={`guest-avatar avatar-${booking.color}`}>{booking.initials}</span><span><strong>{booking.guest}</strong><small>{booking.id}</small>{identity && <details className="reservation-identity-details"><summary>Guest details & emergency contact</summary><dl><div><dt>Nationality / language</dt><dd>{countryNameForCode(identity.guest_nationality) || 'Not provided'} · {identity.preferred_language || 'Not provided'}</dd></div><div><dt>Arrival time</dt><dd>{identity.arrival_time?.slice(0, 5) || 'Not provided'}</dd></div><div><dt>Accessibility needs</dt><dd>{identity.accessibility_needs || 'None provided'}</dd></div><div><dt>Dietary requirements</dt><dd>{identity.dietary_requirements || 'None provided'}</dd></div><div><dt>Document</dt><dd>{identity.document_type?.replaceAll('_', ' ') || 'Not provided'} · {identity.document_number_masked || 'Not provided'}</dd></div><div><dt>Issued / expires</dt><dd>{countryNameForCode(identity.document_country) || 'Not provided'} · {identity.document_expiry || 'Not provided'}</dd></div><div><dt>Home address</dt><dd>{formatGuestAddress([identity.guest_address_line1, identity.guest_address_line2, identity.guest_address_city, identity.guest_address_region, identity.guest_address_postal_code, identity.guest_address_country])}</dd></div><div><dt>Next of kin</dt><dd>{identity.next_of_kin_name || 'Not provided'}{identity.next_of_kin_relationship ? ` · ${identity.next_of_kin_relationship}` : ''}</dd></div><div><dt>Emergency contact</dt><dd>{identity.next_of_kin_phone || 'Not provided'}{identity.next_of_kin_email ? ` · ${identity.next_of_kin_email}` : ''}</dd></div><div><dt>Emergency contact address</dt><dd>{formatGuestAddress([identity.next_of_kin_address_line1, identity.next_of_kin_address_line2, identity.next_of_kin_address_city, identity.next_of_kin_address_region, identity.next_of_kin_address_postal_code, identity.next_of_kin_address_country])}</dd></div></dl></details>}</span></div></td><td>{booking.room}</td><td>{booking.dates}</td><td><span className="source-label">{booking.source}</span></td><td className="amount-cell">{booking.amount ? `₦${booking.amount.toLocaleString()}` : '—'}</td><td><span className={`status-pill status-${statusClass[booking.status]}`}><i />{booking.status}</span></td>{hasActions && <td>{booking.status === 'Pending' && onAccept
       ? <button className="text-link booking-row-action" disabled={actionId === booking.recordId || !booking.recordId} onClick={() => onAccept(booking)}>{actionId === booking.recordId ? 'Accepting…' : 'Accept & confirm'} <ArrowRight size={13} /></button>
-      : emailStatus === 'failed' && onRetryConfirmation
+      : booking.status === 'Confirmed' && onCheckIn
+        ? <button className="text-link booking-row-action" disabled={actionId === booking.recordId || !booking.recordId} onClick={() => onCheckIn(booking)}>{actionId === booking.recordId ? 'Checking in…' : 'Check in guest'} <ArrowRight size={13} /></button>
+        : booking.status === 'Checked in' && onCheckOut
+          ? <button className="text-link booking-row-action" disabled={actionId === booking.recordId || !booking.recordId} onClick={() => onCheckOut(booking)}>{actionId === booking.recordId ? 'Checking out…' : 'Check out guest'} <ArrowRight size={13} /></button>
+          : emailStatus === 'failed' && onRetryConfirmation
         ? <button className="text-link booking-row-action" disabled={actionId === booking.recordId} onClick={() => onRetryConfirmation(booking)}>{actionId === booking.recordId ? 'Sending…' : 'Retry guest email'} <ArrowRight size={13} /></button>
         : emailStatus === 'sent' ? <span className="booking-email-sent"><Check size={13} /> Email sent</span> : <span className="muted-cell">{emailStatus === 'pending' ? 'Email pending' : '—'}</span>}</td>}</tr>
   }) : <tr><td colSpan={hasActions ? 7 : 6} className="empty-table">No reservations match your search.</td></tr>}</tbody></table></div>
 }
 
-function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, liveMode, enquiries, guestIdentitySummaries, canAccept, onAcceptReservation, onAcceptEnquiry, onRetryConfirmation, emailStatuses, actionId, actionError }: {
+function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, liveMode, enquiries, guestIdentitySummaries, canAccept, onAcceptReservation, onAcceptEnquiry, onRetryConfirmation, onCheckIn, onCheckOut, emailStatuses, actionId, actionError }: {
   reservations: Reservation[]
   query: string
   setQuery: (value: string) => void
@@ -1990,6 +2053,8 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, l
     setRejectingEnquiryId(enquiry.id)
     setRejectError('')
     try {
+  onCheckIn?: (reservation: Reservation) => void
+  onCheckOut?: (reservation: Reservation) => void
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
       if (sessionError || !sessionData.session) throw new Error('Your staff session has expired. Sign in again to continue.')
       const response = await fetch(`/api/staff/enquiries/${encodeURIComponent(enquiry.id)}/reject`, {
@@ -2032,6 +2097,8 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, l
           <div><dt>Document type</dt><dd>{enquiry.identity_document_type?.replaceAll('_', ' ') || 'Not provided'}</dd></div>
           <div><dt>Document number</dt><dd>{enquiry.identity_document_number_masked || 'Not provided'}</dd></div>
           <div><dt>Issuing country</dt><dd>{countryNameForCode(enquiry.identity_document_country) || 'Not provided'}</dd></div>
+  onCheckIn: (booking: Reservation) => void
+  onCheckOut: (booking: Reservation) => void
           <div><dt>Expiry date</dt><dd>{enquiry.identity_document_expiry || 'Not provided'}</dd></div>
           <div><dt>Next of kin</dt><dd>{enquiry.next_of_kin_name || 'Not provided'}{enquiry.next_of_kin_relationship ? ` · ${enquiry.next_of_kin_relationship}` : ''}</dd></div>
           <div><dt>Emergency contact</dt><dd>{enquiry.next_of_kin_phone || 'Not provided'}{enquiry.next_of_kin_email ? ` · ${enquiry.next_of_kin_email}` : ''}</dd></div>
@@ -2039,7 +2106,7 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, l
         </dl></details>
       </article>)}</div>
     </section>}
-    <section className="panel bookings-panel full-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div><button className="button button-outline" onClick={() => requestAction('Reservation filters', 'Search by guest, room or booking ID using the search field. Advanced status and channel filters are not connected in this preview.', 'Connect the reservations API before relying on advanced operational filters.') }><Filter size={15} /> Filters</button><button className="button button-outline" onClick={() => requestAction('Reservation calendar', 'The list is not yet linked to an interactive availability calendar.', 'Connect the live inventory calendar to view dates and room availability.') }><CalendarDays size={15} /> Dec 2026 <ChevronDown size={14} /></button></div><ReservationTable reservations={reservations} onAccept={liveMode && canAccept ? onAcceptReservation : undefined} onRetryConfirmation={liveMode && canAccept ? onRetryConfirmation : undefined} emailStatuses={emailStatuses} guestIdentitySummaries={guestIdentitySummaries} actionId={actionId} />  {!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{reservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</section></>
+    <section className="panel bookings-panel full-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div><button className="button button-outline" onClick={() => requestAction('Reservation filters', 'Search by guest, room or booking ID using the search field. Advanced status and channel filters are not connected in this preview.', 'Connect the reservations API before relying on advanced operational filters.') }><Filter size={15} /> Filters</button><button className="button button-outline" onClick={() => requestAction('Reservation calendar', 'The list is not yet linked to an interactive availability calendar.', 'Connect the live inventory calendar to view dates and room availability.') }><CalendarDays size={15} /> Dec 2026 <ChevronDown size={14} /></button></div><ReservationTable reservations={reservations} onAccept={liveMode && canAccept ? onAcceptReservation : undefined} onRetryConfirmation={liveMode && canAccept ? onRetryConfirmation : undefined} onCheckIn={liveMode && canAccept ? onCheckIn : undefined} onCheckOut={liveMode && canAccept ? onCheckOut : undefined} emailStatuses={emailStatuses} guestIdentitySummaries={guestIdentitySummaries} actionId={actionId} />  {!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{reservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</section></>
 }
 
 function RoomsPage({ roomCategories, canCreate, onCreateRoom, onUpdateRoom, onPublishRoom, saving, error }: {

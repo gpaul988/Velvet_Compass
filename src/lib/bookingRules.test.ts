@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { guestServiceWindowOpen, isValidDateInput, nextDateInputValue, staysOverlap } from './bookingRules'
+import { guestCheckoutPassed, guestServiceWindowOpen, isValidDateInput, nextDateInputValue, staysOverlap } from './bookingRules'
 
 describe('booking form date constraints', () => {
   it('validates actual calendar dates', () => {
@@ -33,18 +33,27 @@ describe('room inventory date ranges', () => {
 
 describe('guest service access window', () => {
   it('keeps checked-in guests active before local checkout time', () => {
-    expect(guestServiceWindowOpen('Checked in', '2026-12-12', '11:00:00', 'Africa/Lagos', new Date('2026-12-12T09:59:00Z'))).toBe(true)
+    expect(guestServiceWindowOpen('Checked in', '2026-12-12', '2026-12-13', '11:00:00', 'Africa/Lagos', new Date('2026-12-12T09:59:00Z'))).toBe(true)
   })
 
   it('closes guest access at the hotel local checkout time', () => {
-    expect(guestServiceWindowOpen('Checked in', '2026-12-12', '11:00:00', 'Africa/Lagos', new Date('2026-12-12T10:00:00Z'))).toBe(false)
+    expect(guestServiceWindowOpen('Checked in', '2026-12-11', '2026-12-12', '11:00:00', 'Africa/Lagos', new Date('2026-12-12T10:00:00Z'))).toBe(false)
   })
 
   it('uses the hotel timezone when deciding checkout access', () => {
-    expect(guestServiceWindowOpen('Checked in', '2026-12-12', '11:00:00', 'America/Los_Angeles', new Date('2026-12-12T18:30:00Z'))).toBe(true)
+    expect(guestServiceWindowOpen('Checked in', '2026-12-12', '2026-12-13', '11:00:00', 'America/Los_Angeles', new Date('2026-12-12T18:30:00Z'))).toBe(true)
   })
 
   it('never grants stay access to a reservation that is not checked in', () => {
-    expect(guestServiceWindowOpen('Confirmed', '2026-12-13', '11:00:00', 'Africa/Lagos', new Date('2026-12-12T10:00:00Z'))).toBe(false)
+    expect(guestServiceWindowOpen('Confirmed', '2026-12-12', '2026-12-13', '11:00:00', 'Africa/Lagos', new Date('2026-12-12T10:00:00Z'))).toBe(false)
+  })
+
+  it('does not open guest services before the local arrival date', () => {
+    expect(guestServiceWindowOpen('Checked in', '2026-12-13', '2026-12-15', '11:00:00', 'Africa/Lagos', new Date('2026-12-12T12:00:00Z'))).toBe(false)
+  })
+
+  it('marks guest services expired at the hotel-local checkout cutoff', () => {
+    expect(guestCheckoutPassed('2026-12-12', '11:00:00', 'Africa/Lagos', new Date('2026-12-12T10:00:00Z'))).toBe(true)
+    expect(guestCheckoutPassed('2026-12-12', '11:00:00', 'Africa/Lagos', new Date('2026-12-12T09:59:00Z'))).toBe(false)
   })
 })

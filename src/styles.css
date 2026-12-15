@@ -1439,7 +1439,7 @@ a { color: inherit; }
 .guest-welcome h1 em { color: #a88452; font-weight: 400; }
 .guest-welcome > p { margin: 0; color: #7d8378; font-size: 12.42px; }
 .guest-stay-card { display: grid; grid-template-columns: minmax(210px, .75fr) 1.25fr; overflow: hidden; border: 1px solid #e6e2d8; background: #fffefa; }
-.guest-stay-photo { min-height: 215px; background: linear-gradient(0deg, #19382c2e, #19382c05), url("https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=800&q=80") center / cover; }
+.guest-stay-photo { width: 100%; min-height: 215px; background: linear-gradient(0deg, #19382c2e, #19382c05), url("https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=800&q=80") center / cover; object-fit: cover; }
 .guest-stay-detail { padding: 22px 24px; }
 .guest-stay-detail h2 { margin: 8px 0 5px; color: #304337; font-family: var(--serif); font-size: 31.05px; font-weight: 400; }
 .guest-stay-detail > p { margin: 0; color: #7f857a; font-size: 12.42px; }
@@ -1524,6 +1524,8 @@ a { color: inherit; }
 }
 @media (min-width: 1151px) and (max-width: 1350px) {
   .public-header { gap: 12px; padding-right: 2.61%; padding-left: 2.61%; }
+.guest-stay-selector { display: grid; max-width: 360px; gap: 6px; margin-top: 12px; color: #777e74; font-size: 10px; }
+.guest-stay-selector select { min-height: 36px; padding: 7px 10px; border: 1px solid #e1ddd2; background: #fffefa; color: #39483d; font: inherit; }
   .public-brand img { width: 205px; }
   .public-primary-nav { gap: 12px; }
   .public-primary-nav > a, .public-nav-dropdown-trigger { font-size: 10.77px; }
@@ -1567,6 +1569,7 @@ a { color: inherit; }
   .home-room-copy > div strong { text-align: left; }
   .home-experience-copy { padding-right: 30.43px; padding-left: 30.43px; }
 }
+.guest-booking-amount { color: #526457; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .spa-public-page { background: #f7f6f2; color: #242a25; }
 .spa-public-hero { height: min(76vw, 680px); min-height: 430px; position: relative; overflow: hidden; background: linear-gradient(135deg, #34352e, #111b15); color: #fff; }
 .spa-public-hero > img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover; }

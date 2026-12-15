@@ -1142,6 +1142,68 @@ async function handleApiRequest(request, response) {
       const desiredRole = typeof payload.desiredRole === 'string' ? payload.desiredRole.trim() : ''
       const candidateLocation = typeof payload.location === 'string' ? payload.location.trim() : ''
       const education = typeof payload.education === 'string' ? payload.education.trim() : ''
+    if (method === 'GET' && url.pathname === '/api/guest/stays') {
+      if (!supabase) return sendJson(response, 503, { error: 'Guest stay access is not configured.' })
+      const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+      if (!token) return sendJson(response, 401, { error: 'Sign in to your guest account to continue.' })
+      const { data: { user }, error: authError } = await supabase.auth.getUser(token)
+      if (authError || !user) return sendJson(response, 401, { error: 'Your guest session is invalid or has expired.' })
+
+      const { data: reservations, error: reservationsError } = await supabase.from('reservations')
+        .select('id, hotel_id, room_id, confirmation_code, status, guest_name, check_in, check_out, hotel_timezone, checkout_time, total_amount, currency, source')
+        .eq('guest_id', user.id)
+        .order('check_in', { ascending: false })
+      if (reservationsError) return sendJson(response, 502, { error: 'Could not load your hotel stays.' })
+      if (!reservations?.length) return sendJson(response, 200, { stays: [] })
+
+      const hotelIds = [...new Set(reservations.map((stay) => stay.hotel_id))]
+      const roomIds = [...new Set(reservations.map((stay) => stay.room_id))]
+      const [{ data: hotels, error: hotelsError }, { data: rooms, error: roomsError }] = await Promise.all([
+        supabase.from('hotels').select('id, name, city, country').in('id', hotelIds),
+        supabase.from('rooms').select('id, hotel_id, room_type_id, room_number').in('id', roomIds),
+      ])
+      if (hotelsError || roomsError) return sendJson(response, 502, { error: 'Could not load your hotel and room details.' })
+      const roomTypeIds = [...new Set((rooms || []).map((room) => room.room_type_id))]
+      const { data: roomTypes, error: roomTypesError } = roomTypeIds.length
+        ? await supabase.from('room_types').select('id, hotel_id, name, image_paths').in('id', roomTypeIds)
+        : { data: [], error: null }
+      if (roomTypesError) return sendJson(response, 502, { error: 'Could not load your room category details.' })
+
+      const hotelsById = new Map((hotels || []).map((hotel) => [hotel.id, hotel]))
+      const roomsById = new Map((rooms || []).map((room) => [room.id, room]))
+      const roomTypesById = new Map((roomTypes || []).map((roomType) => [roomType.id, roomType]))
+      const stays = reservations.map((stay) => {
+        const hotel = hotelsById.get(stay.hotel_id)
+        const room = roomsById.get(stay.room_id)
+        const roomType = room && room.hotel_id === stay.hotel_id ? roomTypesById.get(room.room_type_id) : null
+        if (!hotel || !room || !roomType || roomType.hotel_id !== stay.hotel_id) return null
+        return {
+          recordId: stay.id,
+          hotelId: stay.hotel_id,
+          hotelName: hotel.name,
+          hotelCity: hotel.city,
+          hotelCountry: hotel.country,
+          id: stay.confirmation_code,
+          status: stay.status,
+          guest: stay.guest_name,
+          room: `${roomType.name} ${room.room_number}`,
+          roomImage: Array.isArray(roomType.image_paths)
+            ? roomType.image_paths.find((imagePath) => typeof imagePath === 'string'
+              && (/^https:\/\/[^\s\\]+$/i.test(imagePath) || /^\/(?!\/)[^\s\\]+$/.test(imagePath)))
+            : null,
+          arrival: stay.check_in,
+          departure: stay.check_out,
+          hotelTimezone: stay.hotel_timezone,
+          checkoutTime: stay.checkout_time,
+          amount: Number(stay.total_amount),
+          currency: String(stay.currency || 'NGN').trim(),
+          source: String(stay.source).replaceAll('_', ' '),
+        }
+      })
+      if (stays.some((stay) => stay === null)) return sendJson(response, 502, { error: 'A reservation is missing its branch or room assignment. Contact the hotel.' })
+      return sendJson(response, 200, { stays })
+    }
+
       const coverLetter = typeof payload.coverLetter === 'string' ? payload.coverLetter.trim() : ''
       const skills = Array.isArray(payload.skills)
         ? [...new Set(payload.skills.filter((skill) => typeof skill === 'string').map((skill) => skill.trim()).filter(Boolean))]
@@ -2545,6 +2607,35 @@ async function handleApiRequest(request, response) {
         return {
           ...defaultFeature,
           description: savedFeature.description,
+    const reservationStayAction = url.pathname.match(/^\/api\/staff\/reservations\/([0-9a-f-]{36})\/(check-in|check-out)$/i)
+    if (method === 'POST' && reservationStayAction) {
+      if (!supabase) return sendJson(response, 503, { error: 'Front-desk reservation services are not configured.' })
+      const [, reservationId, requestedAction] = reservationStayAction
+      const action = requestedAction.toLowerCase()
+      const { data: reservation, error: reservationError } = await supabase
+        .from('reservations')
+        .select('id, hotel_id, status')
+        .eq('id', reservationId)
+        .maybeSingle()
+      if (reservationError || !reservation) return sendJson(response, 404, { error: 'Reservation not found.' })
+      const authorization = await authorizeHotelStaff(request, reservation.hotel_id, canAcceptReservations)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const expectedStatus = action === 'check-in' ? 'confirmed' : 'checked_in'
+      const nextStatus = action === 'check-in' ? 'checked_in' : 'checked_out'
+      if (reservation.status !== expectedStatus) {
+        return sendJson(response, 409, { error: `Only ${expectedStatus.replaceAll('_', ' ')} reservations can be ${action === 'check-in' ? 'checked in' : 'checked out'}.` })
+      }
+      const { data: updatedReservation, error: updateError } = await supabase.from('reservations')
+        .update({ status: nextStatus })
+        .eq('id', reservation.id)
+        .eq('status', expectedStatus)
+        .select('id')
+        .maybeSingle()
+      if (updateError) return sendJson(response, 409, { error: 'The reservation status could not be updated.' })
+      if (!updatedReservation) return sendJson(response, 409, { error: 'The reservation status changed. Refresh the reservations page and try again.' })
+      return sendJson(response, 200, { reservationId: reservation.id, status: nextStatus })
+    }
+
           image: savedFeature.image === legacyServiceFeatureImages[index] ? defaultFeature.image : savedFeature.image,
         }
       })

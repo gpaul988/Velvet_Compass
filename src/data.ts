@@ -4,11 +4,16 @@ export type Reservation = {
   id: string
   recordId?: string
   hotelId?: string
+  hotelName?: string
+  hotelCity?: string
+  hotelCountry?: string
   hotelTimezone?: string
   checkoutTime?: string
+  currency?: string
   guest: string
   initials: string
   room: string
+  roomImage?: string
   dates: string
   arrival: string
   departure: string

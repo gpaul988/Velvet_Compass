@@ -27,6 +27,16 @@ test('health API endpoint reports status and database configuration', async () =
   assert.deepEqual(await response.json(), { status: 'ok', database: false })
 })
 
+test('guest stay and front-desk status APIs fail clearly when Supabase is not configured', async () => {
+  const guestResponse = await fetch(`${baseUrl}/api/guest/stays`)
+  assert.equal(guestResponse.status, 503)
+  assert.match((await guestResponse.json()).error, /not configured/i)
+
+  const checkInResponse = await fetch(`${baseUrl}/api/staff/reservations/4a9e3f67-a0d4-4f34-996f-7c74d70514ce/check-in`, { method: 'POST' })
+  assert.equal(checkInResponse.status, 503)
+  assert.match((await checkInResponse.json()).error, /not configured/i)
+})
+
 test('guest record access is limited to leadership and authorized reservations staff', () => {
   assert.equal(canViewGuestRecords({ access_level: 'general_manager' }), true)
   assert.equal(canViewGuestRecords({ access_level: 'managing_director' }), true)
