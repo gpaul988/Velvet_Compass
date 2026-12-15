@@ -531,6 +531,17 @@ export function validateEnquiry(payload) {
   return null
 }
 
+export function validateGuestReview(payload) {
+  if (!isObjectPayload(payload)) return 'Enter valid guest review details.'
+  if (typeof payload.reservationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(payload.reservationId)) return 'Choose a valid completed reservation.'
+  if (!Number.isInteger(payload.rating) || payload.rating < 1 || payload.rating > 5) return 'Choose a rating from one to five stars.'
+  if (payload.title !== undefined && (typeof payload.title !== 'string' || payload.title.trim().length > 100)) return 'Review title must be 100 characters or fewer.'
+  if (typeof payload.body !== 'string' || payload.body.trim().length < 20 || payload.body.trim().length > 2000) return 'Review details must be between 20 and 2,000 characters.'
+  if (payload.displayName !== undefined && (typeof payload.displayName !== 'string' || payload.displayName.trim().length > 80)) return 'Display name must be 80 characters or fewer.'
+  if (payload.publicationConsent !== true) return 'Confirm your publication consent for this review.'
+  return null
+}
+
 export function validateBookingPreferences(payload) {
   const textFields = [
     ['guestNationality', 'Nationality', 2],
@@ -602,6 +613,19 @@ export function canViewGuestRecords(membership) {
       membership.access_level === 'department_manager'
       || (membership.permissions || []).includes('reservations.view')
       || (membership.permissions || []).includes('reservations.manage')
+    ))
+}
+
+export function canViewHotelReviews(membership) {
+  return canModerateHotelReviews(membership)
+    || (membership.department === 'guest_services' && (membership.permissions || []).includes('reviews.view'))
+}
+
+export function canModerateHotelReviews(membership) {
+  return membership.access_level === 'general_manager'
+    || (membership.department === 'guest_services' && (
+      membership.access_level === 'department_manager'
+      || (membership.permissions || []).includes('reviews.manage')
     ))
 }
 
@@ -943,6 +967,63 @@ async function handleApiRequest(request, response) {
 
     if (method === 'GET' && url.pathname === '/api/health') {
       return sendJson(response, 200, { status: 'ok', database: Boolean(supabase && hotelId) })
+    }
+
+    if ((method === 'GET' || method === 'POST') && url.pathname === '/api/guest/reviews') {
+      if (!supabase) return sendJson(response, 503, { error: 'Guest reviews are not configured.' })
+      if (method === 'POST' && !allowRequest(request)) return sendJson(response, 429, { error: 'Too many requests. Please try again in a minute.' })
+      const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+      if (!token) return sendJson(response, 401, { error: 'Sign in to your guest account to continue.' })
+      const { data: { user }, error: authError } = await supabase.auth.getUser(token)
+      if (authError || !user) return sendJson(response, 401, { error: 'Your guest session is invalid or has expired.' })
+
+      if (method === 'GET' && url.pathname === '/api/guest/reviews') {
+        const { data, error } = await supabase.from('hotel_reviews')
+          .select('id, reservation_id, status')
+          .eq('guest_id', user.id)
+          .order('created_at', { ascending: false })
+        if (error) return sendJson(response, 502, { error: 'Could not load your guest review submissions.' })
+        return sendJson(response, 200, { reviews: data || [] })
+      }
+
+      if (method === 'POST' && url.pathname === '/api/guest/reviews') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        let payload
+        try {
+          payload = await readJsonBody(request)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read your guest review.' })
+        }
+        const validationError = validateGuestReview(payload)
+        if (validationError) return sendJson(response, 400, { error: validationError })
+
+        const { data: reservation, error: reservationError } = await supabase.from('reservations')
+          .select('id, hotel_id, status')
+          .eq('id', payload.reservationId)
+          .eq('guest_id', user.id)
+          .maybeSingle()
+        if (reservationError) return sendJson(response, 502, { error: 'Could not verify the completed stay.' })
+        if (!reservation) return sendJson(response, 404, { error: 'The completed reservation was not found for this guest account.' })
+        if (reservation.status !== 'checked_out') return sendJson(response, 409, { error: 'A review can be submitted after the hotel marks the stay as checked out.' })
+
+        const { data: review, error: insertError } = await supabase.from('hotel_reviews').insert({
+          hotel_id: reservation.hotel_id,
+          reservation_id: reservation.id,
+          guest_id: user.id,
+          rating: payload.rating,
+          title: (payload.title ?? '').trim() || null,
+          body: payload.body.trim(),
+          display_name: (payload.displayName ?? '').trim() || null,
+          publication_consent: true,
+        }).select('id, reservation_id, status, created_at').single()
+        if (insertError?.code === '23505') return sendJson(response, 409, { error: 'A review has already been submitted for this stay.' })
+        if (insertError) return sendJson(response, 502, { error: 'Could not submit your guest review.' })
+        return sendJson(response, 201, { review })
+      }
+
+      return sendJson(response, 404, { error: 'Route not found.' })
     }
 
     if (method === 'GET' && url.pathname === '/api/public/careers') {
@@ -1769,6 +1850,53 @@ async function handleApiRequest(request, response) {
       return sendJson(response, 200, { enquiries: safeEnquiries })
     }
 
+    if (method === 'GET' && url.pathname === '/api/staff/reviews') {
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canViewHotelReviews)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const { data, error } = await supabase.from('hotel_reviews')
+        .select('id, reservation_id, rating, title, body, display_name, status, created_at')
+        .eq('hotel_id', targetHotelId)
+        .eq('publication_consent', true)
+        .order('created_at', { ascending: false })
+        .limit(100)
+      if (error) return sendJson(response, 502, { error: 'Could not load guest reviews for moderation.' })
+      return sendJson(response, 200, { reviews: data || [] })
+    }
+
+    if (method === 'PATCH' && /^\/api\/staff\/reviews\/[0-9a-f-]+$/i.test(url.pathname)) {
+      if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+        return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+      }
+      let payload
+      try {
+        payload = await readJsonBody(request)
+      } catch (error) {
+        return sendJson(response, error.status || 400, { error: error.message || 'Could not read the review decision.' })
+      }
+      if (!isObjectPayload(payload) || !['published', 'rejected'].includes(payload.status)) {
+        return sendJson(response, 400, { error: 'Choose approve or reject for this review.' })
+      }
+      const targetHotelId = typeof payload.hotelId === 'string' ? payload.hotelId : ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canModerateHotelReviews)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const reviewId = url.pathname.split('/').pop()
+      const { data, error } = await supabase.from('hotel_reviews')
+        .update({
+          status: payload.status,
+          moderated_by: authorization.user.id,
+          moderated_at: new Date().toISOString(),
+        })
+        .eq('hotel_id', targetHotelId)
+        .eq('id', reviewId)
+        .eq('status', 'pending')
+        .select('id, status, moderated_at')
+        .maybeSingle()
+      if (error) return sendJson(response, 502, { error: 'Could not record the review decision.' })
+      if (!data) return sendJson(response, 409, { error: 'This review was already moderated or is no longer available.' })
+      return sendJson(response, 200, { review: data })
+    }
+
     if (method === 'GET' && url.pathname === '/api/staff/guest-identities') {
       const targetHotelId = url.searchParams.get('hotelId') || ''
       const authorization = await authorizeHotelStaff(request, targetHotelId, canViewGuestRecords)
@@ -2160,6 +2288,22 @@ async function handleApiRequest(request, response) {
           published: true,
         },
       })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/public/testimonials') {
+      if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', testimonials: [] })
+      const { hotel, error: hotelError } = await loadPublishedHotel()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
+      if (!hotel) return sendJson(response, 200, { mode: 'preview', testimonials: [] })
+      const { data, error } = await supabase.from('hotel_reviews')
+        .select('id, rating, title, body, display_name, created_at')
+        .eq('hotel_id', hotelId)
+        .eq('status', 'published')
+        .eq('publication_consent', true)
+        .order('created_at', { ascending: false })
+        .limit(50)
+      if (error) return sendJson(response, 502, { error: 'Could not load approved guest stories.' })
+      return sendJson(response, 200, { mode: 'live', testimonials: data || [] })
     }
 
     if (method === 'GET' && url.pathname === '/api/public/faqs') {

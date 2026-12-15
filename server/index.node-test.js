@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 
 process.env.NODE_ENV = 'test'
-const { canViewGuestRecords, createApiServer, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry } = await import('./index.js')
+const { canModerateHotelReviews, canViewGuestRecords, canViewHotelReviews, createApiServer, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestReview } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -36,6 +36,29 @@ test('guest record access is limited to leadership and authorized reservations s
   assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'housekeeping', permissions: ['reservations.view'] }), false)
   assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'guest_services', permissions: [] }), false)
   assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'guest_services' }), false)
+})
+
+test('guest reviews accept only completed-stay submissions and Guest Services moderation roles', () => {
+  const validReview = {
+    reservationId: '4a9e3f67-a0d4-4f34-996f-7c74d70514ce',
+    rating: 5,
+    title: 'A lovely stay',
+    body: 'The team made our visit comfortable and memorable.',
+    displayName: 'A guest',
+    publicationConsent: true,
+  }
+  assert.equal(validateGuestReview(validReview), null)
+  assert.equal(validateGuestReview({ reservationId: validReview.reservationId, rating: 4, body: validReview.body, publicationConsent: true }), null)
+  assert.match(validateGuestReview({ ...validReview, rating: 6 }), /rating/i)
+  assert.match(validateGuestReview({ ...validReview, body: 'Too short' }), /20 and 2,000/i)
+  assert.match(validateGuestReview({ ...validReview, publicationConsent: false }), /consent/i)
+  assert.equal(canViewHotelReviews({ access_level: 'general_manager' }), true)
+  assert.equal(canModerateHotelReviews({ access_level: 'general_manager' }), true)
+  assert.equal(canModerateHotelReviews({ access_level: 'department_manager', department: 'guest_services' }), true)
+  assert.equal(canModerateHotelReviews({ access_level: 'department_staff', department: 'guest_services', permissions: ['reviews.manage'] }), true)
+  assert.equal(canViewHotelReviews({ access_level: 'department_staff', department: 'guest_services', permissions: ['reviews.view'] }), true)
+  assert.equal(canModerateHotelReviews({ access_level: 'department_staff', department: 'housekeeping', permissions: ['reviews.manage'] }), false)
+  assert.equal(canViewHotelReviews({ access_level: 'department_staff', department: 'guest_services', permissions: [] }), false)
 })
 
 test('booking preferences accept optional details and reject malformed values', () => {
@@ -202,6 +225,23 @@ test('site content and preview room, dining, spa, and gallery routes provide pub
   assert.ok(gallery.items.some((item) => item.category === 'dining'))
   assert.ok(gallery.items.every((item) => ['image', 'video'].includes(item.mediaType)))
   assert.ok(gallery.items.every((item) => item.src && item.title && item.altText))
+})
+
+test('public guest stories route returns only live verified testimonials or an empty preview', async () => {
+  const response = await fetch(`${baseUrl}/api/public/testimonials`)
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { mode: 'preview', testimonials: [] })
+})
+
+test('guest review and staff moderation routes fail closed when database services are unavailable', async () => {
+  const [guestResponse, staffResponse] = await Promise.all([
+    fetch(`${baseUrl}/api/guest/reviews`),
+    fetch(`${baseUrl}/api/staff/reviews?hotelId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`),
+  ])
+  assert.equal(guestResponse.status, 503)
+  assert.equal((await guestResponse.json()).error, 'Guest reviews are not configured.')
+  assert.equal(staffResponse.status, 503)
+  assert.equal((await staffResponse.json()).error, 'Hotel staff services are not configured.')
 })
 
 test('services, facilities, careers, and FAQs have dedicated API page routes', async () => {

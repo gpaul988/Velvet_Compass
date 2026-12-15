@@ -37,6 +37,9 @@ type ManagedMember = { user_id: string; department: string | null; subsection: s
 type RoomCategory = { id: string; name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; imagePaths: string[]; checkInDetails: string; checkOutDetails: string; arrivalInstructions: string; petPolicy: string; childrenPolicy: string; active: boolean; units: number; available: number; occupied: number }
 type NewRoomInventory = { name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; imagePaths: string[]; checkInDetails: string; checkOutDetails: string; arrivalInstructions: string; petPolicy: string; childrenPolicy: string; roomNumbers?: string[] }
 type HotelServiceRequest = { id: string; title: string; details: string; status: 'new' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'; department: string; createdAt: string }
+type GuestReviewReceipt = { id: string; reservation_id: string; status: 'pending' | 'published' | 'rejected' }
+type GuestReview = GuestReviewReceipt & { rating: number; title: string | null; body: string; display_name: string | null; created_at: string }
+type PublicTestimonial = Pick<GuestReview, 'id' | 'rating' | 'title' | 'body' | 'display_name' | 'created_at'>
 type AddressField = 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'
 type AddressFields<Prefix extends string> = { [Field in AddressField as `${Prefix}_${Field}`]: string | null }
 type BookingPreferences = { guest_nationality: string | null; preferred_language: string | null; arrival_time: string | null; accessibility_needs: string | null; dietary_requirements: string | null }
@@ -682,6 +685,10 @@ function App() {
   const isGeneralManager = departmentAccess?.access_level === 'general_manager'
   const isManagingDirector = departmentAccess?.access_level === 'managing_director'
   const isHotelItStaff = departmentAccess?.department === 'information_technology'
+  const canModerateGuestReviews = isGeneralManager || (departmentAccess?.department === 'guest_services'
+    && (departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('reviews.manage')))
+  const canViewGuestReviews = canModerateGuestReviews || (departmentAccess?.department === 'guest_services'
+    && departmentAccess.permissions.includes('reviews.view'))
   const canManagePublicContent = !isSupabaseConfigured || isGeneralManager || isHotelItStaff
   const isSpaWellnessMember = departmentAccess?.department === 'spa_wellness'
   const isWorkspaceAdmin = !isSupabaseConfigured || isGeneralManager
@@ -719,7 +726,8 @@ function App() {
     if (department === 'spa_wellness') return false
     if (label === 'Reservations') return department === 'guest_services' && (departmentManager || permissions.includes('reservations.view') || permissions.includes('reservations.manage'))
     if (label === 'Rooms & rates') return isHotelItStaff || (['guest_services', 'housekeeping', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('rooms.view')))
-    if (label === 'Guest experience') return ['guest_services', 'housekeeping', 'food_preparation', 'food_beverage', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage'))
+    if (label === 'Guest experience') return (['guest_services', 'housekeeping', 'food_preparation', 'food_beverage', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage')))
+      || (department === 'guest_services' && (permissions.includes('reviews.view') || permissions.includes('reviews.manage')))
     if (label === 'CRM & pipeline') return department === 'sales_marketing' && (departmentManager || permissions.includes('leads.view') || permissions.includes('leads.manage'))
     if (label === 'People & HR') return department === 'human_resources' && (departmentManager || permissions.includes('hr.records.view') || permissions.includes('hr.records.manage') || permissions.includes('hr.accounts.create'))
     if (label === 'Finance') return department === 'accounts' && (departmentManager || permissions.includes('accounts.transactions.view') || permissions.includes('accounts.transactions.manage'))
@@ -1117,7 +1125,7 @@ function App() {
   if (isSupabaseConfigured && !authReady) return <LoadingScreen label="Restoring your secure session…" />
   if (!session) return <AuthScreen portal={authPortal ?? 'staff'} onSignedIn={setSession} onBack={() => { setAuthPortal(null); setPublicSite(true) }} />
   if (isSupabaseConfigured && session && workspaceLoading) return <LoadingScreen label="Opening your hotel workspace…" />
-  if (isSupabaseConfigured && session && authPortal === 'guest' && guestMode) return <GuestPortal reservations={guestReservations} demoMode={false} onBack={() => { setGuestMode(false); setAuthPortal(null); setPublicSite(true); void supabase?.auth.signOut() }} />
+  if (isSupabaseConfigured && session && authPortal === 'guest' && guestMode) return <GuestPortal reservations={guestReservations} session={session} demoMode={false} onBack={() => { setGuestMode(false); setAuthPortal(null); setPublicSite(true); void supabase?.auth.signOut() }} />
   if (isSupabaseConfigured && session && authPortal === 'guest' && !guestMode) return <AccessPendingScreen email={session.user.email ?? ''} message="Your guest account is signed in, but no reservation is linked to it yet. Contact the hotel and ask them to associate your booking with this email." onSignOut={() => { setAuthPortal(null); void supabase?.auth.signOut(); setPublicSite(true) }} />
   if (isSupabaseConfigured && session && authPortal === 'staff' && activeHotelId && staffOnboardingStatus !== 'complete') return <EmployeeOnboardingScreen hotelId={activeHotelId} session={session} status={staffOnboardingStatus ?? 'required'} onStatusChange={setStaffOnboardingStatus} onSignOut={() => { void supabase?.auth.signOut(); setAuthPortal('staff'); setPublicSite(false) }} />
   if (isSupabaseConfigured && session && !activeHotelId) return <AccessPendingScreen email={session.user.email ?? ''} message={dataError} onSignOut={() => { void supabase?.auth.signOut() }} />
@@ -1212,7 +1220,7 @@ function App() {
           {activePage === 'Departments' && canAccessPage('Departments') && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
           {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} enquiries={bookingEnquiries} guestIdentitySummaries={guestIdentitySummaries} canAccept={Boolean(session)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
           {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={canManagePublicContent} onCreateRoom={createRoomInventory} onUpdateRoom={updateRoomListing} onPublishRoom={publishRoomListing} saving={savingRoomInventory} error={roomInventoryError} />}
-          {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage requests={isSupabaseConfigured ? serviceRequests : undefined} canManage={isGeneralManager || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage')} onUpdate={updateServiceRequest} />}
+          {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage requests={isSupabaseConfigured ? serviceRequests : undefined} canManage={isGeneralManager || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage')} onUpdate={updateServiceRequest} hotelId={activeHotelId} session={session} canViewReviews={canViewGuestReviews} canModerateReviews={canModerateGuestReviews} />}
           {activePage === 'CRM & pipeline' && canAccessPage('CRM & pipeline') && <CrmPage />}
           {activePage === 'People & HR' && canAccessPage('People & HR') && activeHotelId && <PeoplePage hotelId={activeHotelId} access={departmentAccess!} session={session} />}
           {activePage === 'Finance' && canAccessPage('Finance') && <FinancePage />}
@@ -1268,11 +1276,18 @@ function LoadingScreen({ label }: { label: string }) {
 
 type GuestRequest = { id: string; title: string; department: string; status: string; created_at?: string }
 
-function GuestPortal({ reservations, demoMode, onBack }: { reservations: Reservation[]; demoMode: boolean; onBack: () => void }) {
+function GuestPortal({ reservations, session, demoMode, onBack }: { reservations: Reservation[]; session: Session | null; demoMode: boolean; onBack: () => void }) {
   const [requests, setRequests] = useState<GuestRequest[]>([])
+  const [guestReviews, setGuestReviews] = useState<GuestReviewReceipt[]>([])
   const [requestError, setRequestError] = useState('')
   const [requestSent, setRequestSent] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [reviewModalStay, setReviewModalStay] = useState<Reservation | null>(null)
+  const [reviewRating, setReviewRating] = useState(5)
+  const [reviewSubmitting, setReviewSubmitting] = useState(false)
+  const [reviewError, setReviewError] = useState('')
+  const [reviewNotice, setReviewNotice] = useState('')
+  const [reviewLoadError, setReviewLoadError] = useState('')
   const [guestMenuOpen, setGuestMenuOpen] = useState(false)
   const activeStay = reservations.find((stay) => guestServiceWindowOpen(stay.status, stay.departure, stay.checkoutTime ?? '11:00:00', stay.hotelTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone))
 
@@ -1289,6 +1304,24 @@ function GuestPortal({ reservations, demoMode, onBack }: { reservations: Reserva
       })
     return () => { active = false }
   }, [activeStay?.recordId, demoMode])
+
+  useEffect(() => {
+    if (demoMode || !session) return
+    let active = true
+    fetch('/api/guest/reviews', { headers: { Authorization: `Bearer ${session.access_token}` } })
+      .then(async (response) => {
+        const result = await response.json() as { reviews?: GuestReviewReceipt[]; error?: string }
+        if (!response.ok) throw new Error(result.error || 'Could not load your guest reviews.')
+        if (active) {
+          setGuestReviews(result.reviews ?? [])
+          setReviewLoadError('')
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setReviewLoadError(error instanceof Error ? error.message : 'Could not load your guest reviews.')
+      })
+    return () => { active = false }
+  }, [demoMode, session?.access_token])
 
   async function submitRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -1333,6 +1366,43 @@ function GuestPortal({ reservations, demoMode, onBack }: { reservations: Reserva
     }
   }
 
+  async function submitGuestReview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!reviewModalStay?.recordId || !session || reviewSubmitting) return
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    setReviewSubmitting(true)
+    setReviewError('')
+    try {
+      const response = await fetch('/api/guest/reviews', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          reservationId: reviewModalStay.recordId,
+          rating: reviewRating,
+          title: String(formData.get('reviewTitle') ?? ''),
+          body: String(formData.get('reviewBody') ?? ''),
+          displayName: String(formData.get('displayName') ?? ''),
+          publicationConsent: formData.get('publicationConsent') === 'on',
+        }),
+      })
+      const result = await response.json() as { review?: GuestReviewReceipt; error?: string }
+      if (!response.ok || !result.review) throw new Error(result.error || 'Your review could not be submitted.')
+      setGuestReviews((current) => [result.review!, ...current.filter((item) => item.reservation_id !== result.review!.reservation_id)])
+      setReviewModalStay(null)
+      setReviewNotice('Thank you. Your review has been sent to Guest Services for approval before it appears on Guest Stories.')
+      form.reset()
+      setReviewRating(5)
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : 'Your review could not be submitted.')
+    } finally {
+      setReviewSubmitting(false)
+    }
+  }
+
   return <main className="guest-portal">
     <header className="guest-topbar"><a className="guest-brand" href="#guest-home" aria-label="Velvet Compass guest dashboard home"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav className="guest-navigation" aria-label="Guest dashboard navigation"><a href="#guest-stay">Your stay</a><a href="#guest-services">Guest services</a><a href="#guest-requests">Requests</a>{reservations.length > 0 && <a href="#guest-bookings">Bookings</a>}</nav><div className="guest-header-actions"><button className="guest-exit" onClick={onBack}>{demoMode ? 'Back to hotel' : 'Sign out'} <ArrowRight size={14} /></button><button className="guest-menu-toggle" aria-label={guestMenuOpen ? 'Close guest menu' : 'Open guest menu'} aria-expanded={guestMenuOpen} aria-controls="guest-mobile-navigation" onClick={() => setGuestMenuOpen(!guestMenuOpen)}>{guestMenuOpen ? <X size={19} /> : <Menu size={19} />}</button></div>{guestMenuOpen && <nav className="guest-mobile-navigation" id="guest-mobile-navigation" aria-label="Mobile guest navigation"><a href="#guest-stay" onClick={() => setGuestMenuOpen(false)}>Your stay</a><a href="#guest-services" onClick={() => setGuestMenuOpen(false)}>Guest services</a><a href="#guest-requests" onClick={() => setGuestMenuOpen(false)}>Recent requests</a>{reservations.length > 0 && <a href="#guest-bookings" onClick={() => setGuestMenuOpen(false)}>Your bookings</a>}</nav>}</header>
     <div className="guest-body" id="guest-home"><div className="guest-welcome"><span className="public-eyebrow"><i /> YOUR OWN LITTLE CORNER</span><h1>Make yourself<br /><em>at home.</em></h1><p>Your stay, the little details, and the people here to make it special.</p></div>
@@ -1340,14 +1410,97 @@ function GuestPortal({ reservations, demoMode, onBack }: { reservations: Reserva
       <div className="guest-services-layout" id="guest-services"><section className="guest-service-panel"><div className="guest-panel-title"><div><span className="eyebrow">WE’RE RIGHT HERE</span><h2>What can we do for you?</h2></div><span className="service-open-label"><i /> Service desk</span></div>{activeStay ? <form className="guest-request-form" onSubmit={submitRequest}><label>Send your request to<select name="department"><option value="guest_services">Guest services</option><option value="housekeeping">Housekeeping</option><option value="food_preparation">Kitchen</option><option value="food_beverage">Restaurant & bar</option><option value="event_planning">Event planning</option><option value="accounts">Accounts & billing</option><option value="security">Security</option><option value="information_technology">Information technology</option><option value="maintenance">Maintenance</option></select></label><label>How can we help?<textarea name="request" placeholder="A fresh pot of coffee, an extra towel, help with dinner…" maxLength={500} required /></label><div className="guest-form-foot"><span>Available until your scheduled checkout.</span><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send to the team'} <ArrowRight size={14} /></button></div>{requestError && <p className="guest-request-error" role="alert">{requestError}</p>}{requestSent && <p className="guest-request-success" role="status"><Check size={14} />{requestSent}</p>}</form> : <div className="service-locked"><ShieldCheck size={17} /><span>Stay services unlock after hotel check-in and automatically close at checkout.</span></div>}</section>
         <aside className="guest-side-note"><Sparkles size={18} /><h3>The thoughtful<br />little things.</h3><p>From a dinner recommendation to an extra pillow, our team is one request away.</p><span>THE VELVET HOUSE · LAGOS</span></aside></div>
       <section className="guest-request-history" id="guest-requests"><div><span className="eyebrow">YOUR STAY, TAKEN CARE OF</span><h2>Recent requests</h2></div>{requests.length ? requests.map((request) => <div className="guest-request-row" key={request.id}><span className="request-dot" /><span><strong>{request.title}</strong><small>{request.department.replaceAll('_', ' ')}</small></span><span className="request-state">{request.status.replaceAll('_', ' ')}</span></div>) : <div className="guest-no-requests">No requests yet. We’re here if you need anything.</div>}{demoMode && <p className="guest-preview-disclaimer">Preview only: requests are saved in this browser session and are not sent to hotel staff.</p>}</section>
-      <GuestReservationList reservations={reservations} />
+      {reviewLoadError && <p className="guest-review-error" role="alert">{reviewLoadError}</p>}
+      {reviewNotice && <p className="guest-review-success" role="status"><Check size={15} />{reviewNotice}</p>}
+      <GuestReservationList reservations={reservations} reviews={guestReviews} onWriteReview={(stay) => {
+        setReviewRating(5)
+        setReviewError('')
+        setReviewModalStay(stay)
+      }} />
     </div><footer className="guest-footer"><span>A thoughtful stay, beautifully run.</span><a href="#guest-home">Back to your dashboard ↑</a><button onClick={onBack}>{demoMode ? 'Return to the hotel website' : 'Sign out securely'} <ArrowRight size={13} /></button></footer>
+    {reviewModalStay && <GuestReviewFormModal stay={reviewModalStay} rating={reviewRating} setRating={setReviewRating} submitting={reviewSubmitting} error={reviewError} onSubmit={submitGuestReview} onClose={() => { if (!reviewSubmitting) setReviewModalStay(null) }} />}
   </main>
 }
 
-function GuestReservationList({ reservations }: { reservations: Reservation[] }) {
+function GuestReservationList({ reservations, reviews, onWriteReview }: {
+  reservations: Reservation[]
+  reviews: GuestReviewReceipt[]
+  onWriteReview: (stay: Reservation) => void
+}) {
   if (!reservations.length) return null
-  return <section className="guest-bookings" id="guest-bookings"><div className="guest-bookings-heading"><span className="eyebrow">YOUR BOOKINGS</span><h2>Every stay, all in one place.</h2></div>{reservations.map((stay) => <article className="guest-booking-row" key={stay.id}><span className="guest-booking-icon"><BedDouble size={17} /></span><span className="guest-booking-details"><strong>{stay.room}</strong><small>{stay.dates} · {stay.id}</small></span><span className={`guest-booking-status status-${statusClass[stay.status]}`}>{stay.status}</span></article>)}</section>
+  return <section className="guest-bookings" id="guest-bookings"><div className="guest-bookings-heading"><span className="eyebrow">YOUR BOOKINGS</span><h2>Every stay, all in one place.</h2></div>{reservations.map((stay) => {
+    const review = reviews.find((item) => item.reservation_id === stay.recordId)
+    return <article className="guest-booking-row" key={stay.id}><span className="guest-booking-icon"><BedDouble size={17} /></span><span className="guest-booking-details"><strong>{stay.room}</strong><small>{stay.dates} · {stay.id}</small></span><span className={`guest-booking-status status-${statusClass[stay.status]}`}>{stay.status}</span>{review ? <span className={`guest-review-receipt receipt-${review.status}`}>{review.status === 'pending' ? 'Awaiting approval' : review.status === 'published' ? 'Published on Guest Stories' : 'Not approved for publication'}</span> : stay.status === 'Checked out' && stay.recordId ? <button className="button button-outline guest-review-open" onClick={() => onWriteReview(stay)}><Star size={14} /> Share your stay</button> : null}</article>
+  })}</section>
+}
+
+function GuestReviewFormModal({ stay, rating, setRating, submitting, error, onSubmit, onClose }: {
+  stay: Reservation
+  rating: number
+  setRating: (rating: number) => void
+  submitting: boolean
+  error: string
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void
+  onClose: () => void
+}) {
+  return <div className="modal-backdrop guest-review-backdrop" role="presentation" onMouseDown={(event) => {
+    if (event.target === event.currentTarget && !submitting) onClose()
+  }}>
+    <section className="modal-card guest-review-modal" role="dialog" aria-modal="true" aria-labelledby="guest-review-title">
+      <div className="modal-header"><div><span className="eyebrow">YOUR STAY · {stay.id}</span><h2 id="guest-review-title">Share your story.</h2></div><button className="icon-button" aria-label="Close review form" onClick={onClose} disabled={submitting}><X size={18} /></button></div>
+      <p className="modal-description">Your review will be checked by the Guest Services team before it appears on the public Guest Stories page.</p>
+      <form className="guest-review-form" onSubmit={onSubmit}>
+        <fieldset className="guest-review-rating"><legend>Your rating</legend><div role="group" aria-label="Choose a rating from one to five stars">{[1, 2, 3, 4, 5].map((value) => <button key={value} type="button" className={value <= rating ? 'guest-review-star is-selected' : 'guest-review-star'} aria-label={`${value} ${value === 1 ? 'star' : 'stars'}`} aria-pressed={rating === value} onClick={() => setRating(value)}><Star size={25} fill={value <= rating ? 'currentColor' : 'none'} /></button>)}</div></fieldset>
+        <label>Review title <span className="booking-field-optional">Optional</span><input name="reviewTitle" maxLength={100} placeholder="A thoughtful stay" /></label>
+        <label>Your review<textarea name="reviewBody" rows={5} minLength={20} maxLength={2000} placeholder="What made your stay memorable?" required /></label>
+        <label>Display name <span className="booking-field-optional">Optional</span><input name="displayName" maxLength={80} placeholder="Shown publicly if you provide one" /></label>
+        <label className="guest-review-consent"><input type="checkbox" name="publicationConsent" required /> I agree that the hotel may publish this review after approval. My name will be shown only if I provide a display name.</label>
+        {error && <div className="form-error" role="alert">{error}</div>}
+        <div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose} disabled={submitting}>Cancel</button><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending for approval…' : 'Submit review'} <ArrowRight size={14} /></button></div>
+      </form>
+    </section>
+  </div>
+}
+
+function GuestTestimonialsPage({ routeLink }: {
+  routeLink: (path: string, label: ReactNode, className?: string) => ReactNode
+}) {
+  const [testimonials, setTestimonials] = useState<PublicTestimonial[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    async function loadTestimonials() {
+      setLoading(true)
+      setError('')
+      try {
+        const response = await fetch('/api/public/testimonials')
+        const result = await response.json() as { testimonials?: PublicTestimonial[]; error?: string }
+        if (!response.ok) throw new Error(result.error || 'Guest stories could not be loaded.')
+        if (active) setTestimonials(result.testimonials ?? [])
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Guest stories could not be loaded.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void loadTestimonials()
+    return () => { active = false }
+  }, [retry])
+
+  return <main className="public-page editorial-page guest-stories-page">
+    <div className="public-page-heading"><span className="public-eyebrow"><i /> GUEST STORIES</span><h1>Every stay has<br /><em>a story.</em></h1><p>Thoughtful words from guests who have stayed with us. Every story is reviewed by our Guest Services team and published only with the guest’s consent.</p></div>
+    {loading ? <div className="guest-stories-state" role="status"><span className="loading-mark"><span /></span><p>Loading approved guest stories…</p></div>
+      : error ? <div className="guest-stories-state guest-stories-error" role="alert"><p>{error}</p><button className="button button-outline" onClick={() => setRetry((value) => value + 1)}>Try again</button></div>
+        : testimonials.length ? <section className="guest-testimonial-grid" aria-label="Approved guest stories">{testimonials.map((review) => <article className="guest-testimonial-card" key={review.id}>
+          <div className="guest-testimonial-stars" aria-label={`${review.rating} out of 5 stars`}>{Array.from({ length: 5 }, (_, index) => <Star key={index} size={15} fill={index < review.rating ? 'currentColor' : 'none'} />)}</div>
+          {review.title && <h2>{review.title}</h2>}<blockquote>{review.body}</blockquote>
+          <div className="guest-testimonial-attribution"><span>{review.display_name || 'Verified guest'}</span><small>Verified stay · {new Date(review.created_at).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</small></div>
+        </article>)}</section>
+          : <div className="guest-stories-state"><span className="guest-stories-mark"><Star size={19} /></span><h2>Our first guest stories are on their way.</h2><p>Approved reviews will appear here after a completed stay. We never publish sample or unverified testimonials.</p>{routeLink('/booking', <>Plan a stay <ArrowRight size={15} /></>, 'public-book-link')}</div>}
+  </main>
 }
 
 function AuthScreen({ portal, onSignedIn, onBack }: { portal: AuthPortal; onSignedIn: (session: Session) => void; onBack: () => void }) {
@@ -2571,13 +2724,18 @@ function SpaSetupModal({ hotelId, session, access, onClose }: {
   </div>
 }
 
-function GuestExperiencePage({ requests, canManage, onUpdate }: {
+function GuestExperiencePage({ requests, canManage, onUpdate, hotelId, session, canViewReviews, canModerateReviews }: {
   requests?: HotelServiceRequest[]
   canManage: boolean
   onUpdate: (id: string, status: HotelServiceRequest['status']) => Promise<void>
+  hotelId: string | null
+  session: Session | null
+  canViewReviews: boolean
+  canModerateReviews: boolean
 }) {
   const [updatingId, setUpdatingId] = useState('')
   const [updateError, setUpdateError] = useState('')
+  const [reviewQueueOpen, setReviewQueueOpen] = useState(false)
   const liveMode = Boolean(requests)
   const requestRows = requests ?? previewServiceRequests
   const openCount = requestRows.filter((request) => ['new', 'accepted', 'in_progress'].includes(request.status)).length
@@ -2606,8 +2764,92 @@ function GuestExperiencePage({ requests, canManage, onUpdate }: {
       const initials = (departmentLabels[request.department] ?? request.department).split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')
       return <article className="request-card" key={request.id}><span className="guest-avatar avatar-green">{initials}</span><div className="request-main"><div className="request-title"><strong>{request.title}</strong><span className={`request-state ${request.status === 'new' ? 'request-new' : ''}`}>{stateLabel}</span></div><div className="request-meta">{request.details || 'No additional guest details'}<span>·</span>{departmentLabels[request.department] ?? request.department}</div></div><span className="request-age">{new Date(request.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>{liveMode && canManage && !['completed', 'cancelled'].includes(request.status) && <button className="button button-outline request-action" onClick={() => void updateRequest(request)} disabled={updatingId === request.id}>{updatingId === request.id ? 'Updating…' : request.status === 'new' ? 'Accept request' : 'Complete request'} <ArrowRight size={14} /></button>}</article>
     })}</div>}
+    {canViewReviews && hotelId && session && <div className="section-title-row guest-review-queue-launch"><div><h2>Guest stories</h2><p>Read and moderate verified reviews from completed stays before publication.</p></div><button className="button button-outline" onClick={() => setReviewQueueOpen(true)}><Star size={15} /> Review submissions</button></div>}
     <div className="access-note"><ShieldCheck size={17} /><p><strong>Department-scoped access.</strong> Your team can access requests only for its department. Guest access to stay services expires automatically at checkout.</p></div>
+    {reviewQueueOpen && hotelId && session && <GuestReviewQueueModal hotelId={hotelId} session={session} canModerate={canModerateReviews} onClose={() => setReviewQueueOpen(false)} />}
   </>
+}
+
+function GuestReviewQueueModal({ hotelId, session, canModerate, onClose }: {
+  hotelId: string
+  session: Session
+  canModerate: boolean
+  onClose: () => void
+}) {
+  const [reviews, setReviews] = useState<GuestReview[]>([])
+  const [loading, setLoading] = useState(true)
+  const [actingId, setActingId] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const pendingReviews = reviews.filter((review) => review.status === 'pending')
+
+  useEffect(() => {
+    let active = true
+    async function loadReviews() {
+      try {
+        const response = await fetch(`/api/staff/reviews?hotelId=${encodeURIComponent(hotelId)}`, {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        })
+        const result = await response.json() as { reviews?: GuestReview[]; error?: string }
+        if (!response.ok) throw new Error(result.error || 'Could not load guest reviews.')
+        if (active) setReviews(result.reviews ?? [])
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load guest reviews.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void loadReviews()
+    return () => { active = false }
+  }, [hotelId, session.access_token])
+
+  async function moderateReview(review: GuestReview, status: 'published' | 'rejected') {
+    if (!canModerate || actingId) return
+    setActingId(review.id)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch(`/api/staff/reviews/${encodeURIComponent(review.id)}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ hotelId, status }),
+      })
+      const result = await response.json() as { review?: { status: GuestReview['status'] }; error?: string }
+      if (!response.ok) throw new Error(result.error || 'Could not update this review.')
+      setReviews((current) => current.map((item) => item.id === review.id
+        ? { ...item, status: result.review?.status ?? status }
+        : item))
+      setNotice(status === 'published' ? 'Review approved and published on Guest Stories.' : 'Review declined and kept private.')
+    } catch (moderationError) {
+      setError(moderationError instanceof Error ? moderationError.message : 'Could not update this review.')
+    } finally {
+      setActingId('')
+    }
+  }
+
+  return <div className="modal-backdrop guest-review-backdrop" role="presentation" onMouseDown={(event) => {
+    if (event.target === event.currentTarget && !actingId) onClose()
+  }}>
+    <section className="modal-card guest-review-queue-modal" role="dialog" aria-modal="true" aria-labelledby="guest-review-queue-title">
+      <div className="modal-header"><div><span className="eyebrow">GUEST SERVICES · APPROVAL QUEUE</span><h2 id="guest-review-queue-title">Guest story reviews</h2></div><button className="icon-button" aria-label="Close review queue" onClick={onClose} disabled={Boolean(actingId)}><X size={18} /></button></div>
+      <p className="modal-description">Only approved reviews with publication consent appear on the public Guest Stories page. Guest identity and contact details are not shown here.</p>
+      {error && <div className="inline-error" role="alert">{error}</div>}
+      {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
+      {loading ? <div className="page-empty-state" role="status"><p>Loading review submissions…</p></div> : reviews.length === 0 ? <div className="page-empty-state"><Star size={21} /><h3>No reviews yet</h3><p>Reviews from checked-out guests will appear here for approval.</p></div> : <div className="guest-review-queue-list">
+        <div className="guest-review-queue-summary"><strong>{pendingReviews.length} awaiting approval</strong><span>{reviews.length} recent submissions</span></div>
+        {reviews.map((review) => <article className="guest-review-queue-card" key={review.id}>
+          <div className="guest-review-card-heading"><span className="guest-review-stars" aria-label={`${review.rating} out of 5 stars`}>{Array.from({ length: 5 }, (_, index) => <Star key={index} size={14} fill={index < review.rating ? 'currentColor' : 'none'} />)}</span><span className={`guest-review-status status-${review.status}`}>{review.status === 'published' ? 'Published' : review.status === 'rejected' ? 'Declined' : 'Awaiting approval'}</span></div>
+          <span className="guest-review-author">{review.display_name || 'Verified guest'} · {new Date(review.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span>
+          {review.title && <h3>{review.title}</h3>}<p>{review.body}</p>
+          {canModerate && review.status === 'pending' && <div className="guest-review-moderation-actions"><button className="button button-outline" disabled={Boolean(actingId)} onClick={() => void moderateReview(review, 'rejected')}>{actingId === review.id ? 'Saving…' : 'Decline'}</button><button className="button button-primary" disabled={Boolean(actingId)} onClick={() => void moderateReview(review, 'published')}>{actingId === review.id ? 'Saving…' : 'Approve & publish'} <ArrowRight size={14} /></button></div>}
+        </article>)}
+      </div>}
+      {!canModerate && <div className="modal-note"><ShieldCheck size={15} /> You have read-only access. Guest Services management or an authorized reviewer must approve submissions.</div>}
+    </section>
+  </div>
 }
 
 const leads = [
@@ -5112,7 +5354,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <div className="cappa-gallery-dialog-caption"><span>{selectedGalleryItem.category.replaceAll('_', ' ')}</span><strong>{selectedGalleryItem.title}</strong>{selectedGalleryItem.caption && <p>{selectedGalleryItem.caption}</p>}</div>
       </section>
     </div>}
-    {pathname === '/testimonials' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> GUEST STORIES</span><h1>Every stay has<br /><em>a story.</em></h1><p>We value the trust guests place in us and the feedback that helps us do better.</p></div><div className="editorial-content"><h2>Guest reviews</h2><p>Verified guest reviews have not yet been connected to this website. We do not publish sample or unverified testimonials as real feedback.</p>{routeLink('/booking', <>Plan a stay <ArrowRight size={15} /></>, 'public-book-link')}</div></main>}
+    {pathname === '/testimonials' && <GuestTestimonialsPage routeLink={routeLink} />}
     {pathname === '/news' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET JOURNAL</span><h1>Notes on the art<br />of <em>staying.</em></h1><p>Stories, local guides, and thoughtful details from The Velvet House.</p></div><div className="page-empty-state"><FileBarChart size={25} /><h2>Our journal is on its way</h2><p>There are no published stories yet. Check back soon for hotel and destination updates.</p>{routeLink('/experience', 'Discover the experience', 'public-book-link')}</div></main>}
     {pathname === '/experience' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><h1>Good hospitality<br /><em>is a feeling.</em></h1><p>A quieter kind of luxury, shaped around the moments that make a stay memorable.</p></div><div className="editorial-content"><h2>Thoughtful, never overdone.</h2><p>From a warm welcome after a long journey to the calm of a well-prepared room, The Velvet House is designed to make it easier to slow down and feel at home.</p><p>Our team is here to help you make the most of your time in Lagos. Guest services and in-stay requests are available through the secure guest dashboard during an active, verified stay.</p>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={16} /></>, 'public-book-link')}</div></main>}
     {pathname === '/location' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> FIND YOUR WAY HERE</span><h1>In the heart of<br /><em>Lagos.</em></h1><p>The Velvet House · Lagos, Nigeria</p></div><div className="editorial-content"><h2>A Lagos stay, at your own pace.</h2><p>We look forward to welcoming you to The Velvet House. Specific street address, directions, and transport arrangements have not been configured for this website preview.</p><p>Contact details will be published here once provided by the hotel. Please confirm the exact address and arrival arrangements with the hotel before travelling.</p>{routeLink('/enquiry?topic=location', 'Ask about directions and arrival', 'public-book-link')}</div></main>}
