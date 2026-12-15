@@ -3025,3 +3025,152 @@ body { font-size: 108%; }
   .guest-testimonial-card { min-height: 0; padding: 21px; }
   .guest-review-queue-summary { align-items: flex-start; flex-direction: column; gap: 4px; }
 }
+.cappa-news-page { padding: 0; background: #fff; }
+.cappa-news-banner { min-height: 390px; position: relative; display: flex; align-items: flex-end; overflow: hidden; padding: 0 8.7% 66px; background: #25372d url("/images/rooms/rooms-banner.jpg") center 48% / cover no-repeat; color: #fff; }
+.cappa-news-banner::before { position: absolute; inset: 0; background: linear-gradient(90deg, #111b17c4, #111b1752 68%, #111b1726), linear-gradient(0deg, #101812a8, transparent 72%); content: ""; }
+.cappa-news-banner-shade { position: absolute; inset: 0; background: linear-gradient(180deg, #10181222, transparent 35%); }
+.cappa-news-banner-inner { position: relative; z-index: 1; width: min(1200px, 100%); margin: 0 auto; }
+.cappa-news-banner-inner > span, .cappa-news-heading > div > span, .cappa-news-featured-copy > span, .cappa-news-card-copy > span, .cappa-news-empty > span, .cappa-news-edition-note > span, .cappa-news-article-heading > span { display: block; color: #b89a6a; font-family: "Barlow Condensed", sans-serif; font-size: 13px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; }
+.cappa-news-banner h1 { margin: 11px 0 9px; color: #fff; font-family: var(--serif); font-size: clamp(52px, 7vw, 82px); font-weight: 400; line-height: 1; }
+.cappa-news-banner h1 em, .cappa-news-heading h2 em, .cappa-news-empty h2 em { color: #d3bd96; font-weight: 400; }
+.cappa-news-banner-inner p { max-width: 470px; margin: 0; color: #f0eee7; font-size: 13px; line-height: 1.7; }
+.cappa-news-banner-caption { position: absolute; right: 8.7%; bottom: 23px; left: 8.7%; display: flex; justify-content: space-between; gap: 12px; color: #ffffffc9; font-family: "Barlow Condensed", sans-serif; font-size: 9px; letter-spacing: 1.6px; }
+.cappa-news-banner-caption i, .cappa-news-featured-copy > span i, .cappa-news-card-copy > span i, .cappa-news-article-heading > span i { width: 3px; height: 3px; display: inline-block; margin: 0 7px 3px; border-radius: 50%; background: #b89a6a; }
+.cappa-news-section { padding: 82px 0 94px; background: #fff; }
+.cappa-news-container { width: min(1110px, calc(100% - 48px)); margin: 0 auto; }
+.cappa-news-heading { display: flex; align-items: end; justify-content: space-between; gap: 35px; margin-bottom: 28px; }
+.cappa-news-heading h2 { margin: 6px 0 0; color: #28372d; font-family: var(--serif); font-size: clamp(34px, 4vw, 46px); font-weight: 400; line-height: 1.08; }
+.cappa-news-heading h2 em { color: #9f8154; }
+.cappa-news-heading > p { max-width: 420px; margin: 0 0 3px; color: #777a71; font-size: 12px; line-height: 1.8; }
+.cappa-news-edition-tabs { display: flex; gap: 7px; overflow-x: auto; margin: 0 0 27px; padding: 0 0 8px; border-bottom: 1px solid #e8e4da; }
+.cappa-news-edition-tabs button { flex: 0 0 auto; padding: 9px 13px; border: 1px solid transparent; background: transparent; color: #74786d; font-family: "Barlow Condensed", sans-serif; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
+.cappa-news-edition-tabs button:hover, .cappa-news-edition-tabs button.is-active { border-color: #dfd6c3; background: #f6f3eb; color: #715d3e; }
+.cappa-news-featured { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(290px, .9fr); min-height: 365px; margin-bottom: 35px; background: #f4f1e9; }
+.cappa-news-featured > img { width: 100%; height: 100%; min-height: 365px; display: block; object-fit: cover; }
+.cappa-news-featured-copy { display: flex; flex-direction: column; align-items: flex-start; padding: clamp(24px, 4vw, 48px); }
+.cappa-news-featured-copy h3 { margin: 15px 0 10px; color: #293a30; font-family: var(--serif); font-size: clamp(27px, 3vw, 37px); font-weight: 400; line-height: 1.16; }
+.cappa-news-featured-copy h3 a, .cappa-news-card-copy h3 a { color: inherit; text-decoration: none; }
+.cappa-news-featured-copy h3 a:hover, .cappa-news-card-copy h3 a:hover { color: #9b7c4c; }
+.cappa-news-featured-copy > p { margin: 0 0 15px; color: #6f766b; font-size: 12px; line-height: 1.8; }
+.cappa-news-featured-copy > small { margin-top: auto; color: #898b82; font-family: "Barlow Condensed", sans-serif; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; }
+.cappa-news-read-link, .cappa-news-aside-link, .cappa-news-article-cta { min-height: 37px; display: inline-flex; align-items: center; gap: 9px; margin-top: 15px; padding: 0 12px; border: 1px solid #9c8053; color: #725e3f; font-family: "Barlow Condensed", sans-serif; font-size: 11px; letter-spacing: 1px; text-decoration: none; text-transform: uppercase; transition: background .2s ease, color .2s ease; }
+.cappa-news-read-link:hover, .cappa-news-aside-link:hover, .cappa-news-article-cta:hover { background: #315343; color: #fff; }
+.cappa-news-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 27px; }
+.cappa-news-card { min-width: 0; border: 1px solid #e8e4da; background: #fffefa; }
+.cappa-news-card-image { height: 220px; display: block; overflow: hidden; background: #e8e4da; }
+.cappa-news-card-image img { width: 100%; height: 100%; display: block; object-fit: cover; transition: transform .45s ease; }
+.cappa-news-card:hover .cappa-news-card-image img { transform: scale(1.035); }
+.cappa-news-card-copy { display: flex; min-height: 230px; flex-direction: column; padding: 20px; }
+.cappa-news-card-copy > span { font-size: 11px; letter-spacing: 1.25px; }
+.cappa-news-card-copy h3 { margin: 10px 0 8px; color: #293a30; font-family: var(--serif); font-size: 23px; font-weight: 400; line-height: 1.22; }
+.cappa-news-card-copy > p { margin: 0; color: #74786e; font-size: 11px; line-height: 1.75; }
+.cappa-news-card-copy > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 15px; color: #898b82; font-family: "Barlow Condensed", sans-serif; font-size: 10px; letter-spacing: .7px; }
+.cappa-news-card-copy .cappa-news-read-link { min-height: auto; margin: 0; padding: 0; border: 0; white-space: nowrap; }
+.cappa-news-card-copy .cappa-news-read-link:hover { background: transparent; color: #9b7c4c; }
+.cappa-news-edition-note { display: grid; grid-template-columns: .55fr 1.45fr; gap: 20px; margin-top: 36px; padding: 20px 23px; border-left: 2px solid #b89a6a; background: #f5f2ea; }
+.cappa-news-edition-note > span { align-self: center; }
+.cappa-news-edition-note p { margin: 0; color: #72786e; font-size: 11px; line-height: 1.7; }
+.cappa-news-state { width: min(660px, 100%); display: flex; flex-direction: column; align-items: center; gap: 13px; margin: 28px auto; padding: 40px 24px; border: 1px solid #e5e0d5; background: #fbfaf6; color: #72786e; font-size: 12px; line-height: 1.7; text-align: center; }
+.cappa-news-state > p { margin: 0; }
+.cappa-news-empty { min-height: 330px; justify-content: center; background: linear-gradient(135deg, #f8f6f0, #eeece4); }
+.cappa-news-empty > svg { color: #a18456; }
+.cappa-news-empty h2 { margin: 0; color: #293a30; font-family: var(--serif); font-size: 34px; font-weight: 400; line-height: 1.08; }
+.cappa-news-empty h2 em { color: #9f8154; }
+.cappa-news-empty > p { max-width: 440px; }
+.cappa-news-article-page { padding-top: 56px; padding-bottom: 90px; }
+.cappa-news-article-heading { max-width: 850px; margin: 0 auto 28px; text-align: center; }
+.cappa-news-back { display: inline-block; margin-bottom: 23px; color: #8b714a; font-family: "Barlow Condensed", sans-serif; font-size: 11px; letter-spacing: 1px; text-decoration: none; text-transform: uppercase; }
+.cappa-news-article-heading > span { font-size: 12px; }
+.cappa-news-article-heading h1 { margin: 12px 0 10px; color: #2b3c31; font-family: var(--serif); font-size: clamp(36px, 5vw, 58px); font-weight: 400; line-height: 1.08; }
+.cappa-news-article-heading > p { color: #85877f; font-family: "Barlow Condensed", sans-serif; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+.cappa-news-article-cover { width: 100%; max-height: 570px; display: block; margin: 0 auto 38px; object-fit: cover; }
+.cappa-news-article-layout { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 65px; align-items: start; max-width: 920px; margin: 0 auto; }
+.cappa-news-article-body { color: #606a60; font-family: var(--serif); font-size: 17px; line-height: 1.9; white-space: normal; }
+.cappa-news-article-body p { margin: 0 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cappa-news-article-aside { padding: 21px; border-top: 2px solid #b89a6a; background: #f5f2ea; }
+.cappa-news-article-aside > span { color: #9a7c4e; font-family: "Barlow Condensed", sans-serif; font-size: 11px; letter-spacing: 1.5px; }
+.cappa-news-article-aside p { color: #6f766b; font-family: var(--serif); font-size: 17px; line-height: 1.6; }
+.public-site[data-theme="night"] .cappa-news-page, .public-site[data-theme="night"] .cappa-news-section { background: #121b16; }
+.public-site[data-theme="night"] .cappa-news-heading h2, .public-site[data-theme="night"] .cappa-news-featured-copy h3, .public-site[data-theme="night"] .cappa-news-card-copy h3, .public-site[data-theme="night"] .cappa-news-article-heading h1, .public-site[data-theme="night"] .cappa-news-empty h2 { color: #e6e9e1; }
+.public-site[data-theme="night"] .cappa-news-heading > p, .public-site[data-theme="night"] .cappa-news-featured-copy > p, .public-site[data-theme="night"] .cappa-news-card-copy > p, .public-site[data-theme="night"] .cappa-news-edition-note p, .public-site[data-theme="night"] .cappa-news-state, .public-site[data-theme="night"] .cappa-news-article-body, .public-site[data-theme="night"] .cappa-news-article-aside p { color: #b2bdb1; }
+.public-site[data-theme="night"] .cappa-news-featured, .public-site[data-theme="night"] .cappa-news-edition-note, .public-site[data-theme="night"] .cappa-news-article-aside { border-color: #344438; background: #19241d; }
+.public-site[data-theme="night"] .cappa-news-card, .public-site[data-theme="night"] .cappa-news-state { border-color: #344438; background: #1b2820; }
+.public-site[data-theme="night"] .cappa-news-edition-tabs { border-color: #344438; }
+.public-site[data-theme="night"] .cappa-news-edition-tabs button { color: #b2bdb1; }
+.public-site[data-theme="night"] .cappa-news-edition-tabs button:hover, .public-site[data-theme="night"] .cappa-news-edition-tabs button.is-active { border-color: #5c624f; background: #26342a; color: #e0d0ad; }
+.hotel-news-editor-modal { width: min(920px, calc(100vw - 28px)); max-height: min(94vh, 1050px); overflow: auto; padding: 27px; }
+.hotel-news-editor-modal .modal-header h2 { margin: 6px 0 0; color: #344639; font-family: var(--serif); font-size: 30px; font-weight: 400; }
+.hotel-news-social-note { display: flex; align-items: flex-start; gap: 10px; margin: 15px 0; padding: 12px; border: 1px solid #e5dfd1; background: #f7f5ef; color: #6f766b; font-size: 11px; line-height: 1.65; }
+.hotel-news-social-note > svg { flex: 0 0 auto; color: #9b7c4c; }
+.hotel-news-social-note strong { color: #3e5144; }
+.hotel-news-editor-form { display: grid; gap: 14px; margin: 20px 0 29px; padding: 20px; border: 1px solid #e5e1d8; background: #fffefa; }
+.hotel-news-editor-heading, .hotel-news-queue-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hotel-news-editor-heading > div > span, .hotel-news-queue-heading > div > span { color: #9a7c4e; font-family: "Barlow Condensed", sans-serif; font-size: 10px; letter-spacing: 1.5px; }
+.hotel-news-editor-heading h3, .hotel-news-queue-heading h3 { margin: 4px 0 0; color: #344639; font-family: var(--serif); font-size: 24px; font-weight: 400; }
+.hotel-news-editor-form label { min-width: 0; display: grid; gap: 6px; color: #6e7469; font-size: 10px; font-weight: 700; letter-spacing: .7px; text-transform: uppercase; }
+.hotel-news-editor-form input, .hotel-news-editor-form select, .hotel-news-editor-form textarea, .hotel-news-approval-time input { width: 100%; min-width: 0; min-height: 40px; padding: 9px 10px; border: 1px solid #dedbd1; border-radius: 0; background: #fff; color: #344639; font: inherit; font-size: 12px; letter-spacing: normal; text-transform: none; }
+.hotel-news-editor-form textarea { resize: vertical; line-height: 1.6; }
+.hotel-news-editor-form label small { color: #858b7f; font-size: 9px; font-weight: 400; letter-spacing: normal; text-transform: none; }
+.hotel-news-editor-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.hotel-news-queue-heading { margin: 0 0 13px; }
+.hotel-news-queue { display: grid; gap: 10px; }
+.hotel-news-queue-card { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 15px; padding: 12px; border: 1px solid #e5e1d8; background: #fffefa; }
+.hotel-news-queue-card > img { width: 130px; height: 112px; object-fit: cover; }
+.hotel-news-queue-copy { min-width: 0; display: grid; justify-items: start; gap: 5px; }
+.hotel-news-queue-copy > span:first-child { color: #9a7c4e; font-size: 9px; letter-spacing: .8px; text-transform: uppercase; }
+.hotel-news-queue-copy h4 { margin: 0; color: #344639; font-family: var(--serif); font-size: 19px; font-weight: 400; }
+.hotel-news-queue-copy > p { margin: 0; color: #73796e; font-size: 10px; line-height: 1.55; }
+.hotel-news-queue-copy > small { color: #747b70; font-size: 9px; }
+.hotel-news-status { padding: 4px 7px; background: #f3efe4; color: #806b43 !important; text-transform: uppercase; }
+.hotel-news-status.status-published { background: #edf5ed; color: #497455 !important; }
+.hotel-news-status.status-rejected { background: #fbefed; color: #94483f !important; }
+.hotel-news-status.status-scheduled { background: #edf1f6; color: #506782 !important; }
+.hotel-news-queue-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; margin-top: 5px; }
+.hotel-news-queue-actions .button { min-height: 30px; padding: 5px 9px; font-size: 9px; }
+.hotel-news-approval-time { width: 190px; display: grid; gap: 4px; color: #747b70; font-size: 9px; }
+.hotel-news-approval-time input { min-height: 31px; padding: 4px; font-size: 10px; }
+.public-site[data-theme="night"] .hotel-news-editor-modal .modal-header h2, .public-site[data-theme="night"] .hotel-news-editor-heading h3, .public-site[data-theme="night"] .hotel-news-queue-heading h3, .public-site[data-theme="night"] .hotel-news-queue-copy h4 { color: #e6e9e1; }
+.public-site[data-theme="night"] .hotel-news-social-note, .public-site[data-theme="night"] .hotel-news-editor-form, .public-site[data-theme="night"] .hotel-news-queue-card { border-color: #344438; background: #19241d; color: #b2bdb1; }
+.public-site[data-theme="night"] .hotel-news-social-note strong { color: #e0d0ad; }
+.public-site[data-theme="night"] .hotel-news-editor-form input, .public-site[data-theme="night"] .hotel-news-editor-form select, .public-site[data-theme="night"] .hotel-news-editor-form textarea, .public-site[data-theme="night"] .hotel-news-approval-time input { border-color: #46564a; background: #142019; color: #e0e5dc; color-scheme: dark; }
+@media (max-width: 900px) {
+  .cappa-news-banner { min-height: 340px; padding: 0 6% 54px; }
+  .cappa-news-banner-caption { right: 6%; left: 6%; }
+  .cappa-news-featured { grid-template-columns: minmax(0, 1.1fr) minmax(260px, .9fr); }
+  .cappa-news-card-grid { gap: 16px; }
+  .cappa-news-card-image { height: 180px; }
+  .cappa-news-article-layout { gap: 35px; }
+}
+@media (max-width: 700px) {
+  .cappa-news-banner { min-height: 300px; padding: 0 24px 48px; }
+  .cappa-news-banner-caption { right: 24px; left: 24px; font-size: 8px; }
+  .cappa-news-container { width: min(100% - 32px, 560px); }
+  .cappa-news-section { padding: 57px 0 65px; }
+  .cappa-news-heading { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .cappa-news-heading > p { max-width: none; }
+  .cappa-news-featured { grid-template-columns: 1fr; }
+  .cappa-news-featured > img { min-height: 220px; max-height: 310px; }
+  .cappa-news-featured-copy { min-height: 250px; padding: 23px; }
+  .cappa-news-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .cappa-news-card-image { height: 155px; }
+  .cappa-news-card-copy { min-height: 230px; padding: 14px; }
+  .cappa-news-card-copy h3 { font-size: 19px; }
+  .cappa-news-card-copy > div { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .cappa-news-edition-note { grid-template-columns: 1fr; gap: 7px; margin-top: 23px; padding: 15px; }
+  .cappa-news-article-page { padding-top: 37px; padding-bottom: 57px; }
+  .cappa-news-article-layout { grid-template-columns: 1fr; gap: 25px; }
+  .cappa-news-article-body { font-size: 15px; }
+  .hotel-news-editor-modal { max-height: 94vh; padding: 18px; }
+  .hotel-news-editor-form { padding: 14px; }
+  .hotel-news-queue-card { grid-template-columns: 86px minmax(0, 1fr); gap: 10px; padding: 9px; }
+  .hotel-news-queue-card > img { width: 86px; height: 92px; }
+  .hotel-news-queue-actions { grid-column: 1 / -1; }
+}
+@media (max-width: 480px) {
+  .cappa-news-card-grid { grid-template-columns: 1fr; }
+  .cappa-news-card-image { height: 210px; }
+  .cappa-news-card-copy { min-height: 190px; }
+  .hotel-news-editor-row { grid-template-columns: 1fr; }
+  .hotel-news-queue-card { grid-template-columns: 1fr; }
+  .hotel-news-queue-card > img { width: 100%; height: 150px; }
+}

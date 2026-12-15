@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 
 process.env.NODE_ENV = 'test'
-const { canModerateHotelReviews, canViewGuestRecords, canViewHotelReviews, createApiServer, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestReview } = await import('./index.js')
+const { canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewGuestRecords, canViewHotelReviews, createApiServer, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestReview, validateHotelNewsArticle } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -59,6 +59,33 @@ test('guest reviews accept only completed-stay submissions and Guest Services mo
   assert.equal(canViewHotelReviews({ access_level: 'department_staff', department: 'guest_services', permissions: ['reviews.view'] }), true)
   assert.equal(canModerateHotelReviews({ access_level: 'department_staff', department: 'housekeeping', permissions: ['reviews.manage'] }), false)
   assert.equal(canViewHotelReviews({ access_level: 'department_staff', department: 'guest_services', permissions: [] }), false)
+})
+
+test('hotel journal access is limited to Sales & Marketing editors and GM approval', () => {
+  assert.equal(canManageHotelNews({ access_level: 'general_manager' }), true)
+  assert.equal(canManageHotelNews({ access_level: 'department_manager', department: 'sales_marketing' }), true)
+  assert.equal(canManageHotelNews({ access_level: 'department_staff', department: 'sales_marketing', permissions: ['news.manage'] }), true)
+  assert.equal(canManageHotelNews({ access_level: 'department_staff', department: 'sales_marketing', permissions: [] }), false)
+  assert.equal(canManageHotelNews({ access_level: 'department_manager', department: 'guest_services' }), false)
+  assert.equal(canApproveHotelNews({ access_level: 'general_manager' }), true)
+  assert.equal(canApproveHotelNews({ access_level: 'department_manager', department: 'sales_marketing' }), false)
+})
+
+test('hotel journal article validation enforces edition, content, and safe cover-image URLs', () => {
+  const validArticle = {
+    title: 'A thoughtful weekend in Lagos',
+    edition: 'weekly',
+    category: 'Hotel news',
+    excerpt: 'A considered look at the small moments that make a hotel stay feel different.',
+    body: 'A good stay is made of a hundred small details. The welcome at the door, the room prepared with care, and the time to settle into a slower rhythm all shape the memory guests take home.',
+    coverImage: '/images/services/services-hero.jpg',
+  }
+  assert.equal(validateHotelNewsArticle(validArticle), null)
+  assert.match(validateHotelNewsArticle({ ...validArticle, edition: 'daily' }), /weekly, monthly, or annual/)
+  assert.match(validateHotelNewsArticle({ ...validArticle, body: '<script>bad</script>' }), /100 and 20,000/)
+  assert.match(validateHotelNewsArticle({ ...validArticle, coverImage: '//outside.example/image.jpg' }), /HTTPS URL or a site-root path/)
+  assert.match(validateHotelNewsArticle({ ...validArticle, coverImage: 'javascript:alert(1)' }), /HTTPS URL or a site-root path/)
+  assert.match(validateHotelNewsArticle({ ...validArticle, publishAt: 'not-a-date' }), /valid publication date/)
 })
 
 test('booking preferences accept optional details and reject malformed values', () => {
@@ -231,6 +258,22 @@ test('public guest stories route returns only live verified testimonials or an e
   const response = await fetch(`${baseUrl}/api/public/testimonials`)
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { mode: 'preview', testimonials: [] })
+})
+
+test('public hotel journal APIs return empty preview data without exposing unconfigured staff routes', async () => {
+  const [listResponse, invalidEditionResponse, articleResponse, staffResponse] = await Promise.all([
+    fetch(`${baseUrl}/api/public/news`),
+    fetch(`${baseUrl}/api/public/news?edition=daily`),
+    fetch(`${baseUrl}/api/public/news/not-published`),
+    fetch(`${baseUrl}/api/staff/news?hotelId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`),
+  ])
+  assert.equal(listResponse.status, 200)
+  assert.deepEqual(await listResponse.json(), { mode: 'preview', posts: [] })
+  assert.equal(invalidEditionResponse.status, 400)
+  assert.equal(articleResponse.status, 404)
+  assert.equal(staffResponse.status, 503)
+  assert.equal((await staffResponse.json()).error, 'Hotel journal services are not configured.')
+  assert.equal(await publishDueNews(), 0)
 })
 
 test('guest review and staff moderation routes fail closed when database services are unavailable', async () => {

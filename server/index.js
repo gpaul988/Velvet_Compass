@@ -10,6 +10,7 @@ import WebSocket from 'ws'
 const serverDirectory = dirname(fileURLToPath(import.meta.url))
 const projectDirectory = resolve(serverDirectory, '..')
 const MAX_BODY_BYTES = 16 * 1024
+const MAX_NEWS_BODY_BYTES = 64 * 1024
 const MAX_RESUME_BYTES = 5 * 1024 * 1024
 const MAX_CAREER_SUBMISSION_BYTES = 20 * 1024 * 1024
 const CAREER_RESPONSE_WINDOW = '5–7 business days'
@@ -321,14 +322,14 @@ function isIsoDate(value) {
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
 }
 
-function readJsonBody(request) {
+function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolveBody, rejectBody) => {
     const chunks = []
     let bytes = 0
     request.on('data', (chunk) => {
       bytes += chunk.length
-      if (bytes > MAX_BODY_BYTES) {
-        if (bytes - chunk.length <= MAX_BODY_BYTES) {
+      if (bytes > maxBytes) {
+        if (bytes - chunk.length <= maxBytes) {
           rejectBody(Object.assign(new Error('Request body is too large.'), { status: 413 }))
         }
         return
@@ -627,6 +628,49 @@ export function canModerateHotelReviews(membership) {
       membership.access_level === 'department_manager'
       || (membership.permissions || []).includes('reviews.manage')
     ))
+}
+
+export function canManageHotelNews(membership) {
+  return membership.access_level === 'general_manager'
+    || (membership.department === 'sales_marketing' && (
+      membership.access_level === 'department_manager'
+      || (membership.permissions || []).includes('news.manage')
+    ))
+}
+
+export function canApproveHotelNews(membership) {
+  return membership.access_level === 'general_manager'
+}
+
+export function validateHotelNewsArticle(payload) {
+  if (!isObjectPayload(payload)) return 'Enter valid journal article details.'
+  if (typeof payload.title !== 'string' || payload.title.trim().length < 5 || payload.title.trim().length > 140) {
+    return 'Article title must be between 5 and 140 characters.'
+  }
+  if (!['weekly', 'monthly', 'yearly'].includes(payload.edition)) return 'Choose a weekly, monthly, or annual edition.'
+  if (typeof payload.category !== 'string' || payload.category.trim().length < 2 || payload.category.trim().length > 60) {
+    return 'Article category must be between 2 and 60 characters.'
+  }
+  if (typeof payload.excerpt !== 'string' || payload.excerpt.trim().length < 30 || payload.excerpt.trim().length > 300) {
+    return 'Article summary must be between 30 and 300 characters.'
+  }
+  if (typeof payload.body !== 'string' || payload.body.trim().length < 100 || payload.body.trim().length > 20000) {
+    return 'Article body must be between 100 and 20,000 characters.'
+  }
+  if (typeof payload.coverImage !== 'string' || payload.coverImage.trim().length > 2048
+    || !(payload.coverImage.trim().startsWith('/')
+      && !payload.coverImage.trim().startsWith('//')
+      && !payload.coverImage.includes('\\')
+      && !/\s/.test(payload.coverImage)
+      || /^https:\/\/[^\s\\]+$/i.test(payload.coverImage.trim()))) {
+    return 'Cover image must be an HTTPS URL or a site-root path.'
+  }
+  if (payload.publishAt !== undefined && payload.publishAt !== null && payload.publishAt !== '') {
+    if (typeof payload.publishAt !== 'string' || Number.isNaN(Date.parse(payload.publishAt))) {
+      return 'Choose a valid publication date and time.'
+    }
+  }
+  return null
 }
 
 async function authorizeHotelStaff(request, targetHotelId, authorize, { allowIncompleteOnboarding = false } = {}) {
@@ -1850,6 +1894,165 @@ async function handleApiRequest(request, response) {
       return sendJson(response, 200, { enquiries: safeEnquiries })
     }
 
+    if (url.pathname === '/api/staff/news') {
+      if (!supabase) return sendJson(response, 503, { error: 'Hotel journal services are not configured.' })
+      if (method === 'GET') {
+        const targetHotelId = url.searchParams.get('hotelId') || ''
+        const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelNews)
+        if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+        const { data, error } = await supabase.from('hotel_news_posts')
+          .select('id, hotel_id, title, slug, edition, category, excerpt, body, cover_image, status, publish_at, published_at, created_by, created_at, updated_at')
+          .eq('hotel_id', targetHotelId)
+          .order('created_at', { ascending: false })
+        if (error) return sendJson(response, 502, { error: 'Could not load hotel journal articles.' })
+        return sendJson(response, 200, {
+          posts: data || [],
+          canApprove: canApproveHotelNews(authorization.membership),
+          socialPublishing: { enabled: false, reason: 'Connect an authorized hotel social account before enabling automatic posts.' },
+        })
+      }
+      if (method === 'POST') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        let payload
+        try {
+          payload = await readJsonBody(request, MAX_NEWS_BODY_BYTES)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Enter valid article details.' })
+        }
+        const validationError = validateHotelNewsArticle(payload)
+        if (validationError) return sendJson(response, 400, { error: validationError })
+        const targetHotelId = typeof payload.hotelId === 'string' ? payload.hotelId : ''
+        const authorization = await authorizeHotelStaff(request, targetHotelId, canManageHotelNews)
+        if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+        const slug = payload.title.trim().toLowerCase()
+          .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100)
+        if (!slug) return sendJson(response, 400, { error: 'Article title must contain letters or numbers.' })
+        const { data, error } = await supabase.from('hotel_news_posts').insert({
+          hotel_id: targetHotelId,
+          title: payload.title.trim(),
+          slug,
+          edition: payload.edition,
+          category: payload.category.trim(),
+          excerpt: payload.excerpt.trim(),
+          body: payload.body.trim(),
+          cover_image: payload.coverImage.trim(),
+          publish_at: payload.publishAt || null,
+          status: 'draft',
+          created_by: authorization.user.id,
+          updated_by: authorization.user.id,
+        }).select('id, hotel_id, title, slug, edition, category, excerpt, body, cover_image, status, publish_at, published_at, created_by, created_at, updated_at').single()
+        if (error?.code === '23505') return sendJson(response, 409, { error: 'An article with this title already exists. Choose a distinct title.' })
+        if (error) return sendJson(response, 502, { error: 'Could not save this journal draft.' })
+        return sendJson(response, 201, { post: data })
+      }
+      return sendJson(response, 405, { error: 'This method is not supported for hotel journal articles.' })
+    }
+
+    const newsActionMatch = url.pathname.match(/^\/api\/staff\/news\/([0-9a-f-]{36})(?:\/(submit|approve|reject|archive))?$/i)
+    if (newsActionMatch && (method === 'PATCH' || method === 'POST')) {
+      if (!supabase) return sendJson(response, 503, { error: 'Hotel journal services are not configured.' })
+      if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+        return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+      }
+      let payload
+      try {
+        payload = await readJsonBody(request, MAX_NEWS_BODY_BYTES)
+      } catch (error) {
+        return sendJson(response, error.status || 400, { error: error.message || 'Enter valid article details.' })
+      }
+      const targetHotelId = typeof payload.hotelId === 'string' ? payload.hotelId : ''
+      const action = newsActionMatch[2] || ''
+      const permissionCheck = ['approve', 'reject', 'archive'].includes(action) ? canApproveHotelNews : canManageHotelNews
+      const authorization = await authorizeHotelStaff(request, targetHotelId, permissionCheck)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const { data: existing, error: existingError } = await supabase.from('hotel_news_posts')
+        .select('id, hotel_id, status, created_by')
+        .eq('hotel_id', targetHotelId)
+        .eq('id', newsActionMatch[1])
+        .maybeSingle()
+      if (existingError) return sendJson(response, 502, { error: 'Could not load this journal article.' })
+      if (!existing) return sendJson(response, 404, { error: 'Journal article not found.' })
+
+      let changes
+      if (action === 'submit') {
+        if (!['draft', 'rejected'].includes(existing.status)
+          || (existing.created_by !== authorization.user.id && !canApproveHotelNews(authorization.membership))) {
+          return sendJson(response, 409, { error: 'Only the article author or General Manager can submit an editable draft for approval.' })
+        }
+        changes = {
+          status: 'pending_approval',
+          reviewed_by: null,
+          updated_by: authorization.user.id,
+          updated_at: new Date().toISOString(),
+        }
+      } else if (action === 'approve') {
+        if (existing.status !== 'pending_approval') return sendJson(response, 409, { error: 'Only articles awaiting approval can be approved.' })
+        const publishAt = payload.publishAt || null
+        if (publishAt !== null && (typeof publishAt !== 'string' || Number.isNaN(Date.parse(publishAt)))) {
+          return sendJson(response, 400, { error: 'Choose a valid publication date and time.' })
+        }
+        const scheduled = publishAt !== null && Date.parse(publishAt) > Date.now()
+        changes = {
+          status: scheduled ? 'scheduled' : 'published',
+          publish_at: publishAt,
+          published_at: scheduled ? null : new Date().toISOString(),
+          reviewed_by: authorization.user.id,
+          updated_by: authorization.user.id,
+          updated_at: new Date().toISOString(),
+        }
+      } else if (action === 'reject') {
+        if (existing.status !== 'pending_approval') return sendJson(response, 409, { error: 'Only articles awaiting approval can be declined.' })
+        changes = {
+          status: 'rejected',
+          reviewed_by: authorization.user.id,
+          updated_by: authorization.user.id,
+          updated_at: new Date().toISOString(),
+        }
+      } else if (action === 'archive') {
+        if (!['published', 'scheduled'].includes(existing.status)) return sendJson(response, 409, { error: 'Only published or scheduled articles can be archived.' })
+        changes = { status: 'archived', updated_by: authorization.user.id, updated_at: new Date().toISOString() }
+      } else {
+        if (!['draft', 'rejected'].includes(existing.status)
+          || (existing.created_by !== authorization.user.id && !canApproveHotelNews(authorization.membership))) {
+          return sendJson(response, 409, { error: 'Only the article author or General Manager can edit an unpublished draft.' })
+        }
+        const validationError = validateHotelNewsArticle(payload)
+        if (validationError) return sendJson(response, 400, { error: validationError })
+        const slug = payload.title.trim().toLowerCase()
+          .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100)
+        if (!slug) return sendJson(response, 400, { error: 'Article title must contain letters or numbers.' })
+        changes = {
+          title: payload.title.trim(),
+          slug,
+          edition: payload.edition,
+          category: payload.category.trim(),
+          excerpt: payload.excerpt.trim(),
+          body: payload.body.trim(),
+          cover_image: payload.coverImage.trim(),
+          publish_at: payload.publishAt || null,
+          status: 'draft',
+          reviewed_by: null,
+          updated_by: authorization.user.id,
+          updated_at: new Date().toISOString(),
+        }
+      }
+      const { data, error } = await supabase.from('hotel_news_posts')
+        .update(changes)
+        .eq('hotel_id', targetHotelId)
+        .eq('id', existing.id)
+        .eq('status', existing.status)
+        .select('id, hotel_id, title, slug, edition, category, excerpt, body, cover_image, status, publish_at, published_at, created_by, created_at, updated_at')
+        .maybeSingle()
+      if (error?.code === '23505') return sendJson(response, 409, { error: 'An article with this title already exists. Choose a distinct title.' })
+      if (error) return sendJson(response, 502, { error: 'Could not update this journal article.' })
+      if (!data) return sendJson(response, 409, { error: 'This article changed while you were editing it. Reload the journal queue and try again.' })
+      return sendJson(response, 200, { post: data })
+    }
+
     if (method === 'GET' && url.pathname === '/api/staff/reviews') {
       const targetHotelId = url.searchParams.get('hotelId') || ''
       const authorization = await authorizeHotelStaff(request, targetHotelId, canViewHotelReviews)
@@ -2306,6 +2509,48 @@ async function handleApiRequest(request, response) {
       return sendJson(response, 200, { mode: 'live', testimonials: data || [] })
     }
 
+    if (method === 'GET' && url.pathname === '/api/public/news') {
+      const edition = url.searchParams.get('edition')
+      if (edition && !['weekly', 'monthly', 'yearly'].includes(edition)) {
+        return sendJson(response, 400, { error: 'Choose a weekly, monthly, or annual journal edition.' })
+      }
+      if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', posts: [] })
+      const { hotel, error: hotelError } = await loadPublishedHotel()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
+      if (!hotel) return sendJson(response, 200, { mode: 'preview', posts: [] })
+      let query = supabase.from('hotel_news_posts')
+        .select('id, title, slug, edition, category, excerpt, cover_image, published_at')
+        .eq('hotel_id', hotelId)
+        .eq('status', 'published')
+        .not('published_at', 'is', null)
+        .lte('published_at', new Date().toISOString())
+        .order('published_at', { ascending: false })
+        .limit(60)
+      if (edition) query = query.eq('edition', edition)
+      const { data, error } = await query
+      if (error) return sendJson(response, 502, { error: 'Could not load the hotel journal.' })
+      return sendJson(response, 200, { mode: 'live', posts: data || [] })
+    }
+
+    const publicNewsMatch = url.pathname.match(/^\/api\/public\/news\/([a-z0-9-]+)$/i)
+    if (method === 'GET' && publicNewsMatch) {
+      if (!supabase || !hotelId) return sendJson(response, 404, { error: 'This journal article is not available.' })
+      const { hotel, error: hotelError } = await loadPublishedHotel()
+      if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
+      if (!hotel) return sendJson(response, 404, { error: 'This journal article is not available.' })
+      const { data, error } = await supabase.from('hotel_news_posts')
+        .select('id, title, slug, edition, category, excerpt, body, cover_image, published_at')
+        .eq('hotel_id', hotelId)
+        .eq('slug', publicNewsMatch[1])
+        .eq('status', 'published')
+        .not('published_at', 'is', null)
+        .lte('published_at', new Date().toISOString())
+        .maybeSingle()
+      if (error) return sendJson(response, 502, { error: 'Could not load this journal article.' })
+      if (!data) return sendJson(response, 404, { error: 'This journal article is not available.' })
+      return sendJson(response, 200, { mode: 'live', post: data })
+    }
+
     if (method === 'GET' && url.pathname === '/api/public/faqs') {
       if (!supabase || !hotelId) {
         return sendJson(response, 200, {
@@ -2608,9 +2853,27 @@ export function createApiServer() {
   })
 }
 
+export async function publishDueNews(now = new Date()) {
+  if (!supabase || !hotelId) return 0
+  const timestamp = now.toISOString()
+  const { data, error } = await supabase.from('hotel_news_posts')
+    .update({ status: 'published', published_at: timestamp, updated_at: timestamp })
+    .eq('hotel_id', hotelId)
+    .eq('status', 'scheduled')
+    .lte('publish_at', timestamp)
+    .select('id')
+  if (error) throw new Error(`Could not publish due hotel journal articles: ${error.message}`)
+  return data?.length ?? 0
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const server = createApiServer()
   server.listen(3001, '127.0.0.1', () => {
     console.log('Velvet Compass API listening at http://127.0.0.1:3001')
+    void publishDueNews().catch((error) => console.error(error.message))
+    const newsScheduler = setInterval(() => {
+      void publishDueNews().catch((error) => console.error(error.message))
+    }, 60_000)
+    newsScheduler.unref()
   })
 }

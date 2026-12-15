@@ -3,7 +3,7 @@ import {
   ArrowDownLeft, ArrowRight, ArrowUpRight, Bath, Bell, BedDouble, BriefcaseBusiness, CarFront,
   CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Clock3, Coffee, CreditCard,
   Building2, Ellipsis, ExternalLink, Facebook, FileBarChart, Filter, Globe2, Headphones, House,
-  Instagram, Images, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, ParkingCircle, PhoneCall, Plus, Search, Settings2, Shirt,
+  Instagram, Images, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, Newspaper, ParkingCircle, PhoneCall, Plus, Search, Settings2, Shirt,
   Share2, ShieldCheck, Sparkles, Star, Sun, Moon, Users, WalletCards, X, Youtube, Printer, Pause, Play,
 } from 'lucide-react'
 import {
@@ -40,6 +40,7 @@ type HotelServiceRequest = { id: string; title: string; details: string; status:
 type GuestReviewReceipt = { id: string; reservation_id: string; status: 'pending' | 'published' | 'rejected' }
 type GuestReview = GuestReviewReceipt & { rating: number; title: string | null; body: string; display_name: string | null; created_at: string }
 type PublicTestimonial = Pick<GuestReview, 'id' | 'rating' | 'title' | 'body' | 'display_name' | 'created_at'>
+type HotelNewsPost = { id: string; hotel_id: string; title: string; slug: string; edition: 'weekly' | 'monthly' | 'yearly'; category: string; excerpt: string; body: string; cover_image: string; status: 'draft' | 'pending_approval' | 'scheduled' | 'published' | 'rejected' | 'archived'; publish_at: string | null; published_at: string | null; created_by: string; created_at: string; updated_at: string }
 type AddressField = 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'
 type AddressFields<Prefix extends string> = { [Field in AddressField as `${Prefix}_${Field}`]: string | null }
 type BookingPreferences = { guest_nationality: string | null; preferred_language: string | null; arrival_time: string | null; accessibility_needs: string | null; dietary_requirements: string | null }
@@ -287,6 +288,7 @@ function App() {
   const [spaSetupOpen, setSpaSetupOpen] = useState(false)
   const [servicesSetupOpen, setServicesSetupOpen] = useState(false)
   const [faqSetupOpen, setFaqSetupOpen] = useState(false)
+  const [newsSetupOpen, setNewsSetupOpen] = useState(false)
   const [gallerySetupOpen, setGallerySetupOpen] = useState(false)
   const [gallerySetupSection, setGallerySetupSection] = useState<'image' | 'video'>('image')
   const [dataError, setDataError] = useState('')
@@ -690,6 +692,9 @@ function App() {
   const canViewGuestReviews = canModerateGuestReviews || (departmentAccess?.department === 'guest_services'
     && departmentAccess.permissions.includes('reviews.view'))
   const canManagePublicContent = !isSupabaseConfigured || isGeneralManager || isHotelItStaff
+  const canManageHotelJournal = !isSupabaseConfigured || isGeneralManager
+    || (departmentAccess?.department === 'sales_marketing'
+      && (departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('news.manage')))
   const isSpaWellnessMember = departmentAccess?.department === 'spa_wellness'
   const isWorkspaceAdmin = !isSupabaseConfigured || isGeneralManager
   const canEditDiningRestaurant = canManagePublicContent
@@ -1164,6 +1169,7 @@ function App() {
           <div className="nav-caption tools-caption">{isWorkspaceAdmin || canManageSpa || canManageGallery || canManageServices ? 'MANAGE' : 'SUPPORT'}</div>
           <nav className="main-nav" aria-label="Management navigation">
             {isWorkspaceAdmin && <button className={`nav-item ${activePage === 'Settings' ? 'nav-item-active' : ''}`} onClick={() => setActivePage('Settings')}><Settings2 size={17} /><span>Settings</span></button>}
+            {canManageHotelJournal && <button className="nav-item" onClick={() => setNewsSetupOpen(true)}><Newspaper size={17} /><span>Hotel journal</span></button>}
             {canManageServices && <button className="nav-item" onClick={() => setServicesSetupOpen(true)}><Headphones size={17} /><span>Hotel services content</span></button>}
             {canManagePublicContent && <button className="nav-item" onClick={() => setFaqSetupOpen(true)}><CircleHelp size={17} /><span>FAQs content</span></button>}
             {canManageDining && <button className="nav-item" onClick={() => setRestaurantSetupOpen(true)}><Coffee size={17} /><span>Restaurant & Bar content</span></button>}
@@ -1256,6 +1262,13 @@ function App() {
         canManage={canManagePublicContent}
         canPublish={canManagePublicContent}
         onClose={() => setFaqSetupOpen(false)}
+      />}
+      {newsSetupOpen && activeHotelId && session && <HotelNewsSetupModal
+        hotelId={activeHotelId}
+        session={session}
+        canManage={canManageHotelJournal}
+        canApprove={isGeneralManager}
+        onClose={() => setNewsSetupOpen(false)}
       />}
       {gallerySetupOpen && activeHotelId && <GallerySetupModal
         hotelId={activeHotelId}
@@ -1432,6 +1445,96 @@ function GuestReservationList({ reservations, reviews, onWriteReview }: {
     const review = reviews.find((item) => item.reservation_id === stay.recordId)
     return <article className="guest-booking-row" key={stay.id}><span className="guest-booking-icon"><BedDouble size={17} /></span><span className="guest-booking-details"><strong>{stay.room}</strong><small>{stay.dates} · {stay.id}</small></span><span className={`guest-booking-status status-${statusClass[stay.status]}`}>{stay.status}</span>{review ? <span className={`guest-review-receipt receipt-${review.status}`}>{review.status === 'pending' ? 'Awaiting approval' : review.status === 'published' ? 'Published on Guest Stories' : 'Not approved for publication'}</span> : stay.status === 'Checked out' && stay.recordId ? <button className="button button-outline guest-review-open" onClick={() => onWriteReview(stay)}><Star size={14} /> Share your stay</button> : null}</article>
   })}</section>
+}
+
+function HotelNewsPage({ pathname, routeLink }: {
+  pathname: string
+  routeLink: (path: string, label: ReactNode, className?: string) => ReactNode
+}) {
+  const [posts, setPosts] = useState<HotelNewsPost[]>([])
+  const [post, setPost] = useState<HotelNewsPost | null>(null)
+  const [edition, setEdition] = useState<'all' | HotelNewsPost['edition']>('all')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const articleSlug = pathname.startsWith('/news/') ? pathname.slice('/news/'.length) : ''
+  const editionNames = { weekly: 'Weekly notes', monthly: 'Monthly journal', yearly: 'Year in review' }
+
+  useEffect(() => {
+    let active = true
+    async function loadJournal() {
+      setLoading(true)
+      setError('')
+      setPost(null)
+      try {
+        const endpoint = articleSlug
+          ? `/api/public/news/${encodeURIComponent(articleSlug)}`
+          : `/api/public/news${edition === 'all' ? '' : `?edition=${edition}`}`
+        const response = await fetch(endpoint)
+        const result = await response.json() as { posts?: HotelNewsPost[]; post?: HotelNewsPost; error?: string }
+        if (!response.ok) throw new Error(result.error || 'The hotel journal could not be loaded.')
+        if (articleSlug) {
+          if (!result.post) throw new Error('This journal article is not available.')
+          if (active) setPost(result.post)
+        } else {
+          if (!Array.isArray(result.posts)) throw new Error('The hotel journal returned an invalid response.')
+          if (active) setPosts(result.posts)
+        }
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'The hotel journal could not be loaded.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void loadJournal()
+    return () => { active = false }
+  }, [articleSlug, edition, retry])
+
+  const banner = <section className="cappa-news-banner">
+    <div className="cappa-news-banner-shade" />
+    <div className="cappa-news-banner-inner"><span>THE VELVET JOURNAL</span><h1>{articleSlug ? 'The Journal' : <>News &amp; <em>stories.</em></>}</h1><p>Thoughtful notes on the people, places, and moments around a stay.</p></div>
+    <div className="cappa-news-banner-caption"><span>THE VELVET HOUSE <i /> LAGOS, NIGERIA</span><span>STORIES, CONSIDERED</span></div>
+  </section>
+
+  if (articleSlug) return <main className="cappa-news-page">
+    {banner}
+    <div className="cappa-news-container cappa-news-article-page">
+      {error ? <div className="cappa-news-state" role="alert"><p>{error}</p><button className="button button-outline" onClick={() => setRetry((value) => value + 1)}>Try again</button>{routeLink('/news', 'Back to the journal')}</div>
+        : loading ? <div className="cappa-news-state" role="status">Loading this story…</div>
+          : post && <article className="cappa-news-article">
+            <div className="cappa-news-article-heading">{routeLink('/news', 'The Journal', 'cappa-news-back')}<span>{post.category} <i /> {editionNames[post.edition]}</span><h1>{post.title}</h1><p>{new Date(post.published_at ?? '').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</p></div>
+            <img className="cappa-news-article-cover" src={post.cover_image} alt="" />
+            <div className="cappa-news-article-layout"><div className="cappa-news-article-body">{post.body.split(/\n{2,}/).filter(Boolean).map((paragraph, index) => <p key={index}>{paragraph}</p>)}{routeLink('/booking', <>Plan a stay <ArrowRight size={14} /></>, 'cappa-news-article-cta')}</div>
+              <aside className="cappa-news-article-aside"><span>FROM THE JOURNAL</span><p>Stories and notes from The Velvet House, gathered with care.</p>{routeLink('/news', <>More stories <ArrowRight size={14} /></>, 'cappa-news-aside-link')}</aside></div>
+          </article>}
+    </div>
+  </main>
+
+  const featured = posts[0]
+  return <main className="cappa-news-page">
+    {banner}
+    <section className="cappa-news-section">
+      <div className="cappa-news-container">
+        <div className="cappa-news-heading"><div><span>THE JOURNAL</span><h2>News &amp; <em>stories.</em></h2></div><p>Seasonal notes, hotel news, and thoughtful discoveries from the people and places that shape each stay.</p></div>
+        <div className="cappa-news-edition-tabs" role="group" aria-label="Filter journal by edition">
+          {(['all', 'weekly', 'monthly', 'yearly'] as const).map((value) => <button type="button" className={edition === value ? 'is-active' : ''} aria-pressed={edition === value} onClick={() => setEdition(value)} key={value}>{value === 'all' ? 'All stories' : editionNames[value]}</button>)}
+        </div>
+        {error ? <div className="cappa-news-state" role="alert"><p>{error}</p><button className="button button-outline" onClick={() => setRetry((value) => value + 1)}>Try again</button></div>
+          : loading ? <div className="cappa-news-state" role="status">Gathering the latest stories…</div>
+            : posts.length ? <>
+              {featured && <article className="cappa-news-featured">
+                <img src={featured.cover_image} alt="" />
+                <div className="cappa-news-featured-copy"><span>{featured.category} <i /> {editionNames[featured.edition]}</span><h3>{routeLink(`/news/${featured.slug}`, featured.title)}</h3><p>{featured.excerpt}</p><small>{new Date(featured.published_at ?? '').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</small>{routeLink(`/news/${featured.slug}`, <>Read the story <ArrowRight size={14} /></>, 'cappa-news-read-link')}</div>
+              </article>}
+              <div className="cappa-news-card-grid" aria-label="Hotel journal articles">{posts.slice(1).map((item) => <article className="cappa-news-card" key={item.id}>
+                {routeLink(`/news/${item.slug}`, <img src={item.cover_image} alt="" loading="lazy" />, 'cappa-news-card-image')}
+                <div className="cappa-news-card-copy"><span>{item.category} <i /> {editionNames[item.edition]}</span><h3>{routeLink(`/news/${item.slug}`, item.title)}</h3><p>{item.excerpt}</p><div>{new Date(item.published_at ?? '').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}{routeLink(`/news/${item.slug}`, <>Read more <ArrowRight size={13} /></>, 'cappa-news-read-link')}</div></div>
+              </article>)}</div>
+            </> : <div className="cappa-news-state cappa-news-empty"><Newspaper size={23} /><span>THE NEXT EDITION IS IN THE MAKING</span><h2>Good stories take<br /><em>thoughtful time.</em></h2><p>New hotel news and journal articles will appear here after editorial review and publication.</p>{routeLink('/experience', <>Discover the hotel <ArrowRight size={14} /></>, 'cappa-news-read-link')}</div>}
+        <aside className="cappa-news-edition-note"><span>OUR EDITIONS</span><p>Weekly notes, monthly stories, and an annual look back—each edition is reviewed by the hotel before it goes live.</p></aside>
+      </div>
+    </section>
+  </main>
 }
 
 function GuestReviewFormModal({ stay, rating, setRating, submitting, error, onSubmit, onClose }: {
@@ -3425,6 +3528,193 @@ function FaqSetupModal({ hotelId, session, canManage, canPublish, onClose }: {
   </div>
 }
 
+function HotelNewsSetupModal({ hotelId, session, canManage, canApprove, onClose }: {
+  hotelId: string
+  session: Session
+  canManage: boolean
+  canApprove: boolean
+  onClose: () => void
+}) {
+  const emptyArticle = {
+    title: '',
+    edition: 'weekly' as HotelNewsPost['edition'],
+    category: '',
+    excerpt: '',
+    body: '',
+    coverImage: '/images/services/services-hero.jpg',
+    publishAt: '',
+  }
+  const [posts, setPosts] = useState<HotelNewsPost[]>([])
+  const [article, setArticle] = useState(emptyArticle)
+  const [editingId, setEditingId] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [actingId, setActingId] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [approvalTimes, setApprovalTimes] = useState<Record<string, string>>({})
+
+  function localDateTime(value: string | null) {
+    if (!value) return ''
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return ''
+    date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+    return date.toISOString().slice(0, 16)
+  }
+
+  async function loadPosts() {
+    const response = await fetch(`/api/staff/news?hotelId=${encodeURIComponent(hotelId)}`, {
+      headers: { Authorization: ['Bearer', session.access_token].join(' ') },
+    })
+    const result = await response.json() as { posts?: HotelNewsPost[]; error?: string; socialPublishing?: { enabled: boolean; reason?: string } }
+    if (!response.ok) throw new Error(result.error || 'Could not load hotel journal articles.')
+    setPosts(result.posts ?? [])
+    setApprovalTimes(Object.fromEntries((result.posts ?? []).map((post) => [post.id, localDateTime(post.publish_at)])))
+  }
+
+  useEffect(() => {
+    let active = true
+    async function load() {
+      try {
+        await loadPosts()
+      } catch (loadError) {
+        if (active) {
+          setError(loadError instanceof Error ? loadError.message : 'Could not load hotel journal articles.')
+          setLoadFailed(true)
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void load()
+    return () => { active = false }
+  }, [hotelId, session.access_token, retry])
+
+  function editPost(post: HotelNewsPost) {
+    setEditingId(post.id)
+    setArticle({
+      title: post.title,
+      edition: post.edition,
+      category: post.category,
+      excerpt: post.excerpt,
+      body: post.body,
+      coverImage: post.cover_image,
+      publishAt: localDateTime(post.publish_at),
+    })
+    setError('')
+    setNotice('')
+  }
+
+  async function saveDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canManage || saving) return
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const payload = {
+      hotelId,
+      ...article,
+      publishAt: article.publishAt ? new Date(article.publishAt).toISOString() : null,
+    }
+    try {
+      const response = await fetch(editingId ? `/api/staff/news/${encodeURIComponent(editingId)}` : '/api/staff/news', {
+        method: editingId ? 'PATCH' : 'POST',
+        headers: { Authorization: ['Bearer', session.access_token].join(' '), 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const result = await response.json() as { post?: HotelNewsPost; error?: string }
+      if (!response.ok || !result.post) throw new Error(result.error || 'Could not save this journal draft.')
+      setEditingId(result.post.id)
+      setPosts((current) => [result.post!, ...current.filter((post) => post.id !== result.post!.id)])
+      setNotice('Draft saved. Submit it to the General Manager when it is ready for review.')
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not save this journal draft.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function changeStatus(post: HotelNewsPost, action: 'submit' | 'approve' | 'reject' | 'archive') {
+    if (actingId) return
+    setActingId(post.id)
+    setError('')
+    setNotice('')
+    try {
+      const publishAt = approvalTimes[post.id]
+      const response = await fetch(`/api/staff/news/${encodeURIComponent(post.id)}/${action}`, {
+        method: 'POST',
+        headers: { Authorization: ['Bearer', session.access_token].join(' '), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hotelId,
+          ...(action === 'approve' && publishAt ? { publishAt: new Date(publishAt).toISOString() } : {}),
+        }),
+      })
+      const result = await response.json() as { post?: HotelNewsPost; error?: string }
+      if (!response.ok || !result.post) throw new Error(result.error || 'Could not update this journal article.')
+      setPosts((current) => current.map((item) => item.id === post.id ? result.post! : item))
+      const statusMessage = action === 'submit' ? 'Article submitted to the General Manager for approval.'
+        : action === 'approve' ? result.post.status === 'scheduled' ? 'Article approved and scheduled for publication.' : 'Article approved and published on the hotel journal.'
+          : action === 'reject' ? 'Article returned to the author for revision.'
+            : 'Article archived and removed from the public journal.'
+      setNotice(statusMessage)
+      if (editingId === post.id && action !== 'submit') {
+        setEditingId('')
+        setArticle(emptyArticle)
+      }
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : 'Could not update this journal article.')
+    } finally {
+      setActingId('')
+    }
+  }
+
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
+    if (event.target === event.currentTarget && !saving && !actingId) onClose()
+  }}>
+    <section className="modal-card hotel-news-editor-modal" role="dialog" aria-modal="true" aria-labelledby="hotel-news-editor-title">
+      <div className="modal-header"><div><span className="eyebrow">SALES &amp; MARKETING · HOTEL JOURNAL</span><h2 id="hotel-news-editor-title">News &amp; stories</h2></div><button className="icon-button" aria-label="Close journal editor" onClick={onClose} disabled={saving || Boolean(actingId)}><X size={18} /></button></div>
+      <p className="modal-description">Create weekly, monthly, and annual editions. Sales &amp; Marketing authors submit drafts; only the General Manager can approve, schedule, or publish them.</p>
+      <div className="hotel-news-social-note"><Share2 size={16} /><span><strong>Social auto-publishing is not connected.</strong> Articles will publish on the hotel journal only. Connect authorized hotel social accounts before enabling automatic posts.</span></div>
+      {error && <div className="inline-error" role="alert">{error}</div>}
+      {notice && <div className="department-success" role="status"><Check size={15} />{notice}</div>}
+      {loading ? <div className="page-empty-state" role="status"><p>Loading hotel journal…</p></div> : loadFailed ? <div className="page-empty-state"><p>Journal content could not be loaded.</p><button className="button button-outline" onClick={() => { setLoadFailed(false); setLoading(true); setRetry((value) => value + 1) }}>Try again</button></div> : <>
+        {canManage && <form className="hotel-news-editor-form" onSubmit={(event) => void saveDraft(event)}>
+          <div className="hotel-news-editor-heading"><div><span>{editingId ? 'EDIT DRAFT' : 'NEW ARTICLE'}</span><h3>{editingId ? 'Shape the story.' : 'Write a new story.'}</h3></div>{editingId && <button className="button button-outline" type="button" disabled={saving} onClick={() => { setEditingId(''); setArticle(emptyArticle); setError(''); setNotice('') }}>New article</button>}</div>
+          <label>Article title<input value={article.title} maxLength={140} minLength={5} required onChange={(event) => setArticle((current) => ({ ...current, title: event.target.value }))} /></label>
+          <div className="hotel-news-editor-row">
+            <label>Edition<select value={article.edition} onChange={(event) => setArticle((current) => ({ ...current, edition: event.target.value as HotelNewsPost['edition'] }))}><option value="weekly">Weekly notes</option><option value="monthly">Monthly journal</option><option value="yearly">Year in review</option></select></label>
+            <label>Category<input value={article.category} maxLength={60} minLength={2} placeholder="Hotel news, food, people, Lagos…" required onChange={(event) => setArticle((current) => ({ ...current, category: event.target.value }))} /></label>
+          </div>
+          <label>Short introduction<textarea value={article.excerpt} minLength={30} maxLength={300} rows={3} required placeholder="A clear, inviting summary for the public journal." onChange={(event) => setArticle((current) => ({ ...current, excerpt: event.target.value }))} /></label>
+          <label>Article body<textarea value={article.body} minLength={100} maxLength={20000} rows={8} required placeholder="Write the article in plain text. Separate paragraphs with a blank line." onChange={(event) => setArticle((current) => ({ ...current, body: event.target.value }))} /></label>
+          <div className="hotel-news-editor-row">
+            <label>Cover image URL or site path<input value={article.coverImage} maxLength={2048} required placeholder="/images/services/services-hero.jpg" onChange={(event) => setArticle((current) => ({ ...current, coverImage: event.target.value }))} /></label>
+            <label>Suggested publish time<input type="datetime-local" value={article.publishAt} onChange={(event) => setArticle((current) => ({ ...current, publishAt: event.target.value }))} /><small>The General Manager confirms timing during approval.</small></label>
+          </div>
+          <div className="modal-actions"><button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Saving draft…' : 'Save draft'} <Check size={14} /></button></div>
+        </form>}
+        <div className="hotel-news-queue-heading"><div><span>EDITORIAL WORKFLOW</span><h3>Article queue</h3></div><span className="soft-count">{posts.length} articles</span></div>
+        {posts.length ? <div className="hotel-news-queue">{posts.map((post) => <article className="hotel-news-queue-card" key={post.id}>
+          <img src={post.cover_image} alt="" />
+          <div className="hotel-news-queue-copy"><span>{post.category} · {post.edition} edition</span><h4>{post.title}</h4><p>{post.excerpt}</p><small className={`hotel-news-status status-${post.status}`}>{post.status.replaceAll('_', ' ')}</small>
+            {post.publish_at && <small>{post.status === 'scheduled' ? 'Scheduled' : 'Suggested'} · {new Date(post.publish_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</small>}
+            <div className="hotel-news-queue-actions">
+              {canManage && ['draft', 'rejected'].includes(post.status) && <button className="button button-outline" type="button" disabled={Boolean(actingId) || saving} onClick={() => editPost(post)}>Edit</button>}
+              {canManage && ['draft', 'rejected'].includes(post.status) && <button className="button button-outline" type="button" disabled={Boolean(actingId) || saving} onClick={() => void changeStatus(post, 'submit')}>{actingId === post.id ? 'Sending…' : 'Submit for approval'}</button>}
+              {canApprove && post.status === 'pending_approval' && <label className="hotel-news-approval-time">Publish at<input type="datetime-local" value={approvalTimes[post.id] ?? ''} disabled={Boolean(actingId)} onChange={(event) => setApprovalTimes((current) => ({ ...current, [post.id]: event.target.value }))} /></label>}
+              {canApprove && post.status === 'pending_approval' && <button className="button button-primary" type="button" disabled={Boolean(actingId)} onClick={() => void changeStatus(post, 'approve')}>{actingId === post.id ? 'Approving…' : 'Approve & publish'} <ArrowRight size={13} /></button>}
+              {canApprove && post.status === 'pending_approval' && <button className="button button-outline" type="button" disabled={Boolean(actingId)} onClick={() => void changeStatus(post, 'reject')}>Return for revision</button>}
+              {canApprove && ['published', 'scheduled'].includes(post.status) && <button className="button button-outline" type="button" disabled={Boolean(actingId)} onClick={() => void changeStatus(post, 'archive')}>Archive</button>}
+            </div>
+          </div>
+        </article>)}</div> : <div className="empty-state"><Newspaper size={21} /><strong>No journal articles yet</strong><span>New drafts and articles awaiting approval will appear here.</span></div>}
+      </>}
+    </section>
+  </div>
+}
+
 function ServicesSetupModal({ hotelId, session, canManage, canPublish, onClose }: {
   hotelId: string
   session: Session | null
@@ -4296,7 +4586,9 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   }, [pathname, spaProfile.imagePaths.length])
 
   useEffect(() => {
-    document.title = pageTitles[pathname] ?? 'Rooms & Suites | The Velvet House'
+    document.title = pathname.startsWith('/news/')
+      ? 'The Journal | The Velvet House'
+      : pageTitles[pathname] ?? 'Rooms & Suites | The Velvet House'
     window.scrollTo({ top: 0, behavior: 'instant' })
   }, [pathname])
 
@@ -5355,7 +5647,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       </section>
     </div>}
     {pathname === '/testimonials' && <GuestTestimonialsPage routeLink={routeLink} />}
-    {pathname === '/news' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET JOURNAL</span><h1>Notes on the art<br />of <em>staying.</em></h1><p>Stories, local guides, and thoughtful details from The Velvet House.</p></div><div className="page-empty-state"><FileBarChart size={25} /><h2>Our journal is on its way</h2><p>There are no published stories yet. Check back soon for hotel and destination updates.</p>{routeLink('/experience', 'Discover the experience', 'public-book-link')}</div></main>}
+    {pathname === '/news' || pathname.startsWith('/news/') ? <HotelNewsPage pathname={pathname} routeLink={routeLink} /> : null}
     {pathname === '/experience' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><h1>Good hospitality<br /><em>is a feeling.</em></h1><p>A quieter kind of luxury, shaped around the moments that make a stay memorable.</p></div><div className="editorial-content"><h2>Thoughtful, never overdone.</h2><p>From a warm welcome after a long journey to the calm of a well-prepared room, The Velvet House is designed to make it easier to slow down and feel at home.</p><p>Our team is here to help you make the most of your time in Lagos. Guest services and in-stay requests are available through the secure guest dashboard during an active, verified stay.</p>{routeLink('/rooms', <>Explore rooms & suites <ArrowRight size={16} /></>, 'public-book-link')}</div></main>}
     {pathname === '/location' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> FIND YOUR WAY HERE</span><h1>In the heart of<br /><em>Lagos.</em></h1><p>The Velvet House · Lagos, Nigeria</p></div><div className="editorial-content"><h2>A Lagos stay, at your own pace.</h2><p>We look forward to welcoming you to The Velvet House. Specific street address, directions, and transport arrangements have not been configured for this website preview.</p><p>Contact details will be published here once provided by the hotel. Please confirm the exact address and arrival arrangements with the hotel before travelling.</p>{routeLink('/enquiry?topic=location', 'Ask about directions and arrival', 'public-book-link')}</div></main>}
     {pathname === '/booking' && <main className="public-page booking-page">
@@ -5594,7 +5886,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
     </main>}
     {pathname === '/contact' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WE’RE HERE TO HELP</span><h1>Contact the <em>hotel.</em></h1><p>For a service-specific question, choose the relevant team so your enquiry reaches the right people directly.</p></div><form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}><input type="hidden" name="enquiryCategory" value="general" /><label>Subject<input name="subject" data-enquiry-detail data-enquiry-label="Subject" maxLength={120} required /></label><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">How can we help?<textarea name="message" rows={5} maxLength={1500} required /></label><div className="booking-form-note"><ShieldCheck size={16} /> Your message is routed to Guest Services and hotel leadership for follow-up.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending message…' : <>Send message <ArrowRight size={16} /></>}</button></form><div className="editorial-content"><p>Guests with an active, verified stay can also contact the hotel team through the guest dashboard.</p><button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div></main>}
     {pathname === '/privacy' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> YOUR INFORMATION</span><h1>Privacy & <em>guest access.</em></h1><p>How access to guest services and booking details is handled in this application.</p></div><div className="editorial-content"><h2>Stay access</h2><p>Guest dashboard access requires an authenticated account linked to a reservation. The hotel platform is designed to enforce guest access against the reservation and scheduled checkout time.</p><h2>Booking information</h2><p>Booking requests may include contact details, residential and emergency-contact addresses, identification details, and optional arrival, language, accessibility, and dietary preferences. In the live system, sensitive reservation information is restricted to authorized hotel employees. Please share only details needed to arrange your stay and do not enter medical history.</p><p>This website preview is not a published legal privacy policy. The hotel must provide and review its full privacy, retention, and data-processing terms before launch.</p></div></main>}
-    {!pageTitles[pathname] && !selectedRoom && pathname !== '/rooms' && <main className="public-page not-found-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET HOUSE</span><h1>We can’t find<br /><em>that page.</em></h1><p>The page may have moved, or the address may be incorrect.</p>{routeLink('/', 'Return home', 'public-book-link')}</div></main>}
+    {!pageTitles[pathname] && !pathname.startsWith('/news/') && !selectedRoom && pathname !== '/rooms' && <main className="public-page not-found-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET HOUSE</span><h1>We can’t find<br /><em>that page.</em></h1><p>The page may have moved, or the address may be incorrect.</p>{routeLink('/', 'Return home', 'public-book-link')}</div></main>}
     <footer className="public-footer">
       <div className="public-footer-main">
         <div className="public-footer-brand">{routeLink('/', <img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" />, undefined)}<p>Thoughtful stays, warm welcomes, and a little more room to breathe.</p></div>
