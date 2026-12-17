@@ -271,6 +271,7 @@ function App() {
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
   const [workspaceLoading, setWorkspaceLoading] = useState(isSupabaseConfigured)
   const [staffOnboardingStatus, setStaffOnboardingStatus] = useState<'required' | 'awaiting_referee' | 'complete' | null>(null)
+  const [authTransition, setAuthTransition] = useState(false)
   const [activeHotelId, setActiveHotelId] = useState<string | null>(null)
   const [hotelName, setHotelName] = useState('The Velvet House')
   const [roomOptions, setRoomOptions] = useState<RoomOption[]>([])
@@ -334,12 +335,29 @@ function App() {
       if (error) setDataError(`Could not restore your session: ${error.message}`)
       setSession(data.session)
       setAuthReady(true)
+    let authTransitionTimeout: number | undefined
     }).catch((error: unknown) => {
       if (!active) return
       setDataError(`Could not restore your session: ${error instanceof Error ? error.message : 'Unexpected error'}`)
       setAuthReady(true)
     })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (authTransitionTimeout !== undefined) {
+        window.clearTimeout(authTransitionTimeout)
+        authTransitionTimeout = undefined
+      }
+      if (event === 'SIGNED_IN' && nextSession) {
+        setAuthTransition(true)
+        setAuthReady(true)
+        const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 80 : 760
+        authTransitionTimeout = window.setTimeout(() => {
+          setSession(nextSession)
+          setAuthTransition(false)
+          authTransitionTimeout = undefined
+        }, duration)
+        return
+      }
+      setAuthTransition(false)
       setSession(nextSession)
       setAuthReady(true)
       if (!nextSession) {
@@ -382,6 +400,7 @@ function App() {
             hotelId: string
             hotelName: string
             hotelCity: string | null
+      if (authTransitionTimeout !== undefined) window.clearTimeout(authTransitionTimeout)
             hotelCountry: string | null
             hotelTimezone: string
             checkoutTime: string
@@ -1218,6 +1237,7 @@ function App() {
               <button className="nav-item" onClick={() => { setGallerySetupSection('image'); setGallerySetupOpen(true) }}><Images size={17} /><span>Gallery images</span></button>
               <button className="nav-item" onClick={() => { setGallerySetupSection('video'); setGallerySetupOpen(true) }}><Play size={17} /><span>Gallery videos</span></button>
             </>}
+  if (authTransition) return <AuthSuccessScreen audience={authPortal === 'guest' ? 'guest' : 'employee'} />
             <button className="nav-item" onClick={() => setModal('help')}><CircleHelp size={17} /><span>Help & support</span></button>
           </nav>
         </>}
@@ -1749,6 +1769,53 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
     try {
       if (resetMode) {
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${window.location.origin}/` })
+function waitForAuthSuccessAnimation() {
+  const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 80 : 760
+  return new Promise<void>((resolve) => window.setTimeout(resolve, duration))
+}
+
+function AuthSuccessOverlay({ audience }: { audience: 'guest' | 'employee' }) {
+  return (
+    <div className="auth-result-overlay" role="status" aria-live="polite">
+      <div className="auth-success-mark"><Check size={27} aria-hidden="true" /></div>
+      <strong>Identity verified</strong>
+      <span>{audience === 'guest' ? 'Opening your guest account…' : 'Opening your team workspace…'}</span>
+      <i className="auth-success-progress" aria-hidden="true" />
+    </div>
+  )
+}
+
+function AuthLoadingOverlay({ audience }: { audience: 'guest' | 'employee' }) {
+  return (
+    <div className="auth-result-overlay auth-loading-overlay" role="status" aria-live="polite">
+      <div className="auth-loading-mark"><ShieldCheck size={25} aria-hidden="true" /></div>
+      <strong>Verifying securely</strong>
+      <span>{audience === 'guest' ? 'Confirming your guest account…' : 'Confirming your team access…'}</span>
+      <i className="auth-success-progress" aria-hidden="true" />
+    </div>
+  )
+}
+
+function AuthShatterEffect() {
+  return (
+    <div className="auth-shatter" aria-hidden="true">
+      {Array.from({ length: 12 }, (_, index) => <i className={`auth-shard auth-shard-${index + 1}`} key={index} />)}
+    </div>
+  )
+}
+
+function AuthSuccessScreen({ audience }: { audience: 'guest' | 'employee' }) {
+  return (
+    <main className="auth-page">
+      <div className="auth-card auth-transition-card">
+        <img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" />
+        <div className="auth-eyebrow">SECURE HOTEL ACCESS</div>
+        <AuthSuccessOverlay audience={audience} />
+      </div>
+    </main>
+  )
+}
+
         if (resetError) throw resetError
         setNotice('If a guest account exists for this email, a secure password-reset link is on its way.')
       } else {
@@ -1798,8 +1865,8 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
   }
 
   return (
-    <main className="auth-page">
-      <div className="auth-card guest-auth-card">
+    <main className={`auth-page${feedback === 'error' ? ' auth-page-failed' : ''}`}>
+      <div className={`auth-card guest-auth-card${feedback === 'error' ? ' auth-card-failed' : ''}`}>
         <img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" />
         <div className="auth-eyebrow">YOUR STAY, THOUGHTFULLY CONNECTED</div>
         <h1>{resetMode ? 'Reset your password.' : 'Welcome back.'}</h1>
@@ -1807,15 +1874,15 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
         <div className="auth-notice" role="note">The hotel creates your guest account after your first reservation is confirmed. Rebook with the same email to keep using this account. Stay services unlock after front-desk check-in and close at scheduled checkout; your account and booking history remain available.</div>
         {!supabase && <div className="auth-notice" role="status">Guest access is unavailable until this hotel connects its secure account service.</div>}
         <form onSubmit={submit} aria-busy={busy}>
-          <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required disabled={busy} /></label>
-          {!resetMode && <PasswordField label="Password" value={password} onChange={setPassword} minLength={8} disabled={busy} />}
-          {!resetMode && <button className="auth-inline-link" type="button" onClick={() => { setResetMode(true); setError(''); setNotice('') }}>Forgot your password?</button>}
+          <label>Email address<input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setFeedback('idle'); setError('') }} autoComplete="email" maxLength={254} required disabled={busy} /></label>
+          {!resetMode && <PasswordField label="Password" value={password} onChange={(value) => { setPassword(value); setFeedback('idle'); setError('') }} minLength={8} disabled={busy} />}
+          {!resetMode && <button className="auth-inline-link" type="button" onClick={() => { setResetMode(true); setFeedback('idle'); setError(''); setNotice('') }}>Forgot your password?</button>}
           {error && <div className="auth-error" role="alert">{error}</div>}
           {notice && <div className="auth-notice" role="status">{notice}</div>}
           <button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase} aria-busy={busy}>{busy && <span className="auth-button-spinner" aria-hidden="true" />}{busy ? resetMode ? 'Sending securely…' : 'Verifying securely…' : resetMode ? 'Send secure reset link' : 'Sign in to my stay'} {!busy && <ArrowRight size={15} />}</button>
         </form>
         {!resetMode && <button className="auth-inline-link" type="button" onClick={() => void sendSignInLink()} disabled={busy || !supabase}>Email me a secure sign-in link</button>}
-        {resetMode && <div className="auth-switch">Remembered your password? <button onClick={() => { setResetMode(false); setError(''); setNotice('') }}>Return to sign in</button></div>}
+        {resetMode && <div className="auth-switch">Remembered your password? <button onClick={() => { setResetMode(false); setFeedback('idle'); setError(''); setNotice('') }}>Return to sign in</button></div>}
         <div className="auth-security"><ShieldCheck size={14} /> Hotel-created accounts are linked to your confirmed reservation email.</div>
         <button className="auth-back" onClick={onBack}>Return to the hotel website</button>
       </div>
@@ -1843,6 +1910,7 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
     setError('')
     setNotice('')
     try {
+  const [feedback, setFeedback] = useState<'idle' | 'verifying' | 'error' | 'success'>('idle')
       if (mode === 'reset') {
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${window.location.origin}/` })
         if (resetError) throw resetError
@@ -1852,6 +1920,7 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
           email: email.trim().toLowerCase(),
           token: otp.trim(),
           type: 'invite',
+    setFeedback(resetMode ? 'idle' : 'verifying')
         })
         if (otpError) throw otpError
         if (!data.session) {
@@ -1864,10 +1933,14 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
         if (signInError) throw signInError
         if (!data.session) {
           setNotice('Your employee account needs verification before you can access the workspace.')
+          setFeedback('idle')
           return
         }
         onSignedIn(data.session)
       }
+        setPassword('')
+        setFeedback('success')
+        await waitForAuthSuccessAnimation()
     } catch (requestError) {
       if (mode === 'password') setPassword('')
       if (mode === 'otp') setOtp('')
@@ -1875,6 +1948,7 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
     } finally {
       setBusy(false)
     }
+      if (!resetMode) setFeedback('error')
   }
 
   async function submitApplication(event: FormEvent<HTMLFormElement>) {
@@ -1883,6 +1957,7 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
     const values = new FormData(form)
     setBusy(true)
     setError('')
+    setFeedback('idle')
     setNotice('')
     try {
       const response = await fetch('/api/public/staff-account-requests', {
@@ -1915,7 +1990,7 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
     .map(([code, profile]) => ({ code, name: profile.department }))
     .sort((left, right) => left.name.localeCompare(right.name))
 
-  return <main className="auth-page"><div className="auth-card employee-auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">PRIVATE HOTEL TEAM ACCESS</div><h1>{applicationOpen ? 'Request employee access.' : mode === 'reset' ? 'Recover your access.' : mode === 'otp' ? 'Verify your first sign-in.' : 'Employee sign-in.'}</h1><p className="auth-intro">{applicationOpen ? 'Submit your details for confidential review by the General Manager or Human Resources.' : mode === 'reset' ? 'Request a secure password-reset link for your employee account.' : mode === 'otp' ? 'Enter the one-time verification code sent after the hotel approved your employee account.' : 'Sign in to your assigned department workspace.'}</p><div className="auth-notice employee-invite-notice" role="note">Employee accounts are created only after authorization by the General Manager or Human Resources. An application is a request, not an account or a workspace invitation.</div>{!supabase && <div className="auth-notice" role="status">Employee access is unavailable until this hotel connects its secure account service.</div>}
+  return <main className={`auth-page${feedback === 'error' ? ' auth-page-failed' : ''}`}><div className={`auth-card employee-auth-card${feedback === 'error' ? ' auth-card-failed' : ''}`}><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">PRIVATE HOTEL TEAM ACCESS</div><h1>{applicationOpen ? 'Request employee access.' : mode === 'reset' ? 'Recover your access.' : mode === 'otp' ? 'Verify your first sign-in.' : 'Employee sign-in.'}</h1><p className="auth-intro">{applicationOpen ? 'Submit your details for confidential review by the General Manager or Human Resources.' : mode === 'reset' ? 'Request a secure password-reset link for your employee account.' : mode === 'otp' ? 'Enter the one-time verification code sent after the hotel approved your employee account.' : 'Sign in to your assigned department workspace.'}</p><div className="auth-notice employee-invite-notice" role="note">Employee accounts are created only after authorization by the General Manager or Human Resources. An application is a request, not an account or a workspace invitation.</div>{!supabase && <div className="auth-notice" role="status">Employee access is unavailable until this hotel connects its secure account service.</div>}
     {applicationOpen ? <form className="employee-application-form" onSubmit={(event) => void submitApplication(event)}>
       <label>Full legal name<input name="displayName" autoComplete="name" minLength={2} maxLength={120} required /></label>
       <label>Email address<input name="applicationEmail" type="email" autoComplete="email" maxLength={254} required /></label>
@@ -1926,18 +2001,21 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
       <label className="employee-application-consent"><input type="checkbox" required /> I confirm these details are accurate and authorize the hotel’s GM/HR team to contact me about this application.</label>
       {error && <div className="auth-error" role="alert">{error}</div>}
       <button type="submit" className="button button-primary auth-submit" disabled={busy}>{busy ? 'Submitting securely…' : 'Submit for GM / HR review'} <ArrowRight size={15} /></button>
-      <div className="auth-switch">Already authorized? <button type="button" onClick={() => { setApplicationOpen(false); setError(''); setNotice('') }}>Return to employee sign-in</button></div>
+      <div className="auth-switch">Already authorized? <button type="button" onClick={() => { setApplicationOpen(false); setFeedback('idle'); setError(''); setNotice('') }}>Return to employee sign-in</button></div>
     </form> : <form onSubmit={submit} aria-busy={busy}>
-      <label>Work email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" maxLength={254} required disabled={busy} /></label>
-      {mode === 'password' && <PasswordField label="Password" value={password} onChange={setPassword} disabled={busy} />}
-      {mode === 'otp' && <label>One-time verification code<input value={otp} onChange={(event) => setOtp(event.target.value.replace(/\s/g, ''))} inputMode="numeric" autoComplete="one-time-code" maxLength={12} required disabled={busy} /></label>}
-      {mode === 'password' && <button className="auth-inline-link" type="button" onClick={() => { setMode('reset'); setError(''); setNotice('') }}>Forgot your password?</button>}
+      <label>Work email address<input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setFeedback('idle'); setError('') }} autoComplete="username" maxLength={254} required disabled={busy} /></label>
+      {mode === 'password' && <PasswordField label="Password" value={password} onChange={(value) => { setPassword(value); setFeedback('idle'); setError('') }} disabled={busy} />}
+      {mode === 'otp' && <label>One-time verification code<input value={otp} onChange={(event) => { setOtp(event.target.value.replace(/\s/g, '')); setFeedback('idle'); setError('') }} inputMode="numeric" autoComplete="one-time-code" maxLength={12} required disabled={busy} /></label>}
+      {mode === 'password' && <button className="auth-inline-link" type="button" onClick={() => { setMode('reset'); setFeedback('idle'); setError(''); setNotice('') }}>Forgot your password?</button>}
       {error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}
+        {feedback === 'verifying' && <AuthLoadingOverlay audience="guest" />}
+        {feedback === 'success' && <AuthSuccessOverlay audience="guest" />}
       <button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase} aria-busy={busy}>{busy && <span className="auth-button-spinner" aria-hidden="true" />}{busy ? mode === 'reset' ? 'Sending securely…' : 'Verifying securely…' : mode === 'reset' ? 'Send secure reset link' : mode === 'otp' ? 'Verify code & continue' : 'Sign in to team workspace'} {!busy && <ArrowRight size={15} />}</button>
-      <div className="auth-switch">{mode === 'reset' ? 'Remembered your password?' : mode === 'otp' ? 'Already completed first-time verification?' : 'Newly approved by the hotel?'} <button type="button" onClick={() => { setMode(mode === 'reset' || mode === 'otp' ? 'password' : 'otp'); setError(''); setNotice('') }}>{mode === 'reset' || mode === 'otp' ? 'Return to sign in' : 'Enter first-time OTP'}</button></div>
-      {mode === 'password' && <div className="auth-switch employee-application-link">Applying to work here? <button type="button" onClick={() => { setApplicationOpen(true); setError(''); setNotice('') }}>Submit an access request</button></div>}
+      <div className="auth-switch">{mode === 'reset' ? 'Remembered your password?' : mode === 'otp' ? 'Already completed first-time verification?' : 'Newly approved by the hotel?'} <button type="button" onClick={() => { setMode(mode === 'reset' || mode === 'otp' ? 'password' : 'otp'); setFeedback('idle'); setError(''); setNotice('') }}>{mode === 'reset' || mode === 'otp' ? 'Return to sign in' : 'Enter first-time OTP'}</button></div>
+      {mode === 'password' && <div className="auth-switch employee-application-link">Applying to work here? <button type="button" onClick={() => { setApplicationOpen(true); setFeedback('idle'); setError(''); setNotice('') }}>Submit an access request</button></div>}
+      {feedback === 'error' && <AuthShatterEffect />}
     </form>}
-    <div className="auth-security"><ShieldCheck size={14} /> Staff access is role-limited; new accounts require GM/HR approval, first-login verification, and verified onboarding.</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button></div></main>
+    <div className="auth-security"><ShieldCheck size={14} /> Staff access is role-limited; new accounts require GM/HR approval, first-login verification, and verified onboarding.</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button>{feedback === 'verifying' && <AuthLoadingOverlay audience="employee" />}{feedback === 'success' && <AuthSuccessOverlay audience="employee" />}</div>{feedback === 'error' && <AuthShatterEffect />}</main>
 }
 
 function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, onSignOut }: {
@@ -1950,6 +2028,7 @@ function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, on
   const [saving, setSaving] = useState(false)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
+  const [feedback, setFeedback] = useState<'idle' | 'verifying' | 'error' | 'success'>('idle')
   const [notice, setNotice] = useState('')
 
   async function checkRefereeStatus() {
@@ -1959,6 +2038,7 @@ function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, on
     try {
       const { data, error: statusError } = await supabase.from('employee_onboarding')
         .select('status')
+    setFeedback(mode === 'reset' ? 'idle' : 'verifying')
         .eq('hotel_id', hotelId)
         .eq('employee_id', session.user.id)
         .maybeSingle()
@@ -1975,10 +2055,14 @@ function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, on
   async function submitOnboarding(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase) return
+          setFeedback('idle')
     const form = event.currentTarget
     const values = new FormData(form)
     const photo = values.get('profilePhoto')
     const password = String(values.get('newPassword') ?? '')
+        setOtp('')
+        setFeedback('success')
+        await waitForAuthSuccessAnimation()
     const passwordConfirmation = String(values.get('passwordConfirmation') ?? '')
     if (!(photo instanceof File) || !photo.size) {
       setError('Choose a recent profile photo to continue.')
@@ -1987,10 +2071,14 @@ function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, on
     if (photo.size > 5 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(photo.type)) {
       setError('Upload a JPEG, PNG, or WebP profile photo no larger than 5 MB.')
       return
+          setFeedback('idle')
     }
     if (password.length < 10 || password !== passwordConfirmation) {
       setError('Choose a password with at least 10 characters and enter it the same way twice.')
       return
+        setPassword('')
+        setFeedback('success')
+        await waitForAuthSuccessAnimation()
     }
     setSaving(true)
     setError('')
@@ -1999,6 +2087,7 @@ function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, on
     try {
       const extension = photo.type === 'image/jpeg' ? 'jpg' : photo.type === 'image/png' ? 'png' : 'webp'
       uploadedPath = `${hotelId}/${session.user.id}/${crypto.randomUUID()}.${extension}`
+      if (mode !== 'reset') setFeedback('error')
       const { error: uploadError } = await supabase.storage.from('staff-onboarding')
         .upload(uploadedPath, photo, { contentType: photo.type, upsert: false })
       if (uploadError) throw uploadError
