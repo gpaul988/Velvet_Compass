@@ -1676,11 +1676,25 @@ function AuthScreen({ portal, onSignedIn, onBack }: { portal: AuthPortal; onSign
     : <EmployeeAuthScreen onSignedIn={onSignedIn} onBack={onBack} />
 }
 
-function PasswordField({ label, value, onChange, minLength }: {
+function getAuthFailureMessage(error: unknown, action: 'sign-in' | 'verification' | 'reset' | 'link') {
+  const status = typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
+    ? error.status
+    : null
+
+  if (status === 429) return 'Too many attempts. Please wait a few minutes and try again.'
+  if (action === 'sign-in' && (status === 400 || status === 401)) return 'We could not verify those details. Check your email and password, then try again.'
+  if (action === 'verification') return 'We could not verify that code. Check it and try again.'
+  if (action === 'reset') return 'We could not send a reset link right now. Please try again shortly.'
+  if (action === 'link') return 'We could not send a sign-in link right now. Please try again shortly.'
+  return 'Sign-in could not be completed securely. Check your connection and try again.'
+}
+
+function PasswordField({ label, value, onChange, minLength, disabled = false }: {
   label: string
   value: string
   onChange: (value: string) => void
   minLength?: number
+  disabled?: boolean
 }) {
   const inputId = useId()
   const [visible, setVisible] = useState(false)
@@ -1698,12 +1712,14 @@ function PasswordField({ label, value, onChange, minLength }: {
           autoComplete="current-password"
           minLength={minLength}
           required
+          disabled={disabled}
         />
         <button
           className="auth-password-toggle"
           type="button"
           aria-label={visible ? 'Hide password' : 'Show password'}
           aria-pressed={visible}
+          disabled={disabled}
           onClick={() => setVisible((current) => !current)}
         >
           {visible ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
@@ -1732,16 +1748,21 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
     setNotice('')
     try {
       if (resetMode) {
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/` })
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${window.location.origin}/` })
         if (resetError) throw resetError
         setNotice('If a guest account exists for this email, a secure password-reset link is on its way.')
       } else {
-        const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password })
+        const { data, error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
         if (signInError) throw signInError
-        if (data.session) onSignedIn(data.session)
+        if (!data.session) {
+          setNotice('Your sign-in needs one more step. Confirm your email or use a secure sign-in link.')
+          return
+        }
+        onSignedIn(data.session)
       }
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Sign-in failed. Please try again.')
+      if (!resetMode) setPassword('')
+      setError(getAuthFailureMessage(requestError, resetMode ? 'reset' : 'sign-in'))
     } finally {
       setBusy(false)
     }
@@ -1770,7 +1791,7 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
       if (linkError) throw linkError
       setNotice('If a guest account exists for this email, a secure sign-in link is on its way. Use this same email for every hotel location.')
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'A secure sign-in link could not be sent.')
+      setError(getAuthFailureMessage(requestError, 'link'))
     } finally {
       setBusy(false)
     }
@@ -1785,13 +1806,13 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
         <p className="auth-intro">{resetMode ? 'We’ll send a private reset link if a confirmed guest account matches your email.' : 'Use the same account at every hotel location to view your bookings and access stay services.'}</p>
         <div className="auth-notice" role="note">The hotel creates your guest account after your first reservation is confirmed. Rebook with the same email to keep using this account. Stay services unlock after front-desk check-in and close at scheduled checkout; your account and booking history remain available.</div>
         {!supabase && <div className="auth-notice" role="status">Guest access is unavailable until this hotel connects its secure account service.</div>}
-        <form onSubmit={submit}>
-          <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required /></label>
-          {!resetMode && <PasswordField label="Password" value={password} onChange={setPassword} minLength={8} />}
+        <form onSubmit={submit} aria-busy={busy}>
+          <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required disabled={busy} /></label>
+          {!resetMode && <PasswordField label="Password" value={password} onChange={setPassword} minLength={8} disabled={busy} />}
           {!resetMode && <button className="auth-inline-link" type="button" onClick={() => { setResetMode(true); setError(''); setNotice('') }}>Forgot your password?</button>}
           {error && <div className="auth-error" role="alert">{error}</div>}
           {notice && <div className="auth-notice" role="status">{notice}</div>}
-          <button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase}>{busy ? 'Please wait…' : resetMode ? 'Send secure reset link' : 'Sign in to my stay'} <ArrowRight size={15} /></button>
+          <button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase} aria-busy={busy}>{busy && <span className="auth-button-spinner" aria-hidden="true" />}{busy ? resetMode ? 'Sending securely…' : 'Verifying securely…' : resetMode ? 'Send secure reset link' : 'Sign in to my stay'} {!busy && <ArrowRight size={15} />}</button>
         </form>
         {!resetMode && <button className="auth-inline-link" type="button" onClick={() => void sendSignInLink()} disabled={busy || !supabase}>Email me a secure sign-in link</button>}
         {resetMode && <div className="auth-switch">Remembered your password? <button onClick={() => { setResetMode(false); setError(''); setNotice('') }}>Return to sign in</button></div>}
@@ -1823,7 +1844,7 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
     setNotice('')
     try {
       if (mode === 'reset') {
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/` })
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${window.location.origin}/` })
         if (resetError) throw resetError
         setNotice('If an employee account exists for this email, a secure password-reset link is on its way.')
       } else if (mode === 'otp') {
@@ -1833,14 +1854,24 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
           type: 'invite',
         })
         if (otpError) throw otpError
-        if (data.session) onSignedIn(data.session)
+        if (!data.session) {
+          setNotice('Your code was accepted, but your sign-in could not be completed. Please request a new code.')
+          return
+        }
+        onSignedIn(data.session)
       } else {
-        const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password })
+        const { data, error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
         if (signInError) throw signInError
-        if (data.session) onSignedIn(data.session)
+        if (!data.session) {
+          setNotice('Your employee account needs verification before you can access the workspace.')
+          return
+        }
+        onSignedIn(data.session)
       }
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Employee sign-in failed. Please try again.')
+      if (mode === 'password') setPassword('')
+      if (mode === 'otp') setOtp('')
+      setError(getAuthFailureMessage(requestError, mode === 'reset' ? 'reset' : mode === 'otp' ? 'verification' : 'sign-in'))
     } finally {
       setBusy(false)
     }
@@ -1896,13 +1927,13 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
       {error && <div className="auth-error" role="alert">{error}</div>}
       <button type="submit" className="button button-primary auth-submit" disabled={busy}>{busy ? 'Submitting securely…' : 'Submit for GM / HR review'} <ArrowRight size={15} /></button>
       <div className="auth-switch">Already authorized? <button type="button" onClick={() => { setApplicationOpen(false); setError(''); setNotice('') }}>Return to employee sign-in</button></div>
-    </form> : <form onSubmit={submit}>
-      <label>Work email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" maxLength={254} required /></label>
-      {mode === 'password' && <PasswordField label="Password" value={password} onChange={setPassword} />}
-      {mode === 'otp' && <label>One-time verification code<input value={otp} onChange={(event) => setOtp(event.target.value.replace(/\s/g, ''))} inputMode="numeric" autoComplete="one-time-code" maxLength={12} required /></label>}
+    </form> : <form onSubmit={submit} aria-busy={busy}>
+      <label>Work email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" maxLength={254} required disabled={busy} /></label>
+      {mode === 'password' && <PasswordField label="Password" value={password} onChange={setPassword} disabled={busy} />}
+      {mode === 'otp' && <label>One-time verification code<input value={otp} onChange={(event) => setOtp(event.target.value.replace(/\s/g, ''))} inputMode="numeric" autoComplete="one-time-code" maxLength={12} required disabled={busy} /></label>}
       {mode === 'password' && <button className="auth-inline-link" type="button" onClick={() => { setMode('reset'); setError(''); setNotice('') }}>Forgot your password?</button>}
       {error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}
-      <button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase}>{busy ? 'Please wait…' : mode === 'reset' ? 'Send secure reset link' : mode === 'otp' ? 'Verify code & continue' : 'Sign in to team workspace'} <ArrowRight size={15} /></button>
+      <button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase} aria-busy={busy}>{busy && <span className="auth-button-spinner" aria-hidden="true" />}{busy ? mode === 'reset' ? 'Sending securely…' : 'Verifying securely…' : mode === 'reset' ? 'Send secure reset link' : mode === 'otp' ? 'Verify code & continue' : 'Sign in to team workspace'} {!busy && <ArrowRight size={15} />}</button>
       <div className="auth-switch">{mode === 'reset' ? 'Remembered your password?' : mode === 'otp' ? 'Already completed first-time verification?' : 'Newly approved by the hotel?'} <button type="button" onClick={() => { setMode(mode === 'reset' || mode === 'otp' ? 'password' : 'otp'); setError(''); setNotice('') }}>{mode === 'reset' || mode === 'otp' ? 'Return to sign in' : 'Enter first-time OTP'}</button></div>
       {mode === 'password' && <div className="auth-switch employee-application-link">Applying to work here? <button type="button" onClick={() => { setApplicationOpen(true); setError(''); setNotice('') }}>Submit an access request</button></div>}
     </form>}

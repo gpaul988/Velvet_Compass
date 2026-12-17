@@ -1395,8 +1395,11 @@ a { color: inherit; }
 .mobile-menu-button, .mobile-backdrop { display: none; }
 .inline-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 40px 0; padding: 9px 11px; border: 1px solid #e8c9c1; border-radius: 6px; background: #fbefec; color: #95554a; font-size: 12.42px; }
 .inline-error button { display: grid; place-items: center; border: 0; background: transparent; color: inherit; }
-.auth-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at 18% 15%, #315c48 0, transparent 38%), linear-gradient(145deg, #17392f, #102720 70%); }
-.auth-card { width: min(100%, 410px); padding: 30px; border: 1px solid #e9e5db; border-radius: 11px; background: #fffefa; box-shadow: 0 25px 70px #081c164f; }
+.auth-page { position: relative; isolation: isolate; overflow: hidden; min-height: 100vh; min-height: 100svh; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at 50% 42%, #fffefa 0, #f7f6f2 54%, #efeee7 100%); }
+.auth-page:before, .auth-page:after { position: absolute; z-index: 0; content: ""; pointer-events: none; }
+.auth-page:before { inset: 0; background: radial-gradient(ellipse at 13% 17%, #c39b6126, transparent 32%), radial-gradient(ellipse at 86% 76%, #17473d20, transparent 38%), linear-gradient(132deg, transparent 49.9%, #17473d08 50%, transparent 50.15%); }
+.auth-page:after { top: 50%; left: 50%; width: min(72vw, 760px); aspect-ratio: 1; border: 1px solid #c39b612b; border-radius: 50%; box-shadow: 0 0 0 30px #17473d06, 0 0 0 86px #c39b6108; transform: translate(-50%, -50%); }
+.auth-card { position: relative; z-index: 1; width: min(100%, 410px); padding: 30px; border: 1px solid #e9e5db; border-radius: 11px; background: #fffefa; box-shadow: 0 25px 70px #10282120, 0 3px 12px #1028210d; }
 .auth-card > img { width: 172px; display: block; margin: 0 auto 28px; }
 .auth-eyebrow { color: #9a8057; text-align: center; font-size: 9.94px; font-weight: 700; letter-spacing: 1.5px; }
 .auth-card h1 { margin: 11px 0 5px; color: #2a3930; font-family: var(--serif); font-size: 37.26px; font-weight: 400; text-align: center; }
@@ -1412,6 +1415,9 @@ a { color: inherit; }
 .auth-password-toggle:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
 .auth-submit { width: 100%; min-height: 39px; margin-top: 5px; }
 .auth-submit:disabled { cursor: wait; opacity: .7; }
+.auth-button-spinner { width: 14px; height: 14px; border: 2px solid #ffffff70; border-top-color: #fff; border-radius: 50%; animation: auth-spin .7s linear infinite; }
+@keyframes auth-spin { to { transform: rotate(360deg); } }
+.auth-card input:disabled { cursor: wait; opacity: .72; }
 .auth-switch { margin-top: 17px; color: #858980; text-align: center; font-size: 11.18px; }
 .auth-switch button { margin-left: 4px; padding: 0; border: 0; background: transparent; color: #315e4d; font-size: inherit; font-weight: 700; }
 .auth-inline-link { justify-self: end; padding: 0; border: 0; background: transparent; color: #315e4d; font-size: 10.8px; font-weight: 700; cursor: pointer; }
@@ -1419,7 +1425,7 @@ a { color: inherit; }
 .auth-back { width: 100%; margin-top: 17px; padding: 10px 0 0; border: 0; border-top: 1px solid #eeece5; background: transparent; color: #607064; font-size: 13.66px; }
 .auth-back:hover { color: var(--forest); }
 .auth-security { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 20px; padding-top: 12px; border-top: 1px solid #eeece5; color: #73816f; font-size: 9.94px; }
-.auth-error { padding: 9px; border-radius: 5px; background: #faece9; color: #a14d42; font-size: 11.18px; line-height: 1.5; }
+.auth-error { padding: 10px 12px; border: 1px solid #e8c9c1; border-radius: 6px; background: #fbefec; color: #8e3f36; font-size: 11.8px; line-height: 1.55; }
 .auth-notice { padding: 9px; border-radius: 5px; background: #eef4eb; color: #527257; font-size: 11.18px; line-height: 1.5; }
 .loading-mark { width: 25px; height: 25px; margin: 30px auto 13px; border: 2px solid #dfe6dc; border-top-color: #537858; border-radius: 50%; animation: spin 1s linear infinite; }
 .loading-mark span { display: block; }
