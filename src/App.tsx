@@ -1799,7 +1799,31 @@ function AuthLoadingOverlay({ audience }: { audience: 'guest' | 'employee' }) {
 function AuthShatterEffect() {
   return (
     <div className="auth-shatter" aria-hidden="true">
-      {Array.from({ length: 12 }, (_, index) => <i className={`auth-shard auth-shard-${index + 1}`} key={index} />)}
+      {Array.from({ length: 20 }, (_, index) => <i className={`auth-shard auth-shard-${index + 1}`} key={index} />)}
+      <svg className="auth-fracture-lines" viewBox="0 0 1000 1400" preserveAspectRatio="none">
+        <g className="auth-fracture-main">
+          <path pathLength="1" d="M500 700 430 580 380 430 275 340 235 170" />
+          <path pathLength="1" d="M430 580 325 545 210 480 80 460 0 400" />
+          <path pathLength="1" d="M430 580 390 760 300 850 240 1040 115 1210" />
+          <path pathLength="1" d="M390 760 470 900 440 1090 500 1400" />
+          <path pathLength="1" d="M500 700 615 610 690 490 825 420 1000 330" />
+          <path pathLength="1" d="M615 610 660 780 770 860 820 1010 940 1130" />
+          <path pathLength="1" d="M660 780 610 970 680 1150 710 1400" />
+          <path pathLength="1" d="M690 490 650 320 700 170 750 0" />
+          <path pathLength="1" d="M500 700 520 520 490 360 540 200 520 0" />
+          <path pathLength="1" d="M500 700 350 670 200 700 80 660 0 690" />
+        </g>
+        <g className="auth-fracture-fine">
+          <path pathLength="1" d="M380 430 320 400 290 300" />
+          <path pathLength="1" d="M325 545 300 490 230 450" />
+          <path pathLength="1" d="M300 850 230 880 180 970" />
+          <path pathLength="1" d="M470 900 545 960 570 1050" />
+          <path pathLength="1" d="M690 490 755 520 795 590" />
+          <path pathLength="1" d="M770 860 860 830 930 880" />
+          <path pathLength="1" d="M610 970 555 1040 570 1120" />
+          <path pathLength="1" d="M650 320 580 280 560 220" />
+        </g>
+      </svg>
     </div>
   )
 }
