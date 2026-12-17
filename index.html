@@ -14,10 +14,11 @@
       #app-preloader:after{inset:16px;border:1px solid rgba(220,205,174,.13)}
       #app-preloader.app-preloader-hidden{pointer-events:none;opacity:0;visibility:hidden}
       .preloader-ribbons{position:absolute;inset:0;width:100%;height:100%;opacity:.94}
-      .preloader-content{position:relative;z-index:1;display:grid;justify-items:center;gap:21px;width:min(380px,calc(100vw - 56px));padding:48px 30px 42px;clip-path:polygon(0 9%,9% 0,100% 0,100% 90%,90% 100%,0 100%);background:linear-gradient(135deg,rgba(31,67,53,.28),rgba(8,21,15,.53) 52%,rgba(22,52,39,.32));box-shadow:0 25px 80px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.1);-webkit-backdrop-filter:blur(13px) saturate(125%);backdrop-filter:blur(13px) saturate(125%);text-align:center}
-      .preloader-content:before{position:absolute;inset:1px;z-index:-1;background:linear-gradient(145deg,rgba(195,155,97,.8),rgba(218,214,188,.18) 14%,rgba(117,155,121,.38) 52%,rgba(195,155,97,.64));clip-path:polygon(0 9%,9% 0,100% 0,100% 90%,90% 100%,0 100%);content:"";pointer-events:none}
-      .preloader-content:after{position:absolute;inset:2px;z-index:-1;background:radial-gradient(ellipse at 74% 48%,rgba(88,131,91,.25),transparent 58%),linear-gradient(145deg,rgba(19,49,37,.62),rgba(8,20,15,.62));clip-path:polygon(0 9%,9% 0,100% 0,100% 90%,90% 100%,0 100%);content:"";pointer-events:none}
-      .preloader-loader{position:relative;width:146px;height:146px;display:grid;place-items:center;border:1px solid rgba(225,210,177,.32);border-radius:50%;background:radial-gradient(circle,rgba(23,71,61,.18),transparent 72%);box-shadow:0 0 32px rgba(195,155,97,.1),inset 0 0 26px rgba(159,180,139,.08);animation:preloader-rotate 1.15s linear infinite}
+      .preloader-content{position:relative;z-index:1;display:grid;justify-items:center;gap:21px;width:min(380px,calc(100vw - 56px));padding:48px 30px 42px;overflow:hidden;border:1px solid rgba(226,216,190,.48);clip-path:polygon(0 9%,9% 0,100% 0,100% 90%,90% 100%,0 100%);background:radial-gradient(ellipse at 76% 34%,rgba(195,155,97,.13),transparent 47%),linear-gradient(135deg,rgba(34,75,56,.14),rgba(8,21,15,.26) 52%,rgba(25,57,41,.16));box-shadow:0 25px 80px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.2),inset 0 -18px 38px rgba(16,40,33,.12);-webkit-backdrop-filter:blur(8px) saturate(140%);backdrop-filter:blur(8px) saturate(140%);text-align:center}
+      .preloader-content:before{position:absolute;inset:1px;z-index:0;background:linear-gradient(180deg,rgba(255,255,255,.13),transparent 18%,transparent 84%,rgba(195,155,97,.08));clip-path:polygon(0 9%,9% 0,100% 0,100% 90%,90% 100%,0 100%);content:"";pointer-events:none}
+      .preloader-content:after{position:absolute;top:-35%;bottom:-35%;left:-55%;z-index:0;width:48%;background:linear-gradient(90deg,transparent,rgba(244,239,222,.13),transparent);content:"";pointer-events:none;transform:skewX(-19deg);animation:preloader-sheen 5.5s ease-in-out infinite}
+      .preloader-loader,.preloader-wordmark,.preloader-status{position:relative;z-index:1}
+      .preloader-loader{position:relative;width:146px;height:146px;display:grid;place-items:center;border:1px solid rgba(225,210,177,.32);border-radius:50%;background:radial-gradient(circle,rgba(23,71,61,.12),transparent 72%);box-shadow:0 0 32px rgba(195,155,97,.1),inset 0 0 26px rgba(159,180,139,.08);animation:preloader-rotate 1.15s linear infinite}
       .preloader-loader:before,.preloader-loader:after{position:absolute;border-radius:50%;content:""}
       .preloader-loader:before{inset:-1px;border:1px solid transparent;border-top:1px solid var(--preloader-gold);border-right:1px solid rgba(195,155,97,.38)}
       .preloader-loader:after{inset:10px;border:1px solid rgba(195,155,97,.24)}
@@ -26,8 +27,9 @@
       .preloader-status{margin:0;color:rgba(237,232,218,.74);font:400 16px/1.5 "DM Sans",sans-serif;letter-spacing:1.6px}
       @keyframes preloader-rotate{to{transform:rotate(360deg)}}
       @keyframes preloader-counter-rotate{to{transform:rotate(-360deg)}}
+      @keyframes preloader-sheen{0%,18%{transform:translateX(0) skewX(-19deg);opacity:0}32%{opacity:1}68%{transform:translateX(455%) skewX(-19deg);opacity:0}100%{transform:translateX(455%) skewX(-19deg);opacity:0}}
       @media(max-width:480px){#app-preloader:after{inset:9px}.preloader-content{width:calc(100vw - 48px);padding:40px 22px 35px}.preloader-loader{width:126px;height:126px}}
-      @media(prefers-reduced-motion:reduce){#app-preloader{transition:none}.preloader-loader,.preloader-monogram{animation:none}}
+      @media(prefers-reduced-motion:reduce){#app-preloader{transition:none}.preloader-loader,.preloader-monogram,.preloader-content:after{animation:none}}
     </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -50,9 +52,10 @@
             <stop offset="1" stop-color="#102821" />
           </linearGradient>
           <linearGradient id="ribbon-silver" x1="0" y1="0" x2="1" y2="0">
-            <stop stop-color="#111711" />
-            <stop offset=".48" stop-color="#a79a7b" />
-            <stop offset=".56" stop-color="#27362a" />
+            <stop stop-color="#090e0a" />
+            <stop offset=".36" stop-color="#1b2b20" />
+            <stop offset=".48" stop-color="#45543c" />
+            <stop offset=".56" stop-color="#18281d" />
             <stop offset="1" stop-color="#050805" />
           </linearGradient>
           <linearGradient id="ribbon-gold" x1="0" y1="0" x2="1" y2="1">
@@ -69,8 +72,8 @@
         <path d="M-130 360 C170 240 365 470 650 445 S1100 250 1320 355 S1570 510 1770 370" fill="none" stroke="#78926e" stroke-width="23" opacity=".3" filter="url(#ribbon-glow)" />
         <path d="M-130 360 C170 240 365 470 650 445 S1100 250 1320 355 S1570 510 1770 370" fill="none" stroke="url(#ribbon-steel)" stroke-width="104" />
         <path d="M-130 360 C170 240 365 470 650 445 S1100 250 1320 355 S1570 510 1770 370" fill="none" stroke="url(#ribbon-gold)" stroke-width="5" opacity=".82" />
-        <path d="M-180 795 C110 590 310 680 520 825 S900 1000 1130 820 S1490 555 1780 685" fill="none" stroke="url(#ribbon-silver)" stroke-width="170" />
-        <path d="M-180 795 C110 590 310 680 520 825 S900 1000 1130 820 S1490 555 1780 685" fill="none" stroke="#7ca0b4" stroke-width="3" opacity=".5" />
+        <path d="M-180 795 C110 590 310 680 520 825 S900 1000 1130 820 S1490 555 1780 685" fill="none" stroke="url(#ribbon-silver)" stroke-width="145" />
+        <path d="M-180 795 C110 590 310 680 520 825 S900 1000 1130 820 S1490 555 1780 685" fill="none" stroke="#73836b" stroke-width="3" opacity=".48" />
         <path d="M-120 565 C200 455 420 710 730 690 S1220 485 1730 590" fill="none" stroke="#c39b61" stroke-width="30" opacity=".23" filter="url(#ribbon-glow)" />
         <path d="M-120 565 C200 455 420 710 730 690 S1220 485 1730 590" fill="none" stroke="url(#ribbon-gold)" stroke-width="5" opacity=".76" />
       </svg>
