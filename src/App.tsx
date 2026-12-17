@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type UIEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type UIEvent } from 'react'
 import {
-  ArrowDownLeft, ArrowRight, ArrowUpRight, Bath, Bell, BedDouble, BriefcaseBusiness, CarFront,
+  ArrowDownLeft, ArrowRight, ArrowUpRight, Bath, Bell, BedDouble, BriefcaseBusiness, CarFront, Eye, EyeOff,
   CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Clock3, Coffee, CreditCard,
   Building2, Ellipsis, ExternalLink, Facebook, FileBarChart, Filter, Globe2, Headphones, House,
   Instagram, Images, LayoutDashboard, Linkedin, LogOut, Mail, MapPin, Menu, MessageCircle, Newspaper, ParkingCircle, PhoneCall, Plus, Search, Settings2, Shirt,
@@ -1676,6 +1676,43 @@ function AuthScreen({ portal, onSignedIn, onBack }: { portal: AuthPortal; onSign
     : <EmployeeAuthScreen onSignedIn={onSignedIn} onBack={onBack} />
 }
 
+function PasswordField({ label, value, onChange, minLength }: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  minLength?: number
+}) {
+  const inputId = useId()
+  const [visible, setVisible] = useState(false)
+
+  return (
+    <div className="auth-password-control">
+      <label htmlFor={inputId}>{label}</label>
+      <span className="auth-password-field">
+        <input
+          id={inputId}
+          className="auth-password-input"
+          type={visible ? 'text' : 'password'}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          autoComplete="current-password"
+          minLength={minLength}
+          required
+        />
+        <button
+          className="auth-password-toggle"
+          type="button"
+          aria-label={visible ? 'Hide password' : 'Show password'}
+          aria-pressed={visible}
+          onClick={() => setVisible((current) => !current)}
+        >
+          {visible ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+        </button>
+      </span>
+    </div>
+  )
+}
+
 function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session) => void; onBack: () => void }) {
   const [resetMode, setResetMode] = useState(false)
   const [email, setEmail] = useState('')
@@ -1750,7 +1787,7 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
         {!supabase && <div className="auth-notice" role="status">Guest access is unavailable until this hotel connects its secure account service.</div>}
         <form onSubmit={submit}>
           <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required /></label>
-          {!resetMode && <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" minLength={8} required /></label>}
+          {!resetMode && <PasswordField label="Password" value={password} onChange={setPassword} minLength={8} />}
           {!resetMode && <button className="auth-inline-link" type="button" onClick={() => { setResetMode(true); setError(''); setNotice('') }}>Forgot your password?</button>}
           {error && <div className="auth-error" role="alert">{error}</div>}
           {notice && <div className="auth-notice" role="status">{notice}</div>}
@@ -1861,7 +1898,7 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
       <div className="auth-switch">Already authorized? <button type="button" onClick={() => { setApplicationOpen(false); setError(''); setNotice('') }}>Return to employee sign-in</button></div>
     </form> : <form onSubmit={submit}>
       <label>Work email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" maxLength={254} required /></label>
-      {mode === 'password' && <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>}
+      {mode === 'password' && <PasswordField label="Password" value={password} onChange={setPassword} />}
       {mode === 'otp' && <label>One-time verification code<input value={otp} onChange={(event) => setOtp(event.target.value.replace(/\s/g, ''))} inputMode="numeric" autoComplete="one-time-code" maxLength={12} required /></label>}
       {mode === 'password' && <button className="auth-inline-link" type="button" onClick={() => { setMode('reset'); setError(''); setNotice('') }}>Forgot your password?</button>}
       {error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}

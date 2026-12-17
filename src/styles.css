@@ -1404,6 +1404,12 @@ a { color: inherit; }
 .auth-card form { display: grid; gap: 12px; }
 .auth-card label { display: grid; gap: 6px; color: #676d63; font-size: 11.18px; font-weight: 600; }
 .auth-card input { height: 38px; padding: 0 10px; border: 1px solid #e4e1d8; border-radius: 5px; background: #fffefa; color: #3c463d; font-size: 12.42px; }
+.auth-password-control { display: grid; gap: 6px; }
+.auth-password-field { position: relative; display: flex; align-items: center; }
+.auth-card .auth-password-input { width: 100%; padding-right: 42px; }
+.auth-password-toggle { position: absolute; right: 4px; display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 4px; background: transparent; color: #667366; cursor: pointer; }
+.auth-password-toggle:hover { background: #eef2eb; color: var(--forest); }
+.auth-password-toggle:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
 .auth-submit { width: 100%; min-height: 39px; margin-top: 5px; }
 .auth-submit:disabled { cursor: wait; opacity: .7; }
 .auth-switch { margin-top: 17px; color: #858980; text-align: center; font-size: 11.18px; }
