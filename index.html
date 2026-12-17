@@ -8,18 +8,24 @@
     <meta name="description" content="Discover thoughtful stays, considered rooms, and a quieter kind of luxury at The Velvet House in Lagos." />
     <title>The Velvet House | A quieter kind of luxury</title>
     <style>
-      #app-preloader{--preloader-gold:#aa8453;position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#fffefa;color:#173a30;opacity:1;visibility:visible;transition:opacity .55s ease,visibility .55s ease}
+      #app-preloader{--preloader-blue:#31c4ff;position:fixed;inset:0;z-index:9999;display:grid;place-items:center;overflow:hidden;background:radial-gradient(ellipse at 54% 50%,rgba(0,91,144,.2),transparent 50%),linear-gradient(145deg,#020509,#080d14 52%,#030609);color:#eff9ff;opacity:1;visibility:visible;transition:opacity .55s ease,visibility .55s ease}
+      #app-preloader:before,#app-preloader:after{position:absolute;inset:0;content:"";pointer-events:none}
+      #app-preloader:before{background:radial-gradient(ellipse at 18% 40%,rgba(0,151,226,.18),transparent 27%),radial-gradient(ellipse at 82% 61%,rgba(0,113,199,.17),transparent 29%);filter:blur(24px)}
+      #app-preloader:after{inset:16px;border:1px solid rgba(126,205,245,.1)}
       #app-preloader.app-preloader-hidden{pointer-events:none;opacity:0;visibility:hidden}
-      .preloader-content{display:grid;justify-items:center;gap:29px;text-align:center}
-      .preloader-loader{position:relative;width:146px;height:146px;display:grid;place-items:center;border:1px solid rgba(23,58,48,.13);border-radius:50%;animation:preloader-rotate 1.15s linear infinite}
+      .preloader-ribbons{position:absolute;inset:0;width:100%;height:100%;opacity:.94}
+      .preloader-content{position:relative;z-index:1;display:grid;justify-items:center;gap:21px;width:min(380px,calc(100vw - 56px));padding:48px 30px 42px;border:1px solid rgba(132,207,244,.42);border-radius:24px;background:radial-gradient(ellipse at 50% 30%,rgba(18,115,164,.3),transparent 65%),linear-gradient(145deg,rgba(46,111,147,.31),rgba(7,22,36,.68) 54%,rgba(10,36,55,.52));box-shadow:0 0 1px 1px rgba(67,183,238,.12),0 0 36px rgba(0,145,220,.2),0 28px 90px rgba(0,0,0,.7),inset 0 1px 0 rgba(222,246,255,.22),inset 0 -18px 38px rgba(0,69,117,.18);backdrop-filter:blur(24px) saturate(145%);-webkit-backdrop-filter:blur(24px) saturate(145%);text-align:center}
+      .preloader-content:before{position:absolute;inset:8px;border:1px solid rgba(116,204,245,.12);border-radius:18px;content:"";pointer-events:none}
+      .preloader-loader{position:relative;width:146px;height:146px;display:grid;place-items:center;border:1px solid rgba(153,219,249,.25);border-radius:50%;box-shadow:0 0 32px rgba(0,168,242,.12),inset 0 0 26px rgba(31,157,218,.08);animation:preloader-rotate 1.15s linear infinite}
       .preloader-loader:before,.preloader-loader:after{position:absolute;border-radius:50%;content:""}
-      .preloader-loader:before{inset:-1px;border:1px solid transparent;border-top:1px solid var(--preloader-gold);border-right:1px solid #aa84535c}
-      .preloader-loader:after{inset:10px;border:1px solid rgba(170,132,83,.19)}
-      .preloader-monogram{color:var(--preloader-gold);font:400 56px/1 "Bodoni MT","Bodoni 72","Bodoni",Didot,serif;animation:preloader-counter-rotate 1.15s linear infinite}
-      .preloader-wordmark{margin:10px 0 0;color:#173a30;font:400 18px/1.5 "Bodoni MT","Bodoni 72","Bodoni",Didot,serif;letter-spacing:4.2px;text-transform:uppercase}
-      .preloader-status{margin:0;color:#77796e;font:400 22px/1.5 "Bodoni MT","Bodoni 72","Bodoni",Didot,serif;letter-spacing:1.3px}
+      .preloader-loader:before{inset:-1px;border:1px solid transparent;border-top:1px solid var(--preloader-blue);border-right:1px solid rgba(49,196,255,.36)}
+      .preloader-loader:after{inset:10px;border:1px solid rgba(49,196,255,.23)}
+      .preloader-monogram{color:#a7e8ff;text-shadow:0 0 20px rgba(49,196,255,.56);font:400 56px/1 "Bodoni MT","Bodoni 72","Bodoni",Didot,serif;animation:preloader-counter-rotate 1.15s linear infinite}
+      .preloader-wordmark{margin:10px 0 0;color:#f0f9ff;font:400 18px/1.5 "Bodoni MT","Bodoni 72","Bodoni",Didot,serif;letter-spacing:4.2px;text-transform:uppercase;text-shadow:0 1px 16px rgba(99,197,245,.3)}
+      .preloader-status{margin:0;color:rgba(222,240,250,.72);font:400 16px/1.5 "DM Sans",sans-serif;letter-spacing:1.6px}
       @keyframes preloader-rotate{to{transform:rotate(360deg)}}
       @keyframes preloader-counter-rotate{to{transform:rotate(-360deg)}}
+      @media(max-width:480px){#app-preloader:after{inset:9px}.preloader-content{width:calc(100vw - 48px);padding:40px 22px 35px}.preloader-loader{width:126px;height:126px}}
       @media(prefers-reduced-motion:reduce){#app-preloader{transition:none}.preloader-loader,.preloader-monogram{animation:none}}
     </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -28,6 +34,40 @@
   </head>
   <body>
     <div id="app-preloader" role="status" aria-live="polite" aria-label="Loading Velvet Compass">
+      <svg class="preloader-ribbons" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="ribbon-steel" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#03080e" />
+            <stop offset=".28" stop-color="#263642" />
+            <stop offset=".44" stop-color="#07111a" />
+            <stop offset=".7" stop-color="#152a38" />
+            <stop offset="1" stop-color="#03070c" />
+          </linearGradient>
+          <linearGradient id="ribbon-blue" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#0875a9" />
+            <stop offset=".48" stop-color="#28c4ff" />
+            <stop offset="1" stop-color="#064267" />
+          </linearGradient>
+          <linearGradient id="ribbon-silver" x1="0" y1="0" x2="1" y2="0">
+            <stop stop-color="#101820" />
+            <stop offset=".48" stop-color="#7c8b93" />
+            <stop offset=".56" stop-color="#1b2b35" />
+            <stop offset="1" stop-color="#05090e" />
+          </linearGradient>
+          <filter id="ribbon-glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="13" />
+          </filter>
+        </defs>
+        <path d="M-180 170 C170 20 390 120 625 265 S1050 390 1300 205 S1580 100 1790 155" fill="none" stroke="url(#ribbon-steel)" stroke-width="150" />
+        <path d="M-180 170 C170 20 390 120 625 265 S1050 390 1300 205 S1580 100 1790 155" fill="none" stroke="url(#ribbon-blue)" stroke-width="8" opacity=".8" />
+        <path d="M-130 360 C170 240 365 470 650 445 S1100 250 1320 355 S1570 510 1770 370" fill="none" stroke="#24bfff" stroke-width="23" opacity=".36" filter="url(#ribbon-glow)" />
+        <path d="M-130 360 C170 240 365 470 650 445 S1100 250 1320 355 S1570 510 1770 370" fill="none" stroke="url(#ribbon-steel)" stroke-width="104" />
+        <path d="M-130 360 C170 240 365 470 650 445 S1100 250 1320 355 S1570 510 1770 370" fill="none" stroke="url(#ribbon-blue)" stroke-width="5" opacity=".82" />
+        <path d="M-180 795 C110 590 310 680 520 825 S900 1000 1130 820 S1490 555 1780 685" fill="none" stroke="url(#ribbon-silver)" stroke-width="170" />
+        <path d="M-180 795 C110 590 310 680 520 825 S900 1000 1130 820 S1490 555 1780 685" fill="none" stroke="#7ca0b4" stroke-width="3" opacity=".5" />
+        <path d="M-120 565 C200 455 420 710 730 690 S1220 485 1730 590" fill="none" stroke="#159fe0" stroke-width="30" opacity=".34" filter="url(#ribbon-glow)" />
+        <path d="M-120 565 C200 455 420 710 730 690 S1220 485 1730 590" fill="none" stroke="url(#ribbon-blue)" stroke-width="7" opacity=".88" />
+      </svg>
       <div class="preloader-content">
         <span class="preloader-loader" aria-hidden="true"><span class="preloader-monogram">V</span></span>
         <p class="preloader-wordmark">Velvet Compass</p>
