@@ -1709,6 +1709,349 @@ function getAuthFailureMessage(error: unknown, action: 'sign-in' | 'verification
   return 'Sign-in could not be completed securely. Check your connection and try again.'
 }
 
+function waitForAuthSuccessAnimation() {
+  const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 80 : 760
+  return new Promise<void>((resolve) => window.setTimeout(resolve, duration))
+}
+
+function AuthSuccessOverlay({ audience }: { audience: 'guest' | 'employee' }) {
+  return (
+    <div className="auth-result-overlay" role="status" aria-live="polite">
+      <div className="auth-success-mark"><Check size={27} aria-hidden="true" /></div>
+      <strong>Identity verified</strong>
+      <span>{audience === 'guest' ? 'Opening your guest account…' : 'Opening your team workspace…'}</span>
+      <i className="auth-success-progress" aria-hidden="true" />
+    </div>
+  )
+}
+
+function AuthLoadingOverlay({ audience }: { audience: 'guest' | 'employee' }) {
+  return (
+    <div className="auth-result-overlay auth-loading-overlay" role="status" aria-live="polite">
+      <div className="auth-loading-mark"><ShieldCheck size={25} aria-hidden="true" /></div>
+      <strong>Verifying securely</strong>
+      <span>{audience === 'guest' ? 'Confirming your guest account…' : 'Confirming your team access…'}</span>
+      <i className="auth-success-progress" aria-hidden="true" />
+    </div>
+  )
+}
+
+function setInlineComputedStyles(source: Element, target: Element) {
+  const computed = window.getComputedStyle(source)
+  const fontFamily = /\bserif\b/i.test(computed.fontFamily)
+    ? 'Georgia, "Times New Roman", serif'
+    : 'Arial, Helvetica, sans-serif'
+  let style = ''
+  for (const property of computed) {
+    style += `${property}:${computed.getPropertyValue(property)};`
+  }
+  style += `font-family:${fontFamily};`
+  target.setAttribute('style', style)
+}
+
+function cloneAuthNode(source: Node): Node {
+  if (!(source instanceof Element)) return source.cloneNode(true)
+
+  const clone = source.cloneNode(false) as Element
+  setInlineComputedStyles(source, clone)
+
+  if (source.classList.contains('auth-page')) {
+    const before = window.getComputedStyle(source, '::before')
+    if (before.content !== 'none' && before.content !== 'normal') {
+      const pseudo = document.createElement('span')
+      const style = window.getComputedStyle(source, '::before')
+      for (const property of style) pseudo.style.setProperty(property, style.getPropertyValue(property))
+      pseudo.setAttribute('aria-hidden', 'true')
+      clone.appendChild(pseudo)
+    }
+  }
+
+  for (const child of Array.from(source.childNodes)) clone.appendChild(cloneAuthNode(child))
+
+  if (source instanceof HTMLInputElement && clone instanceof HTMLInputElement) {
+    const secretInput = source.type === 'password'
+      || source.classList.contains('auth-password-input')
+      || source.autocomplete === 'one-time-code'
+    clone.value = secretInput ? '••••••••' : source.value
+    clone.setAttribute('value', clone.value)
+  } else if (source instanceof HTMLTextAreaElement && clone instanceof HTMLTextAreaElement) {
+    clone.value = source.value
+    clone.textContent = source.value
+  } else if (source instanceof HTMLSelectElement && clone instanceof HTMLSelectElement) {
+    clone.value = source.value
+    for (const [index, option] of Array.from(clone.options).entries()) {
+      if (source.options[index]?.selected) option.setAttribute('selected', '')
+      else option.removeAttribute('selected')
+    }
+  }
+
+  if (source.classList.contains('auth-page')) {
+    const after = window.getComputedStyle(source, '::after')
+    if (after.content !== 'none' && after.content !== 'normal') {
+      const pseudo = document.createElement('span')
+      for (const property of after) pseudo.style.setProperty(property, after.getPropertyValue(property))
+      pseudo.setAttribute('aria-hidden', 'true')
+      clone.appendChild(pseudo)
+    }
+  }
+
+  return clone
+}
+
+async function captureAuthScreen(): Promise<Blob | null> {
+  const authPage = document.querySelector<HTMLElement>('.auth-page')
+  if (!authPage) return null
+
+  const width = Math.max(1, Math.ceil(window.innerWidth))
+  const height = Math.max(1, Math.ceil(window.innerHeight))
+  const clone = cloneAuthNode(authPage) as HTMLElement
+  clone.style.setProperty('position', 'fixed', 'important')
+  clone.style.setProperty('inset', '0', 'important')
+  clone.style.setProperty('width', `${width}px`, 'important')
+  clone.style.setProperty('height', `${height}px`, 'important')
+  clone.style.setProperty('min-height', `${height}px`, 'important')
+  clone.style.setProperty('overflow', 'hidden', 'important')
+  clone.style.setProperty('animation', 'none', 'important')
+  clone.style.setProperty('transform', 'none', 'important')
+
+  try {
+    const sourceImages = Array.from(authPage.querySelectorAll('img'))
+    const clonedImages = Array.from(clone.querySelectorAll('img'))
+    await Promise.all(sourceImages.map(async (source, index) => {
+      const sourceUrl = new URL(source.currentSrc || source.src, window.location.href)
+      if (sourceUrl.origin !== window.location.origin) {
+        throw new Error('The login screen contains an image from an unsupported origin.')
+      }
+
+      const response = await fetch(sourceUrl, { credentials: 'same-origin' })
+      if (!response.ok) throw new Error(`Could not load a login screen image (${response.status}).`)
+      const imageBlob = await response.blob()
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => typeof reader.result === 'string'
+          ? resolve(reader.result)
+          : reject(new Error('Could not encode a login screen image.'))
+        reader.onerror = () => reject(reader.error ?? new Error('Could not read a login screen image.'))
+        reader.readAsDataURL(imageBlob)
+      })
+      if (!clonedImages[index]) throw new Error('A login screen image could not be matched to its snapshot.')
+      clonedImages[index].src = dataUrl
+    }))
+  } catch (error) {
+    console.error('Could not prepare login screen images for the failure animation.', error)
+    return null
+  }
+
+  const wrapper = document.createElement('div')
+  wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml')
+  wrapper.setAttribute('style', `width:${width}px;height:${height}px;overflow:hidden`)
+  const pseudoStyles = document.createElement('style')
+  pseudoStyles.textContent = '.auth-page::before,.auth-page::after{display:none!important}'
+  wrapper.appendChild(pseudoStyles)
+  clone.classList.remove('auth-page-failed')
+  clone.querySelector('.auth-card-failed')?.classList.remove('auth-card-failed')
+  clone.querySelectorAll('.auth-error').forEach((message) => message.remove())
+  wrapper.appendChild(clone)
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${new XMLSerializer().serializeToString(wrapper)}</foreignObject></svg>`
+  return new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+}
+
+function clipVoronoiCell(polygon: Array<[number, number]>, point: [number, number], other: [number, number]) {
+  const [x, y] = point
+  const [otherX, otherY] = other
+  const normalX = 2 * (otherX - x)
+  const normalY = 2 * (otherY - y)
+  const limit = otherX * otherX + otherY * otherY - x * x - y * y
+  const clipped: Array<[number, number]> = []
+
+  for (let index = 0; index < polygon.length; index += 1) {
+    const start = polygon[index]
+    const end = polygon[(index + 1) % polygon.length]
+    const startDistance = normalX * start[0] + normalY * start[1] - limit
+    const endDistance = normalX * end[0] + normalY * end[1] - limit
+    const startInside = startDistance <= 0
+    const endInside = endDistance <= 0
+
+    if (startInside) clipped.push(start)
+    if (startInside !== endInside) {
+      const ratio = startDistance / (startDistance - endDistance)
+      clipped.push([
+        start[0] + (end[0] - start[0]) * ratio,
+        start[1] + (end[1] - start[1]) * ratio,
+      ])
+    }
+  }
+
+  return clipped
+}
+
+function createGlassFragments(width: number, height: number) {
+  const columns = Math.max(8, Math.ceil(width / 110))
+  const rows = Math.max(9, Math.ceil(height / 110))
+  const cellWidth = width / columns
+  const cellHeight = height / rows
+  const points: Array<[number, number]> = []
+
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      points.push([
+        (column + 0.5 + (Math.random() - 0.5) * 0.7) * cellWidth,
+        (row + 0.5 + (Math.random() - 0.5) * 0.7) * cellHeight,
+      ])
+    }
+  }
+
+  return points.map((point) => {
+    let polygon: Array<[number, number]> = [[0, 0], [width, 0], [width, height], [0, height]]
+    for (const other of points) {
+      if (other !== point) polygon = clipVoronoiCell(polygon, point, other)
+      if (polygon.length === 0) break
+    }
+
+    const center = polygon.reduce<[number, number]>((total, vertex) => [
+      total[0] + vertex[0] / polygon.length,
+      total[1] + vertex[1] / polygon.length,
+    ], [0, 0])
+    return { polygon, center, spin: (Math.random() - 0.5) * 1.3, drift: (Math.random() - 0.5) * 54 }
+  }).filter((fragment) => fragment.polygon.length >= 3)
+}
+
+function AuthShatterEffect({ snapshot, onStart, onComplete }: { snapshot: Blob | null; onStart: () => void; onComplete: () => void }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const onStartRef = useRef(onStart)
+  const onCompleteRef = useRef(onComplete)
+  onStartRef.current = onStart
+  onCompleteRef.current = onComplete
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !context || !snapshot) {
+      if (!context) console.error('The sign-in failure animation could not initialize its canvas.')
+      if (!snapshot) console.error('The sign-in failure animation could not capture the login screen.')
+      onCompleteRef.current()
+      return
+    }
+
+    const snapshotUrl = URL.createObjectURL(snapshot)
+    let frame = 0
+    let completed = false
+    const width = Math.max(1, window.innerWidth)
+    const height = Math.max(1, window.innerHeight)
+    const scale = Math.min(window.devicePixelRatio || 1, 2)
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const duration = reducedMotion ? 180 : 1450
+    const fragments = createGlassFragments(width, height)
+    const image = new Image()
+    canvas.width = Math.round(width * scale)
+    canvas.height = Math.round(height * scale)
+    canvas.style.width = `${width}px`
+    canvas.style.height = `${height}px`
+    context.setTransform(scale, 0, 0, scale, 0, 0)
+
+    const finish = () => {
+      if (completed) return
+      completed = true
+      if (frame) window.cancelAnimationFrame(frame)
+      URL.revokeObjectURL(snapshotUrl)
+      onCompleteRef.current()
+    }
+
+    image.onerror = () => {
+      console.error('The captured sign-in screen could not be decoded for the failure animation.')
+      finish()
+    }
+    image.onload = () => {
+      onStartRef.current()
+      const start = performance.now()
+      const originX = width / 2
+      const originY = height / 2
+
+      const draw = (now: number) => {
+        const progress = Math.min(1, (now - start) / duration)
+        const launch = Math.max(0, Math.min(1, (progress - 0.08) / 0.92))
+        const eased = 1 - (1 - launch) ** 3
+        context.clearRect(0, 0, width, height)
+        context.fillStyle = '#f6f5ef'
+        context.fillRect(0, 0, width, height)
+
+        for (const fragment of fragments) {
+          const [centerX, centerY] = fragment.center
+          const directionX = centerX - originX
+          const directionY = centerY - originY
+          const distance = Math.hypot(directionX, directionY) || 1
+          const force = (reducedMotion ? 44 : 155) * eased
+          const translateX = directionX / distance * force + fragment.drift * eased
+          const translateY = directionY / distance * force + 90 * launch * launch
+          const rotation = fragment.spin * eased
+          const fade = 1 - Math.max(0, Math.min(1, (progress - 0.66) / 0.34))
+
+          context.save()
+          context.globalAlpha = fade
+          context.translate(centerX + translateX, centerY + translateY)
+          context.rotate(rotation)
+          context.shadowColor = 'rgba(27, 55, 43, 0.28)'
+          context.shadowBlur = 13 * fade
+          context.shadowOffsetX = 1
+          context.shadowOffsetY = 8 * fade
+          context.beginPath()
+          fragment.polygon.forEach(([x, y], index) => {
+            const localX = x - centerX
+            const localY = y - centerY
+            if (index === 0) context.moveTo(localX, localY)
+            else context.lineTo(localX, localY)
+          })
+          context.closePath()
+          context.shadowColor = 'rgba(27, 55, 43, 0.38)'
+          context.shadowBlur = 12 * fade
+          context.shadowOffsetX = 1
+          context.shadowOffsetY = 7 * fade
+          context.strokeStyle = `rgba(27, 55, 43, ${0.22 * fade})`
+          context.lineWidth = 2
+          context.stroke()
+          context.shadowColor = 'transparent'
+          context.shadowBlur = 0
+          context.clip()
+          context.drawImage(image, -centerX, -centerY, width, height)
+          context.strokeStyle = `rgba(255, 255, 255, ${0.5 * fade})`
+          context.lineWidth = 1
+          context.stroke()
+          context.restore()
+        }
+
+        if (progress < 1) frame = window.requestAnimationFrame(draw)
+        else finish()
+      }
+
+      frame = window.requestAnimationFrame(draw)
+    }
+    image.src = snapshotUrl
+
+    return () => {
+      completed = true
+      if (frame) window.cancelAnimationFrame(frame)
+      image.onload = null
+      image.onerror = null
+      URL.revokeObjectURL(snapshotUrl)
+    }
+  }, [snapshot])
+
+  return <canvas className="auth-shatter-canvas" ref={canvasRef} aria-hidden="true" />
+}
+
+function AuthSuccessScreen({ audience }: { audience: 'guest' | 'employee' }) {
+  return (
+    <main className="auth-page">
+      <div className="auth-card auth-transition-card">
+        <img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" />
+        <div className="auth-eyebrow">SECURE HOTEL ACCESS</div>
+        <AuthSuccessOverlay audience={audience} />
+      </div>
+    </main>
+  )
+}
+
 function PasswordField({ label, value, onChange, minLength, disabled = false }: {
   label: string
   value: string
@@ -1750,116 +2093,69 @@ function PasswordField({ label, value, onChange, minLength, disabled = false }: 
 }
 
 function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session) => void; onBack: () => void }) {
+  const authSnapshot = useRef<Blob | null>(null)
+  const submitLock = useRef(false)
   const [resetMode, setResetMode] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<'idle' | 'verifying' | 'shattering' | 'error' | 'success'>('idle')
+  const [shatterReady, setShatterReady] = useState(false)
+
+  useEffect(() => () => {
+    authSnapshot.current = null
+  }, [])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (submitLock.current) return
     if (!supabase) {
       setError('Secure sign-in is unavailable because this hotel has not connected its authentication service yet.')
       return
     }
+    submitLock.current = true
+    authSnapshot.current = null
+    setShatterReady(false)
+    const snapshotPromise = resetMode ? Promise.resolve(null) : captureAuthScreen()
     setBusy(true)
+    setFeedback(resetMode ? 'idle' : 'verifying')
     setError('')
     setNotice('')
     try {
+      authSnapshot.current = await snapshotPromise
       if (resetMode) {
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${window.location.origin}/` })
-function waitForAuthSuccessAnimation() {
-  const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 80 : 760
-  return new Promise<void>((resolve) => window.setTimeout(resolve, duration))
-}
-
-function AuthSuccessOverlay({ audience }: { audience: 'guest' | 'employee' }) {
-  return (
-    <div className="auth-result-overlay" role="status" aria-live="polite">
-      <div className="auth-success-mark"><Check size={27} aria-hidden="true" /></div>
-      <strong>Identity verified</strong>
-      <span>{audience === 'guest' ? 'Opening your guest account…' : 'Opening your team workspace…'}</span>
-      <i className="auth-success-progress" aria-hidden="true" />
-    </div>
-  )
-}
-
-function AuthLoadingOverlay({ audience }: { audience: 'guest' | 'employee' }) {
-  return (
-    <div className="auth-result-overlay auth-loading-overlay" role="status" aria-live="polite">
-      <div className="auth-loading-mark"><ShieldCheck size={25} aria-hidden="true" /></div>
-      <strong>Verifying securely</strong>
-      <span>{audience === 'guest' ? 'Confirming your guest account…' : 'Confirming your team access…'}</span>
-      <i className="auth-success-progress" aria-hidden="true" />
-    </div>
-  )
-}
-
-function AuthShatterEffect() {
-  return (
-    <div className="auth-shatter" aria-hidden="true">
-      {Array.from({ length: 20 }, (_, index) => <i className={`auth-shard auth-shard-${index + 1}`} key={index} />)}
-      <svg className="auth-fracture-lines" viewBox="0 0 1000 1400" preserveAspectRatio="none">
-        <g className="auth-fracture-main">
-          <path pathLength="1" d="M500 700 430 580 380 430 275 340 235 170" />
-          <path pathLength="1" d="M430 580 325 545 210 480 80 460 0 400" />
-          <path pathLength="1" d="M430 580 390 760 300 850 240 1040 115 1210" />
-          <path pathLength="1" d="M390 760 470 900 440 1090 500 1400" />
-          <path pathLength="1" d="M500 700 615 610 690 490 825 420 1000 330" />
-          <path pathLength="1" d="M615 610 660 780 770 860 820 1010 940 1130" />
-          <path pathLength="1" d="M660 780 610 970 680 1150 710 1400" />
-          <path pathLength="1" d="M690 490 650 320 700 170 750 0" />
-          <path pathLength="1" d="M500 700 520 520 490 360 540 200 520 0" />
-          <path pathLength="1" d="M500 700 350 670 200 700 80 660 0 690" />
-        </g>
-        <g className="auth-fracture-fine">
-          <path pathLength="1" d="M380 430 320 400 290 300" />
-          <path pathLength="1" d="M325 545 300 490 230 450" />
-          <path pathLength="1" d="M300 850 230 880 180 970" />
-          <path pathLength="1" d="M470 900 545 960 570 1050" />
-          <path pathLength="1" d="M690 490 755 520 795 590" />
-          <path pathLength="1" d="M770 860 860 830 930 880" />
-          <path pathLength="1" d="M610 970 555 1040 570 1120" />
-          <path pathLength="1" d="M650 320 580 280 560 220" />
-        </g>
-      </svg>
-    </div>
-  )
-}
-
-function AuthSuccessScreen({ audience }: { audience: 'guest' | 'employee' }) {
-  return (
-    <main className="auth-page">
-      <div className="auth-card auth-transition-card">
-        <img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" />
-        <div className="auth-eyebrow">SECURE HOTEL ACCESS</div>
-        <AuthSuccessOverlay audience={audience} />
-      </div>
-    </main>
-  )
-}
-
         if (resetError) throw resetError
         setNotice('If a guest account exists for this email, a secure password-reset link is on its way.')
       } else {
         const { data, error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
         if (signInError) throw signInError
         if (!data.session) {
+          authSnapshot.current = null
+          setFeedback('idle')
           setNotice('Your sign-in needs one more step. Confirm your email or use a secure sign-in link.')
           return
         }
+        authSnapshot.current = null
+        setPassword('')
+        setFeedback('success')
+        await waitForAuthSuccessAnimation()
         onSignedIn(data.session)
       }
     } catch (requestError) {
       if (!resetMode) setPassword('')
       setError(getAuthFailureMessage(requestError, resetMode ? 'reset' : 'sign-in'))
+      if (!resetMode) setFeedback('shattering')
     } finally {
+      submitLock.current = false
       setBusy(false)
     }
   }
 
   async function sendSignInLink() {
+    setFeedback('idle')
     if (!supabase) {
       setError('Secure sign-in is unavailable because this hotel has not connected its authentication service.')
       return
@@ -1889,8 +2185,8 @@ function AuthSuccessScreen({ audience }: { audience: 'guest' | 'employee' }) {
   }
 
   return (
-    <main className={`auth-page${feedback === 'error' ? ' auth-page-failed' : ''}`}>
-      <div className={`auth-card guest-auth-card${feedback === 'error' ? ' auth-card-failed' : ''}`}>
+    <main className={`auth-page${feedback === 'error' ? ' auth-page-failed' : ''}${feedback === 'shattering' && shatterReady ? ' auth-page-shattering' : ''}`}>
+      <div className="auth-card guest-auth-card">
         <img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" />
         <div className="auth-eyebrow">YOUR STAY, THOUGHTFULLY CONNECTED</div>
         <h1>{resetMode ? 'Reset your password.' : 'Welcome back.'}</h1>
@@ -1909,12 +2205,17 @@ function AuthSuccessScreen({ audience }: { audience: 'guest' | 'employee' }) {
         {resetMode && <div className="auth-switch">Remembered your password? <button onClick={() => { setResetMode(false); setFeedback('idle'); setError(''); setNotice('') }}>Return to sign in</button></div>}
         <div className="auth-security"><ShieldCheck size={14} /> Hotel-created accounts are linked to your confirmed reservation email.</div>
         <button className="auth-back" onClick={onBack}>Return to the hotel website</button>
+        {feedback === 'verifying' && <AuthLoadingOverlay audience="guest" />}
+        {feedback === 'success' && <AuthSuccessOverlay audience="guest" />}
       </div>
+      {feedback === 'shattering' && <AuthShatterEffect snapshot={authSnapshot.current} onStart={() => setShatterReady(true)} onComplete={() => { authSnapshot.current = null; setShatterReady(false); setFeedback('error') }} />}
     </main>
   )
 }
 
 function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session) => void; onBack: () => void }) {
+  const authSnapshot = useRef<Blob | null>(null)
+  const submitLock = useRef(false)
   const [mode, setMode] = useState<'password' | 'otp' | 'reset'>('password')
   const [applicationOpen, setApplicationOpen] = useState(false)
   const [email, setEmail] = useState('')
@@ -1923,18 +2224,30 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState<'idle' | 'verifying' | 'shattering' | 'error' | 'success'>('idle')
+  const [shatterReady, setShatterReady] = useState(false)
+
+  useEffect(() => () => {
+    authSnapshot.current = null
+  }, [])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (submitLock.current) return
     if (!supabase) {
       setError('Secure employee sign-in is unavailable because this hotel has not connected its authentication service.')
       return
     }
+    submitLock.current = true
+    authSnapshot.current = null
+    setShatterReady(false)
+    const snapshotPromise = mode === 'reset' ? Promise.resolve(null) : captureAuthScreen()
     setBusy(true)
+    setFeedback(mode === 'reset' ? 'idle' : 'verifying')
     setError('')
     setNotice('')
     try {
-  const [feedback, setFeedback] = useState<'idle' | 'verifying' | 'error' | 'success'>('idle')
+      authSnapshot.current = await snapshotPromise
       if (mode === 'reset') {
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${window.location.origin}/` })
         if (resetError) throw resetError
@@ -1944,35 +2257,43 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
           email: email.trim().toLowerCase(),
           token: otp.trim(),
           type: 'invite',
-    setFeedback(resetMode ? 'idle' : 'verifying')
         })
         if (otpError) throw otpError
         if (!data.session) {
+          authSnapshot.current = null
+          setFeedback('idle')
           setNotice('Your code was accepted, but your sign-in could not be completed. Please request a new code.')
           return
         }
+        authSnapshot.current = null
+        setOtp('')
+        setFeedback('success')
+        await waitForAuthSuccessAnimation()
         onSignedIn(data.session)
       } else {
         const { data, error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
         if (signInError) throw signInError
         if (!data.session) {
-          setNotice('Your employee account needs verification before you can access the workspace.')
+          authSnapshot.current = null
           setFeedback('idle')
+          setNotice('Your employee account needs verification before you can access the workspace.')
           return
         }
-        onSignedIn(data.session)
-      }
+        authSnapshot.current = null
         setPassword('')
         setFeedback('success')
         await waitForAuthSuccessAnimation()
+        onSignedIn(data.session)
+      }
     } catch (requestError) {
       if (mode === 'password') setPassword('')
       if (mode === 'otp') setOtp('')
       setError(getAuthFailureMessage(requestError, mode === 'reset' ? 'reset' : mode === 'otp' ? 'verification' : 'sign-in'))
+      if (mode !== 'reset') setFeedback('shattering')
     } finally {
+      submitLock.current = false
       setBusy(false)
     }
-      if (!resetMode) setFeedback('error')
   }
 
   async function submitApplication(event: FormEvent<HTMLFormElement>) {
@@ -2014,7 +2335,7 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
     .map(([code, profile]) => ({ code, name: profile.department }))
     .sort((left, right) => left.name.localeCompare(right.name))
 
-  return <main className={`auth-page${feedback === 'error' ? ' auth-page-failed' : ''}`}><div className={`auth-card employee-auth-card${feedback === 'error' ? ' auth-card-failed' : ''}`}><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">PRIVATE HOTEL TEAM ACCESS</div><h1>{applicationOpen ? 'Request employee access.' : mode === 'reset' ? 'Recover your access.' : mode === 'otp' ? 'Verify your first sign-in.' : 'Employee sign-in.'}</h1><p className="auth-intro">{applicationOpen ? 'Submit your details for confidential review by the General Manager or Human Resources.' : mode === 'reset' ? 'Request a secure password-reset link for your employee account.' : mode === 'otp' ? 'Enter the one-time verification code sent after the hotel approved your employee account.' : 'Sign in to your assigned department workspace.'}</p><div className="auth-notice employee-invite-notice" role="note">Employee accounts are created only after authorization by the General Manager or Human Resources. An application is a request, not an account or a workspace invitation.</div>{!supabase && <div className="auth-notice" role="status">Employee access is unavailable until this hotel connects its secure account service.</div>}
+  return <main className={`auth-page${feedback === 'error' ? ' auth-page-failed' : ''}${feedback === 'shattering' && shatterReady ? ' auth-page-shattering' : ''}`}><div className="auth-card employee-auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="auth-eyebrow">PRIVATE HOTEL TEAM ACCESS</div><h1>{applicationOpen ? 'Request employee access.' : mode === 'reset' ? 'Recover your access.' : mode === 'otp' ? 'Verify your first sign-in.' : 'Employee sign-in.'}</h1><p className="auth-intro">{applicationOpen ? 'Submit your details for confidential review by the General Manager or Human Resources.' : mode === 'reset' ? 'Request a secure password-reset link for your employee account.' : mode === 'otp' ? 'Enter the one-time verification code sent after the hotel approved your employee account.' : 'Sign in to your assigned department workspace.'}</p><div className="auth-notice employee-invite-notice" role="note">Employee accounts are created only after authorization by the General Manager or Human Resources. An application is a request, not an account or a workspace invitation.</div>{!supabase && <div className="auth-notice" role="status">Employee access is unavailable until this hotel connects its secure account service.</div>}
     {applicationOpen ? <form className="employee-application-form" onSubmit={(event) => void submitApplication(event)}>
       <label>Full legal name<input name="displayName" autoComplete="name" minLength={2} maxLength={120} required /></label>
       <label>Email address<input name="applicationEmail" type="email" autoComplete="email" maxLength={254} required /></label>
@@ -2032,14 +2353,11 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
       {mode === 'otp' && <label>One-time verification code<input value={otp} onChange={(event) => { setOtp(event.target.value.replace(/\s/g, '')); setFeedback('idle'); setError('') }} inputMode="numeric" autoComplete="one-time-code" maxLength={12} required disabled={busy} /></label>}
       {mode === 'password' && <button className="auth-inline-link" type="button" onClick={() => { setMode('reset'); setFeedback('idle'); setError(''); setNotice('') }}>Forgot your password?</button>}
       {error && <div className="auth-error" role="alert">{error}</div>}{notice && <div className="auth-notice" role="status">{notice}</div>}
-        {feedback === 'verifying' && <AuthLoadingOverlay audience="guest" />}
-        {feedback === 'success' && <AuthSuccessOverlay audience="guest" />}
       <button type="submit" className="button button-primary auth-submit" disabled={busy || !supabase} aria-busy={busy}>{busy && <span className="auth-button-spinner" aria-hidden="true" />}{busy ? mode === 'reset' ? 'Sending securely…' : 'Verifying securely…' : mode === 'reset' ? 'Send secure reset link' : mode === 'otp' ? 'Verify code & continue' : 'Sign in to team workspace'} {!busy && <ArrowRight size={15} />}</button>
       <div className="auth-switch">{mode === 'reset' ? 'Remembered your password?' : mode === 'otp' ? 'Already completed first-time verification?' : 'Newly approved by the hotel?'} <button type="button" onClick={() => { setMode(mode === 'reset' || mode === 'otp' ? 'password' : 'otp'); setFeedback('idle'); setError(''); setNotice('') }}>{mode === 'reset' || mode === 'otp' ? 'Return to sign in' : 'Enter first-time OTP'}</button></div>
       {mode === 'password' && <div className="auth-switch employee-application-link">Applying to work here? <button type="button" onClick={() => { setApplicationOpen(true); setFeedback('idle'); setError(''); setNotice('') }}>Submit an access request</button></div>}
-      {feedback === 'error' && <AuthShatterEffect />}
     </form>}
-    <div className="auth-security"><ShieldCheck size={14} /> Staff access is role-limited; new accounts require GM/HR approval, first-login verification, and verified onboarding.</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button>{feedback === 'verifying' && <AuthLoadingOverlay audience="employee" />}{feedback === 'success' && <AuthSuccessOverlay audience="employee" />}</div>{feedback === 'error' && <AuthShatterEffect />}</main>
+    <div className="auth-security"><ShieldCheck size={14} /> Staff access is role-limited; new accounts require GM/HR approval, first-login verification, and verified onboarding.</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button>{feedback === 'verifying' && <AuthLoadingOverlay audience="employee" />}{feedback === 'success' && <AuthSuccessOverlay audience="employee" />}</div>{feedback === 'shattering' && <AuthShatterEffect snapshot={authSnapshot.current} onStart={() => setShatterReady(true)} onComplete={() => { authSnapshot.current = null; setShatterReady(false); setFeedback('error') }} />}</main>
 }
 
 function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, onSignOut }: {
