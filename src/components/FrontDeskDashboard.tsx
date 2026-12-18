@@ -31,7 +31,8 @@ export function FrontDeskDashboard({
   onNewReservation: () => void
 }) {
   const today = hotelDateKey(new Date(), reservations.find((reservation) => reservation.hotelTimezone)?.hotelTimezone)
-  const activeReservations = reservations.filter((reservation) => !['Cancelled', 'No show', 'Checked out'].includes(reservation.status))
+  const activeReservations = reservations.filter((reservation) => !reservation.publicEnquiryId
+    && !['Cancelled', 'No show', 'Checked out'].includes(reservation.status))
   const arrivals = activeReservations.filter((reservation) => reservation.arrival === today
     && ['Pending', 'Confirmed'].includes(reservation.status))
   const inHouse = activeReservations.filter((reservation) => reservation.status === 'Checked in')
@@ -78,7 +79,7 @@ export function FrontDeskDashboard({
           <span className={`status-pill status-${reservation.status.toLowerCase().replaceAll(' ', '-')}`}><i />{reservation.status}</span>
         </article>)}
       </div> : <div className="front-desk-empty"><CalendarDays size={19} /><strong>No active stays to show</strong><span>New reservations and confirmed arrivals will appear here.</span></div>}
-      <div className="front-desk-booking-footer"><span>{reservations.length} reservations in this workspace</span><button className="button button-outline" onClick={onOpenReservations}>View all bookings <ArrowRight size={14} /></button></div>
+      <div className="front-desk-booking-footer"><span>{reservations.filter((reservation) => !reservation.publicEnquiryId).length} reservations in this workspace</span><button className="button button-outline" onClick={onOpenReservations}>View all bookings <ArrowRight size={14} /></button></div>
     </section>
 
     <aside className="front-desk-requests panel">

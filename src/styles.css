@@ -3766,3 +3766,58 @@ body { font-size: 108%; }
   .front-desk-metrics article > span { font-size: 10px; }
   .front-desk-booking-footer { align-items: flex-start; flex-direction: column; }
 }
+
+.reservation-view-toggle { display: flex; flex: 0 0 auto; gap: 4px; padding: 3px; border: 1px solid #e3e9e2; border-radius: 8px; background: #f4f7f3; }
+.reservation-view-toggle .button { min-height: 30px; gap: 6px; padding: 0 10px; }
+.reservation-calendar { display: grid; gap: 14px; padding: 0 17px 17px; }
+.reservation-calendar-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.reservation-calendar-header h2 { margin: 4px 0; color: #29372f; font-family: "Manrope", sans-serif; font-size: 21px; font-weight: 600; }
+.reservation-calendar-header p { margin: 0; color: #6f7a71; font-size: 11px; }
+.reservation-calendar-navigation { display: flex; gap: 6px; }
+.reservation-calendar-navigation .button { min-width: 34px; min-height: 34px; justify-content: center; padding: 0 8px; }
+.reservation-calendar-navigation .reservation-calendar-today { min-width: 58px; font-size: 11px; }
+.reservation-calendar-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 15px; color: #66736a; font-size: 10px; }
+.reservation-calendar-summary > span { display: inline-flex; align-items: center; gap: 6px; }
+.reservation-calendar-summary i { width: 8px; height: 8px; border-radius: 3px; }
+.calendar-legend-confirmed { background: #5e8068; }
+.calendar-legend-pending { background: #c49a58; }
+.reservation-calendar-summary .reservation-calendar-nights { margin-left: auto; color: #45594a; font-weight: 600; }
+.reservation-calendar-scroll { overflow: auto; max-height: min(66vh, 680px); border: 1px solid #e3e9e2; border-radius: 9px; background: #ffffffa8; overscroll-behavior: contain; }
+.reservation-calendar-grid { display: grid; grid-auto-rows: 44px; position: relative; }
+.reservation-calendar-corner, .reservation-calendar-day { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 1px; border-bottom: 1px solid #e3e9e2; background: #f5f8f4; }
+.reservation-calendar-corner { left: 0; z-index: 5; align-items: flex-start; padding-left: 14px; color: #77837a; font-size: 9px; font-weight: 700; letter-spacing: .7px; }
+.reservation-calendar-day { color: #7a857c; font-size: 9px; }
+.reservation-calendar-day strong { color: #3c4d41; font-size: 11px; font-weight: 600; }
+.reservation-calendar-day.is-today { background: #e8f0e8; }
+.reservation-calendar-room-row { position: relative; display: grid; grid-column: 1 / -1; grid-auto-rows: 52px; border-bottom: 1px solid #e6ebe5; }
+.reservation-calendar-room-row:last-child { border-bottom: 0; }
+.reservation-calendar-room-name { position: sticky; left: 0; z-index: 3; grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0 12px; border-right: 1px solid #e3e9e2; background: #fbfcfa; color: #435448; font-size: 10px; font-weight: 600; }
+.reservation-calendar-room-name svg { flex: 0 0 auto; color: #758b79; }
+.reservation-calendar-room-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reservation-calendar-cell { grid-row: 1; border-left: 1px solid #edf0ec; }
+.reservation-calendar-cell.is-today { background: #eff5ed; }
+.reservation-calendar-booking { z-index: 2; align-self: center; display: flex; min-width: 0; height: 34px; align-items: center; gap: 5px; margin: 0 2px; padding: 0 7px; overflow: hidden; border: 1px solid #56785f; border-radius: 6px; background: linear-gradient(110deg, #6d8b72, #54745d); box-shadow: 0 2px 6px #273a2c1a; color: #fff; text-align: left; cursor: pointer; }
+.reservation-calendar-booking.is-pending { border-color: #b48b4b; background: linear-gradient(110deg, #d0aa6c, #b78e4f); }
+.reservation-calendar-booking.is-selected { outline: 2px solid #263d2c; outline-offset: 1px; }
+.reservation-calendar-booking strong { overflow: hidden; font-size: 9px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.reservation-calendar-booking span { overflow: hidden; opacity: .8; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.reservation-calendar-empty { min-height: 190px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; border: 1px dashed #dce5dc; border-radius: 9px; color: #718475; text-align: center; }
+.reservation-calendar-empty strong { color: #45594a; font-size: 12px; }
+.reservation-calendar-empty span { color: #718075; font-size: 10px; }
+.reservation-calendar-detail { display: flex; align-items: center; gap: 20px; padding: 12px 14px; border: 1px solid #dfe8de; border-radius: 8px; background: linear-gradient(140deg, #f8fbf7, #ffffffc9); }
+.reservation-calendar-detail > div { display: grid; gap: 3px; }
+.reservation-calendar-detail > div:first-child { margin-right: auto; }
+.reservation-calendar-detail > div > span:not(.panel-kicker) { color: #738076; font-size: 10px; }
+.reservation-calendar-detail > div > strong { color: #35473b; font-size: 11px; }
+.reservation-calendar-detail .subtle-icon { flex: 0 0 auto; color: #657369; font-size: 20px; }
+
+@media (max-width: 640px) {
+  .reservation-view-toggle { width: 100%; }
+  .reservation-view-toggle .button { flex: 1; justify-content: center; }
+  .reservation-calendar { padding: 0 12px 12px; }
+  .reservation-calendar-header { align-items: flex-start; flex-direction: column; }
+  .reservation-calendar-navigation { align-self: flex-end; }
+  .reservation-calendar-detail { align-items: flex-start; flex-wrap: wrap; gap: 12px; }
+  .reservation-calendar-detail > div:first-child { flex-basis: calc(100% - 35px); }
+  .reservation-calendar-summary .reservation-calendar-nights { margin-left: 0; }
+}

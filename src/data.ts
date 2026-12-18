@@ -3,6 +3,7 @@ export type ReservationStatus = 'Confirmed' | 'Pending' | 'Checked in' | 'Checke
 export type Reservation = {
   id: string
   recordId?: string
+  publicEnquiryId?: string
   hotelId?: string
   hotelName?: string
   hotelCity?: string

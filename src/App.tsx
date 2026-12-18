@@ -17,6 +17,7 @@ import { countries, countryNameForCode } from './lib/countries'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { DepartmentDashboard } from './components/DepartmentDashboard'
 import { FrontDeskDashboard } from './components/FrontDeskDashboard'
+import { ReservationCalendar } from './components/ReservationCalendar'
 import { SpaWellnessDashboard, type SpaAppointment, type SpaTreatment } from './components/SpaWellnessDashboard'
 import { departmentDashboardProfiles } from './data/departmentDashboards'
 import { fallbackRoomGallery, roomPhotoGalleries } from './data/roomGalleries'
@@ -360,6 +361,7 @@ function App() {
   const [authTransition, setAuthTransition] = useState(false)
   const [activeHotelId, setActiveHotelId] = useState<string | null>(null)
   const [hotelName, setHotelName] = useState('The Velvet House')
+  const [hotelTimezone, setHotelTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone)
   const [roomOptions, setRoomOptions] = useState<RoomOption[]>([])
   const [roomCategories, setRoomCategories] = useState<RoomCategory[]>([])
   const [departmentAccess, setDepartmentAccess] = useState<DepartmentAccess | null>(null)
@@ -401,6 +403,7 @@ function App() {
     setGuestReservations(profile.portal === 'guest' ? [createDemoGuestStay()] : [])
     setActiveHotelId(null)
     setHotelName('The Velvet House')
+    setHotelTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone)
     setDepartmentAccess(profile.access)
     setStaffOnboardingStatus('complete')
     setActivePage(profile.initialPage)
@@ -569,12 +572,12 @@ function App() {
         }
         const { data: memberships, error: membershipError } = await supabase!
           .from('hotel_members')
-          .select('hotel_id, access_level, department, subsection, permissions, hotels(name)')
+          .select('hotel_id, access_level, department, subsection, permissions, hotels(name, timezone)')
           .eq('user_id', session!.user.id)
           .eq('active', true)
           .limit(1)
         if (membershipError) throw membershipError
-        const membership = memberships?.[0] as ({ hotel_id: string; access_level: DepartmentAccess['access_level']; department: string | null; subsection: string | null; permissions: string[]; hotels: { name: string }[] | null }) | undefined
+        const membership = memberships?.[0] as ({ hotel_id: string; access_level: DepartmentAccess['access_level']; department: string | null; subsection: string | null; permissions: string[]; hotels: { name: string; timezone: string }[] | null }) | undefined
         if (!membership) {
           if (active) {
             setGuestMode(false)
@@ -602,6 +605,7 @@ function App() {
           setGuestMode(false)
           setActiveHotelId(membership.hotel_id)
           setHotelName(membership.hotels?.[0]?.name ?? 'Your hotel')
+          setHotelTimezone(membership.hotels?.[0]?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone)
           setDepartmentAccess({
             access_level: membership.access_level,
             department: membership.department,
@@ -645,7 +649,7 @@ function App() {
 
         if (isGeneralManager) {
           const [{ data: bookingRows, error: bookingError }, { data: roomRows, error: roomError }, { data: typeRows, error: typeError }, { data: requestRows, error: requestError }] = await Promise.all([
-            supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).is('public_enquiry_id', null).order('check_in', { ascending: true }),
+            supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true }),
             supabase!.from('rooms').select('id, room_number, room_type_id, status').eq('hotel_id', membership.hotel_id),
             supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities, image_paths, check_in_details, check_out_details, arrival_instructions, pet_policy, children_policy, active').eq('hotel_id', membership.hotel_id).order('base_rate'),
             supabase!.from('service_requests').select('id, title, details, status, department, created_at').eq('hotel_id', membership.hotel_id).order('created_at', { ascending: false }),
@@ -681,6 +685,7 @@ function App() {
           liveBookings = (bookingRows ?? []).map((booking) => ({
             id: booking.confirmation_code,
             recordId: booking.id,
+            publicEnquiryId: booking.public_enquiry_id ?? undefined,
             hotelId: booking.hotel_id,
             hotelTimezone: booking.hotel_timezone,
             checkoutTime: booking.checkout_time,
@@ -725,8 +730,10 @@ function App() {
             && (departmentManager || permissions.includes('reservations.view') || permissions.includes('reservations.manage'))
           const canViewRooms = membership.department === 'information_technology'
             || (['guest_services', 'housekeeping', 'maintenance'].includes(membership.department)
-            && (departmentManager || permissions.includes('rooms.view'))
-            )
+              && (departmentManager
+                || permissions.includes('rooms.view')
+                || (membership.department === 'guest_services'
+                  && (permissions.includes('reservations.view') || permissions.includes('reservations.manage')))))
           const canViewRequests = departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage')
 
           if (canViewRooms) {
@@ -765,11 +772,12 @@ function App() {
 
           if (canViewReservations) {
             const { data: bookingRows, error: bookingError } = await supabase!
-              .from('reservations').select('*').eq('hotel_id', membership.hotel_id).is('public_enquiry_id', null).order('check_in', { ascending: true })
+              .from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true })
             if (bookingError) throw bookingError
             liveBookings = (bookingRows ?? []).map((booking) => ({
               id: booking.confirmation_code,
               recordId: booking.id,
+              publicEnquiryId: booking.public_enquiry_id ?? undefined,
               hotelId: booking.hotel_id,
               hotelTimezone: booking.hotel_timezone,
               checkoutTime: booking.checkout_time,
@@ -809,6 +817,7 @@ function App() {
           setActiveHotelId(membership.hotel_id)
           setStaffOnboardingStatus('complete')
           setHotelName(membership.hotels?.[0]?.name ?? 'Your hotel')
+          setHotelTimezone(membership.hotels?.[0]?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone)
           setDepartmentAccess({
             access_level: membership.access_level,
             department: membership.department,
@@ -1261,7 +1270,14 @@ function App() {
           dietary_requirements: enquiry.dietary_requirements,
         }])
       }
-      if (result.reservation) setReservations((current) => [result.reservation!, ...current])
+      setReservations((current) => {
+        const updated = current.map((reservation) => reservation.publicEnquiryId === enquiry.id
+          ? { ...reservation, status: 'Confirmed' as const, publicEnquiryId: undefined }
+          : reservation)
+        if (!result.reservation) return updated
+        const acceptedReservation = { ...result.reservation, publicEnquiryId: undefined }
+        return [acceptedReservation, ...updated.filter((reservation) => reservation.recordId !== acceptedReservation.recordId)]
+      })
       if (result.reservation?.recordId) {
         setConfirmationEmailStatuses((current) => ({ ...current, [result.reservation!.recordId!]: result.confirmationEmail ?? 'pending' }))
       }
@@ -1425,12 +1441,12 @@ function App() {
             {isSpaWellnessMember
               ? <SpaWellnessDashboard treatments={spaTreatments} appointments={spaAppointments} loading={spaDashboardLoading} canView={departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('spa.dashboard.view')} error={spaDashboardError} />
               : departmentAccess.department === 'guest_services' && canAccessPage('Reservations')
-                ? <FrontDeskDashboard reservations={reservations} pendingBookings={bookingEnquiries.length + reservations.filter((reservation) => reservation.status === 'Pending').length} canCreateReservation={canManageReservations} onOpenReservations={() => setActivePage('Reservations')} onNewReservation={() => setModal('reservation')} />
+                ? <FrontDeskDashboard reservations={reservations} pendingBookings={bookingEnquiries.length + reservations.filter((reservation) => reservation.status === 'Pending' && !reservation.publicEnquiryId).length} canCreateReservation={canManageReservations} onOpenReservations={() => setActivePage('Reservations')} onNewReservation={() => setModal('reservation')} />
                 : <DepartmentDashboard department={departmentAccess.department} />}
           </>}
           {activePage === 'Tasks' && canAccessPage('Tasks') && activeHotelId && departmentAccess && <TasksPage hotelId={activeHotelId} access={departmentAccess} session={session} />}
           {activePage === 'Departments' && canAccessPage('Departments') && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
-          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} enquiries={bookingEnquiries} guestIdentitySummaries={guestIdentitySummaries} canCreate={canManageReservations} canAccept={Boolean(session && canManageReservations)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} onCheckIn={(booking) => void updateReservationStayStatus(booking, 'check-in')} onCheckOut={(booking) => void updateReservationStayStatus(booking, 'check-out')} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
+          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} onEnquiryRejected={(enquiryId) => setReservations((current) => current.map((reservation) => reservation.publicEnquiryId === enquiryId ? { ...reservation, status: 'Cancelled' } : reservation))} liveMode={Boolean(session)} enquiries={bookingEnquiries} guestIdentitySummaries={guestIdentitySummaries} rooms={roomOptions} hotelName={hotelName} hotelTimezone={hotelTimezone} canCreate={canManageReservations} canAccept={Boolean(session && canManageReservations)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} onCheckIn={(booking) => void updateReservationStayStatus(booking, 'check-in')} onCheckOut={(booking) => void updateReservationStayStatus(booking, 'check-out')} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
           {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={canManagePublicContent} onCreateRoom={createRoomInventory} onUpdateRoom={updateRoomListing} onPublishRoom={publishRoomListing} saving={savingRoomInventory} error={roomInventoryError} />}
           {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage requests={isSupabaseConfigured ? serviceRequests : undefined} canManage={isGeneralManager || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage')} onUpdate={updateServiceRequest} hotelId={activeHotelId} session={session} canViewReviews={canViewGuestReviews} canModerateReviews={canModerateGuestReviews} />}
           {activePage === 'CRM & pipeline' && canAccessPage('CRM & pipeline') && <CrmPage />}
@@ -2955,16 +2971,20 @@ function ReservationTable({ reservations, onAccept, onRetryConfirmation, onCheck
   }) : <tr><td colSpan={hasActions ? 7 : 6} className="empty-table">No reservations match your search.</td></tr>}</tbody></table></div>
 }
 
-function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, onUpdate, liveMode, enquiries, guestIdentitySummaries, canAccept, onAcceptReservation, onAcceptEnquiry, onRetryConfirmation, onCheckIn, onCheckOut, emailStatuses, actionId, actionError }: {
+function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, onUpdate, onEnquiryRejected, liveMode, enquiries, guestIdentitySummaries, rooms, hotelName, hotelTimezone, canAccept, onAcceptReservation, onAcceptEnquiry, onRetryConfirmation, onCheckIn, onCheckOut, emailStatuses, actionId, actionError }: {
   reservations: Reservation[]
   query: string
   setQuery: (value: string) => void
   onCreate: () => void
   canCreate: boolean
   onUpdate: (next: Reservation[]) => void
+  onEnquiryRejected: (enquiryId: string) => void
   liveMode: boolean
   enquiries: BookingEnquiry[]
   guestIdentitySummaries: GuestIdentitySummary[]
+  rooms: RoomOption[]
+  hotelName: string
+  hotelTimezone: string
   canAccept: boolean
   onAcceptReservation: (booking: Reservation) => void
   onAcceptEnquiry: (enquiry: BookingEnquiry) => void
@@ -2973,6 +2993,7 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
   actionId: string
   actionError: string
 }) {
+  const [reservationView, setReservationView] = useState<'calendar' | 'list'>('calendar')
   const [rejectedEnquiryIds, setRejectedEnquiryIds] = useState<string[]>([])
   const [rejectingEnquiryId, setRejectingEnquiryId] = useState('')
   const [rejectError, setRejectError] = useState('')
@@ -2996,6 +3017,7 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
       const result = await response.json() as { rejected?: boolean; error?: string }
       if (!response.ok || !result.rejected) throw new Error(result.error || 'The booking enquiry could not be rejected.')
       setRejectedEnquiryIds((current) => [...current, enquiry.id])
+      onEnquiryRejected(enquiry.id)
     } catch (error) {
       setRejectError(error instanceof Error ? error.message : 'The booking enquiry could not be rejected.')
     } finally {
@@ -3010,7 +3032,8 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
     return 'Confirmed'
   }
   const activeEnquiries = enquiries.filter((enquiry) => !rejectedEnquiryIds.includes(enquiry.id))
-  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Review online booking requests, accept hotel reservations, and send each guest a secure confirmation." action={canCreate ? <button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button> : undefined} /><div className="summary-strip"><span><strong>{reservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{reservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{reservations.filter((item) => item.status === 'Pending').length + activeEnquiries.length} need attention</span></div>
+  const listedReservations = reservations.filter((reservation) => !reservation.publicEnquiryId)
+  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Review online booking requests, accept hotel reservations, and send each guest a secure confirmation." action={canCreate ? <button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button> : undefined} /><div className="summary-strip"><span><strong>{listedReservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{listedReservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{listedReservations.filter((item) => item.status === 'Pending').length + activeEnquiries.length} need attention</span></div>
     {(actionError || rejectError) && <div className="inline-error" role="alert">{actionError || rejectError}</div>}
     {activeEnquiries.length > 0 && <section className="panel booking-enquiries-panel">
       <div className="section-title-row"><div><h2>Online booking enquiries</h2><p>Rooms are held for the requested dates until this request is accepted or declined.</p></div><span className="soft-count">{activeEnquiries.length} awaiting review</span></div>
@@ -3038,7 +3061,19 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
         </dl></details>
       </article>)}</div>
     </section>}
-    <section className="panel bookings-panel full-panel"><div className="toolbar"><div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div><button className="button button-outline" onClick={() => requestAction('Reservation filters', 'Search by guest, room or booking ID using the search field. Advanced status and channel filters are not connected in this preview.', 'Connect the reservations API before relying on advanced operational filters.') }><Filter size={15} /> Filters</button><button className="button button-outline" onClick={() => requestAction('Reservation calendar', 'The list is not yet linked to an interactive availability calendar.', 'Connect the live inventory calendar to view dates and room availability.') }><CalendarDays size={15} /> Dec 2026 <ChevronDown size={14} /></button></div><ReservationTable reservations={reservations} onAccept={liveMode && canAccept ? onAcceptReservation : undefined} onRetryConfirmation={liveMode && canAccept ? onRetryConfirmation : undefined} onCheckIn={liveMode && canAccept ? onCheckIn : undefined} onCheckOut={liveMode && canAccept ? onCheckOut : undefined} emailStatuses={emailStatuses} guestIdentitySummaries={guestIdentitySummaries} actionId={actionId} />  {!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{reservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</section></>
+    <section className="panel bookings-panel full-panel">
+      <div className="toolbar">
+        <div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div>
+        <button className="button button-outline" onClick={() => requestAction('Reservation filters', 'Search by guest, room or booking ID using the search field. Advanced status and channel filters are not connected in this preview.', 'Connect the reservations API before relying on advanced operational filters.') }><Filter size={15} /> Filters</button>
+        <div className="reservation-view-toggle" role="group" aria-label="Reservation view">
+          <button type="button" className={`button ${reservationView === 'calendar' ? 'button-primary' : 'button-outline'}`} aria-pressed={reservationView === 'calendar'} onClick={() => setReservationView('calendar')}><CalendarDays size={15} /> Calendar</button>
+          <button type="button" className={`button ${reservationView === 'list' ? 'button-primary' : 'button-outline'}`} aria-pressed={reservationView === 'list'} onClick={() => setReservationView('list')}>List</button>
+        </div>
+      </div>
+      {reservationView === 'calendar'
+        ? <ReservationCalendar reservations={reservations} rooms={rooms} hotelName={hotelName} hotelTimezone={hotelTimezone} />
+        : <><ReservationTable reservations={listedReservations} onAccept={liveMode && canAccept ? onAcceptReservation : undefined} onRetryConfirmation={liveMode && canAccept ? onRetryConfirmation : undefined} onCheckIn={liveMode && canAccept ? onCheckIn : undefined} onCheckOut={liveMode && canAccept ? onCheckOut : undefined} emailStatuses={emailStatuses} guestIdentitySummaries={guestIdentitySummaries} actionId={actionId} />{!liveMode && <div className="reservation-actions"><span>Demo actions update this browser?s sample records.</span>{listedReservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</>}
+    </section>
 }
 
 function RoomsPage({ roomCategories, canCreate, onCreateRoom, onUpdateRoom, onPublishRoom, saving, error }: {
