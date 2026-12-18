@@ -3553,3 +3553,147 @@ body { font-size: 108%; }
   .app-shell .spa-treatment-panel { padding: 15px; }
   .demo-banner { align-items: flex-start; padding: 8px 15px; line-height: 1.5; }
 }
+
+.guest-portal {
+  background:
+    radial-gradient(ellipse at 82% 10%, #e2ece2a8 0, transparent 34%),
+    radial-gradient(ellipse at 14% 56%, #f0eee3ad 0, transparent 38%),
+    #f2f4f1;
+}
+.guest-topbar {
+  border-bottom-color: #dfe6dfb8;
+  background: #f9fbf7d9;
+  box-shadow: 0 5px 22px #23352a08;
+  backdrop-filter: saturate(155%) blur(18px);
+}
+.guest-topbar .guest-navigation a { color: #53675a; }
+.guest-topbar .guest-navigation a:hover { color: #204e3f; }
+.guest-exit, .guest-footer button { color: #315d49; }
+.guest-body { max-width: 1240px; padding-top: 40px; }
+.guest-welcome { margin-bottom: 22px; }
+.guest-welcome h1 {
+  max-width: 620px;
+  color: #23352b;
+  font-family: "Manrope", sans-serif;
+  font-size: clamp(35px, 4vw, 48px);
+  font-weight: 600;
+  letter-spacing: -1.5px;
+  line-height: 1.12;
+}
+.guest-welcome h1 br { display: none; }
+.guest-welcome h1 em { color: #436b53; font-weight: 500; }
+.guest-welcome > p { color: #68756c; font-size: 13px; line-height: 1.6; }
+.guest-stay-card,
+.guest-empty-stay,
+.guest-service-panel,
+.guest-bookings,
+.guest-request-history {
+  overflow: hidden;
+  border: 1px solid #ffffffd1;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #ffffffdc, #f8faf7c9);
+  box-shadow: 0 10px 28px #26362c0a, inset 0 1px #ffffffed;
+  backdrop-filter: saturate(145%) blur(16px);
+}
+.guest-stay-card { grid-template-columns: minmax(230px, .75fr) 1.25fr; }
+.guest-stay-photo { min-height: 235px; }
+.guest-stay-detail { padding: 25px 28px; }
+.guest-stay-detail h2,
+.guest-bookings-heading h2,
+.guest-request-history h2,
+.guest-panel-title h2 {
+  color: #25372c;
+  font-family: "Manrope", sans-serif;
+  font-weight: 600;
+  letter-spacing: -.5px;
+}
+.guest-stay-detail h2 { font-size: 25px; }
+.guest-stay-detail > p,
+.guest-stay-selector { color: #647168; }
+.guest-stay-selector select,
+.guest-request-form select,
+.guest-request-form textarea {
+  border-color: #dce5dc;
+  border-radius: 7px;
+  background: #ffffffc9;
+  color: #344639;
+}
+.stay-timing { border-top-color: #e4ebe4; }
+.stay-confirmation, .service-open-label { border-radius: 6px; }
+.guest-services-layout { gap: 16px; }
+.guest-service-panel, .guest-bookings, .guest-request-history { padding: 20px; }
+.guest-panel-title h2 { margin-top: 7px; font-size: 21px; }
+.guest-request-form { gap: 13px; }
+.guest-request-form label { color: #536258; }
+.guest-request-form select { height: 40px; }
+.guest-request-form textarea { min-height: 90px; }
+.guest-request-form select:focus-visible,
+.guest-request-form textarea:focus-visible,
+.guest-stay-selector select:focus-visible {
+  outline: 3px solid #c39b6170;
+  outline-offset: 2px;
+}
+.guest-side-note {
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  min-height: 100%;
+  border: 1px solid #ffffff21;
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 100% 0, #ffffff20 0, transparent 48%),
+    linear-gradient(145deg, #24513f, #14372c 76%);
+  box-shadow: 0 12px 30px #20372a20, inset 0 1px #ffffff20;
+}
+.guest-side-note::after {
+  position: absolute;
+  z-index: -1;
+  right: -42px;
+  bottom: -65px;
+  width: 185px;
+  height: 185px;
+  border: 1px solid #ffffff1c;
+  border-radius: 50%;
+  box-shadow: 0 0 0 20px #ffffff08, 0 0 0 42px #ffffff06;
+  content: "";
+}
+.guest-side-note h3 { font-size: 25px; }
+.guest-bookings-heading h2, .guest-request-history h2 { font-size: 20px; }
+.guest-booking-row, .guest-request-row { border-top-color: #e3ebe3; }
+.guest-booking-row { min-height: 64px; }
+.guest-booking-icon { border-radius: 9px; }
+.guest-booking-details strong, .guest-request-row strong { color: #35473b; font-size: 12px; }
+.guest-booking-details small, .guest-request-row small { color: #6f7a71; }
+.guest-booking-amount { color: #315d49; }
+.guest-booking-status, .request-state { border-radius: 6px; }
+.guest-footer {
+  border-top-color: #dfe6df;
+  background: #f8faf7a8;
+}
+
+@supports not ((backdrop-filter: blur(1px))) {
+  .guest-topbar { background: #f9fbf7; }
+  .guest-stay-card,
+  .guest-empty-stay,
+  .guest-service-panel,
+  .guest-bookings,
+  .guest-request-history { background: #fbfcfa; }
+}
+
+@media (max-width: 700px) {
+  .guest-body { padding-top: 30px; }
+  .guest-welcome h1 { font-size: clamp(32px, 8vw, 42px); }
+  .guest-stay-card { grid-template-columns: 1fr; }
+  .guest-stay-photo { min-height: 190px; max-height: 230px; }
+  .guest-side-note { min-height: 175px; }
+}
+
+@media (max-width: 480px) {
+  .guest-body { width: calc(100% - 30px); padding-top: 25px; }
+  .guest-stay-detail, .guest-service-panel, .guest-bookings, .guest-request-history { padding: 16px; }
+  .guest-booking-row { align-items: flex-start; gap: 9px; padding: 12px 0; }
+  .guest-booking-details { min-width: calc(100% - 46px); }
+  .guest-booking-amount { margin-left: 43px; }
+  .guest-booking-status { margin-left: auto; }
+  .guest-footer { flex-wrap: wrap; padding-right: 15px; padding-left: 15px; }
+}
