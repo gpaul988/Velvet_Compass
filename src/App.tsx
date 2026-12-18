@@ -1887,8 +1887,9 @@ function clipVoronoiCell(polygon: Array<[number, number]>, point: [number, numbe
 }
 
 function createGlassFragments(width: number, height: number) {
-  const columns = Math.max(8, Math.ceil(width / 110))
-  const rows = Math.max(9, Math.ceil(height / 110))
+  const targetCount = Math.min(110, Math.max(36, Math.round(width * height / 22000)))
+  const columns = Math.max(6, Math.round(Math.sqrt(targetCount * width / height)))
+  const rows = Math.max(8, Math.ceil(targetCount / columns))
   const cellWidth = width / columns
   const cellHeight = height / rows
   const points: Array<[number, number]> = []
@@ -1913,8 +1914,57 @@ function createGlassFragments(width: number, height: number) {
       total[0] + vertex[0] / polygon.length,
       total[1] + vertex[1] / polygon.length,
     ], [0, 0])
-    return { polygon, center, spin: (Math.random() - 0.5) * 1.3, drift: (Math.random() - 0.5) * 54 }
+    return {
+      polygon,
+      center,
+      speed: 250 + Math.random() * 260,
+      drift: (Math.random() - 0.5) * 180,
+      verticalKick: (Math.random() - 0.5) * 150,
+      gravity: 420 + Math.random() * 380,
+      spin: (Math.random() - 0.5) * 5.5,
+      delay: Math.random() * 70,
+    }
   }).filter((fragment) => fragment.polygon.length >= 3)
+}
+
+function createGlassCracks(width: number, height: number, originX: number, originY: number) {
+  const paths: Array<Array<[number, number]>> = []
+
+  for (let index = 0; index < 12; index += 1) {
+    const angle = (Math.PI * 2 * index) / 12 + (Math.random() - 0.5) * 0.24
+    const directionX = Math.cos(angle)
+    const directionY = Math.sin(angle)
+    const horizontalLimit = directionX > 0 ? (width - originX) / directionX : -originX / directionX
+    const verticalLimit = directionY > 0 ? (height - originY) / directionY : -originY / directionY
+    const reach = Math.min(horizontalLimit, verticalLimit)
+    const points: Array<[number, number]> = [[originX, originY]]
+
+    for (const fraction of [0.27, 0.54, 0.78, 1]) {
+      const distance = reach * fraction
+      const jitter = fraction === 1 ? 0 : (Math.random() - 0.5) * Math.min(26, reach * 0.04)
+      points.push([
+        originX + directionX * distance - directionY * jitter,
+        originY + directionY * distance + directionX * jitter,
+      ])
+    }
+    paths.push(points)
+
+    for (const fraction of [0.42, 0.7]) {
+      if (Math.random() < 0.35) continue
+      const distance = reach * fraction
+      const startX = originX + directionX * distance
+      const startY = originY + directionY * distance
+      const branchAngle = angle + (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.55)
+      const branchLength = Math.min(95 + Math.random() * 120, reach * 0.22)
+      paths.push([
+        [startX, startY],
+        [startX + Math.cos(branchAngle) * branchLength * 0.55, startY + Math.sin(branchAngle) * branchLength * 0.55],
+        [startX + Math.cos(branchAngle) * branchLength, startY + Math.sin(branchAngle) * branchLength],
+      ])
+    }
+  }
+
+  return paths
 }
 
 function AuthShatterEffect({ snapshot, onStart, onComplete }: { snapshot: Blob | null; onStart: () => void; onComplete: () => void }) {
@@ -1926,7 +1976,7 @@ function AuthShatterEffect({ snapshot, onStart, onComplete }: { snapshot: Blob |
 
   useEffect(() => {
     const canvas = canvasRef.current
-    const context = canvas?.getContext('2d')
+    const context = canvas?.getContext('2d', { alpha: false, desynchronized: true })
     if (!canvas || !context || !snapshot) {
       if (!context) console.error('The sign-in failure animation could not initialize its canvas.')
       if (!snapshot) console.error('The sign-in failure animation could not capture the login screen.')
@@ -1939,9 +1989,12 @@ function AuthShatterEffect({ snapshot, onStart, onComplete }: { snapshot: Blob |
     let completed = false
     const width = Math.max(1, window.innerWidth)
     const height = Math.max(1, window.innerHeight)
-    const scale = Math.min(window.devicePixelRatio || 1, 2)
+    const scale = Math.min(window.devicePixelRatio || 1, 1.25, 2200 / width, 2200 / height)
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const duration = reducedMotion ? 180 : 1450
+    const duration = reducedMotion ? 420 : 1250
+    const fadeStart = reducedMotion ? 180 : 760
+    const fadeDuration = reducedMotion ? 180 : 360
+    const movementScale = reducedMotion ? 0.22 : 1
     const fragments = createGlassFragments(width, height)
     const image = new Image()
     canvas.width = Math.round(width * scale)
@@ -1963,68 +2016,164 @@ function AuthShatterEffect({ snapshot, onStart, onComplete }: { snapshot: Blob |
       finish()
     }
     image.onload = () => {
-      onStartRef.current()
-      const start = performance.now()
-      const originX = width / 2
-      const originY = height / 2
+      const card = document.querySelector<HTMLElement>('.auth-card')
+      const cardBounds = card?.getBoundingClientRect()
+      const originX = cardBounds ? cardBounds.left + cardBounds.width / 2 : width / 2
+      const originY = cardBounds ? cardBounds.top + cardBounds.height / 2 : height / 2
+      const crackPaths = createGlassCracks(width, height, originX, originY)
+      const atlasWidth = canvas.width
+      const tiles = fragments.map((fragment) => {
+        const xs = fragment.polygon.map(([x]) => x)
+        const ys = fragment.polygon.map(([, y]) => y)
+        const left = Math.max(0, Math.min(...xs) - 3)
+        const top = Math.max(0, Math.min(...ys) - 3)
+        const right = Math.min(width, Math.max(...xs) + 3)
+        const bottom = Math.min(height, Math.max(...ys) + 3)
+        return {
+          fragment,
+          left,
+          top,
+          width: right - left,
+          height: bottom - top,
+          pixelWidth: Math.ceil((right - left) * scale),
+          pixelHeight: Math.ceil((bottom - top) * scale),
+          sourceX: 0,
+          sourceY: 0,
+        }
+      })
 
-      const draw = (now: number) => {
-        const progress = Math.min(1, (now - start) / duration)
-        const launch = Math.max(0, Math.min(1, (progress - 0.08) / 0.92))
-        const eased = 1 - (1 - launch) ** 3
-        context.clearRect(0, 0, width, height)
+      let cursorX = 0
+      let cursorY = 0
+      let rowHeight = 0
+      for (const tile of tiles) {
+        if (cursorX + tile.pixelWidth > atlasWidth) {
+          cursorX = 0
+          cursorY += rowHeight
+          rowHeight = 0
+        }
+        tile.sourceX = cursorX
+        tile.sourceY = cursorY
+        cursorX += tile.pixelWidth
+        rowHeight = Math.max(rowHeight, tile.pixelHeight)
+      }
+      const atlas = document.createElement('canvas')
+      atlas.width = atlasWidth
+      atlas.height = cursorY + rowHeight
+      const atlasContext = atlas.getContext('2d')
+      if (!atlasContext) {
+        console.error('The sign-in failure animation could not prepare its glass fragments.')
+        finish()
+        return
+      }
+
+      let cached = 0
+      const draw = (now: number, start: number) => {
+        const elapsed = now - start
+        const progress = Math.min(1, elapsed / duration)
         context.fillStyle = '#f6f5ef'
         context.fillRect(0, 0, width, height)
 
-        for (const fragment of fragments) {
+        for (const tile of tiles) {
+          const fragment = tile.fragment
           const [centerX, centerY] = fragment.center
           const directionX = centerX - originX
           const directionY = centerY - originY
           const distance = Math.hypot(directionX, directionY) || 1
-          const force = (reducedMotion ? 44 : 155) * eased
-          const translateX = directionX / distance * force + fragment.drift * eased
-          const translateY = directionY / distance * force + 90 * launch * launch
-          const rotation = fragment.spin * eased
-          const fade = 1 - Math.max(0, Math.min(1, (progress - 0.66) / 0.34))
+          const age = Math.max(0, elapsed - distance / Math.max(width, height) * 135 - fragment.delay)
+          const seconds = age / 1000
+          const velocityX = (directionX / distance * fragment.speed + fragment.drift) * movementScale
+          const velocityY = (directionY / distance * fragment.speed + fragment.verticalKick) * movementScale
+          const translateX = velocityX * seconds
+          const translateY = velocityY * seconds + 0.5 * fragment.gravity * movementScale * seconds * seconds
+          const rotation = fragment.spin * seconds
+          const fade = 1 - Math.max(0, Math.min(1, (age - fadeStart) / fadeDuration))
 
+          if (fade <= 0) continue
           context.save()
           context.globalAlpha = fade
           context.translate(centerX + translateX, centerY + translateY)
           context.rotate(rotation)
-          context.shadowColor = 'rgba(27, 55, 43, 0.28)'
-          context.shadowBlur = 13 * fade
-          context.shadowOffsetX = 1
-          context.shadowOffsetY = 8 * fade
-          context.beginPath()
-          fragment.polygon.forEach(([x, y], index) => {
-            const localX = x - centerX
-            const localY = y - centerY
-            if (index === 0) context.moveTo(localX, localY)
-            else context.lineTo(localX, localY)
-          })
-          context.closePath()
-          context.shadowColor = 'rgba(27, 55, 43, 0.38)'
-          context.shadowBlur = 12 * fade
-          context.shadowOffsetX = 1
-          context.shadowOffsetY = 7 * fade
-          context.strokeStyle = `rgba(27, 55, 43, ${0.22 * fade})`
-          context.lineWidth = 2
-          context.stroke()
-          context.shadowColor = 'transparent'
-          context.shadowBlur = 0
-          context.clip()
-          context.drawImage(image, -centerX, -centerY, width, height)
-          context.strokeStyle = `rgba(255, 255, 255, ${0.5 * fade})`
-          context.lineWidth = 1
-          context.stroke()
+          context.drawImage(
+            atlas,
+            tile.sourceX, tile.sourceY, tile.pixelWidth, tile.pixelHeight,
+            tile.left - centerX, tile.top - centerY, tile.width, tile.height,
+          )
+          if (age > 90) {
+            context.beginPath()
+            fragment.polygon.forEach(([x, y], index) => {
+              const localX = x - centerX
+              const localY = y - centerY
+              if (index === 0) context.moveTo(localX, localY)
+              else context.lineTo(localX, localY)
+            })
+            context.closePath()
+            context.strokeStyle = `rgba(255, 255, 255, ${0.62 * fade})`
+            context.lineWidth = 1
+            context.stroke()
+          }
           context.restore()
         }
 
-        if (progress < 1) frame = window.requestAnimationFrame(draw)
+        const crackProgress = Math.max(0, Math.min(1, elapsed / 190))
+        if (crackProgress > 0 && crackProgress < 1) {
+          context.save()
+          context.lineCap = 'round'
+          context.lineJoin = 'round'
+          context.strokeStyle = `rgba(255, 255, 255, ${0.88 * (1 - crackProgress)})`
+          context.lineWidth = 1.15
+          context.shadowColor = '#e2c58a'
+          context.shadowBlur = 3
+          for (const path of crackPaths) {
+            const lengths = path.slice(1).map((point, index) => Math.hypot(point[0] - path[index][0], point[1] - path[index][1]))
+            const target = lengths.reduce((total, length) => total + length, 0) * crackProgress
+            let remaining = target
+            context.beginPath()
+            context.moveTo(path[0][0], path[0][1])
+            for (let index = 0; index < lengths.length && remaining > 0; index += 1) {
+              const ratio = Math.min(1, remaining / lengths[index])
+              const startPoint = path[index]
+              const endPoint = path[index + 1]
+              context.lineTo(
+                startPoint[0] + (endPoint[0] - startPoint[0]) * ratio,
+                startPoint[1] + (endPoint[1] - startPoint[1]) * ratio,
+              )
+              remaining -= lengths[index]
+            }
+            context.stroke()
+          }
+          context.restore()
+        }
+
+        if (progress < 1) frame = window.requestAnimationFrame((next) => draw(next, start))
         else finish()
       }
 
-      frame = window.requestAnimationFrame(draw)
+      const cacheTiles = () => {
+        const batchEnd = Math.min(cached + 10, tiles.length)
+        for (; cached < batchEnd; cached += 1) {
+          const tile = tiles[cached]
+          atlasContext.save()
+          atlasContext.setTransform(scale, 0, 0, scale, tile.sourceX - tile.left * scale, tile.sourceY - tile.top * scale)
+          atlasContext.beginPath()
+          tile.fragment.polygon.forEach(([x, y], index) => {
+            if (index === 0) atlasContext.moveTo(x, y)
+            else atlasContext.lineTo(x, y)
+          })
+          atlasContext.closePath()
+          atlasContext.clip()
+          atlasContext.drawImage(image, tile.left, tile.top, tile.width, tile.height, tile.left, tile.top, tile.width, tile.height)
+          atlasContext.restore()
+        }
+
+        if (cached < tiles.length) {
+          frame = window.requestAnimationFrame(cacheTiles)
+          return
+        }
+        onStartRef.current()
+        frame = window.requestAnimationFrame((start) => draw(start, start))
+      }
+
+      frame = window.requestAnimationFrame(cacheTiles)
     }
     image.src = snapshotUrl
 
