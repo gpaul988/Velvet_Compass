@@ -16,6 +16,7 @@ import { guestCheckoutPassed, guestServiceWindowOpen, isValidDateInput, nextDate
 import { countries, countryNameForCode } from './lib/countries'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { DepartmentDashboard } from './components/DepartmentDashboard'
+import { FrontDeskDashboard } from './components/FrontDeskDashboard'
 import { SpaWellnessDashboard, type SpaAppointment, type SpaTreatment } from './components/SpaWellnessDashboard'
 import { departmentDashboardProfiles } from './data/departmentDashboards'
 import { fallbackRoomGallery, roomPhotoGalleries } from './data/roomGalleries'
@@ -882,10 +883,13 @@ function App() {
     ? 'Spa & Wellness'
     : departmentDashboardProfiles[departmentAccess?.department ?? '']?.department ?? 'Department'
   const staffInitials = (session?.user.email?.split('@')[0] ?? 'VC').slice(0, 2).toUpperCase()
+  const canManageReservations = isGeneralManager || Boolean(departmentAccess && departmentAccess.department === 'guest_services'
+    && (departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('reservations.manage')))
   function canAccessPage(label: string) {
     if (demoMode) {
       if (isGeneralManager) return ['Overview', 'Reservations', 'Settings'].includes(label)
       if (isManagingDirector) return ['Overview', 'Tasks'].includes(label)
+      if (departmentAccess?.department === 'guest_services' && label === 'Reservations') return true
       return Boolean(departmentAccess && ['Department dashboard', 'Tasks'].includes(label))
     }
     if (!isSupabaseConfigured) return label !== 'Department dashboard'
@@ -1417,12 +1421,16 @@ function App() {
         {dataError && !isSpaWellnessMember && <div className="inline-error" role="alert">{dataError}<button onClick={() => setDataError('')} aria-label="Dismiss error"><X size={14} /></button></div>}
         <div className="page-content">
           {activePage === 'Overview' && canAccessPage('Overview') && <Overview reservations={filteredReservations} onCreate={() => setModal('reservation')} onViewAll={() => setActivePage('Reservations')} />}
-          {activePage === 'Department dashboard' && departmentAccess?.department && !isGeneralManager && !isManagingDirector && (isSpaWellnessMember
-            ? <SpaWellnessDashboard treatments={spaTreatments} appointments={spaAppointments} loading={spaDashboardLoading} canView={departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('spa.dashboard.view')} error={spaDashboardError} />
-            : <DepartmentDashboard department={departmentAccess.department} />)}
+          {activePage === 'Department dashboard' && departmentAccess?.department && !isGeneralManager && !isManagingDirector && <>
+            {isSpaWellnessMember
+              ? <SpaWellnessDashboard treatments={spaTreatments} appointments={spaAppointments} loading={spaDashboardLoading} canView={departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('spa.dashboard.view')} error={spaDashboardError} />
+              : departmentAccess.department === 'guest_services' && canAccessPage('Reservations')
+                ? <FrontDeskDashboard reservations={reservations} pendingBookings={bookingEnquiries.length + reservations.filter((reservation) => reservation.status === 'Pending').length} canCreateReservation={canManageReservations} onOpenReservations={() => setActivePage('Reservations')} onNewReservation={() => setModal('reservation')} />
+                : <DepartmentDashboard department={departmentAccess.department} />}
+          </>}
           {activePage === 'Tasks' && canAccessPage('Tasks') && activeHotelId && departmentAccess && <TasksPage hotelId={activeHotelId} access={departmentAccess} session={session} />}
           {activePage === 'Departments' && canAccessPage('Departments') && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
-          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} enquiries={bookingEnquiries} guestIdentitySummaries={guestIdentitySummaries} canAccept={Boolean(session)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} onCheckIn={(booking) => void updateReservationStayStatus(booking, 'check-in')} onCheckOut={(booking) => void updateReservationStayStatus(booking, 'check-out')} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
+          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} liveMode={Boolean(session)} enquiries={bookingEnquiries} guestIdentitySummaries={guestIdentitySummaries} canCreate={canManageReservations} canAccept={Boolean(session && canManageReservations)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} onCheckIn={(booking) => void updateReservationStayStatus(booking, 'check-in')} onCheckOut={(booking) => void updateReservationStayStatus(booking, 'check-out')} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
           {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={canManagePublicContent} onCreateRoom={createRoomInventory} onUpdateRoom={updateRoomListing} onPublishRoom={publishRoomListing} saving={savingRoomInventory} error={roomInventoryError} />}
           {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage requests={isSupabaseConfigured ? serviceRequests : undefined} canManage={isGeneralManager || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage')} onUpdate={updateServiceRequest} hotelId={activeHotelId} session={session} canViewReviews={canViewGuestReviews} canModerateReviews={canModerateGuestReviews} />}
           {activePage === 'CRM & pipeline' && canAccessPage('CRM & pipeline') && <CrmPage />}
@@ -2947,11 +2955,12 @@ function ReservationTable({ reservations, onAccept, onRetryConfirmation, onCheck
   }) : <tr><td colSpan={hasActions ? 7 : 6} className="empty-table">No reservations match your search.</td></tr>}</tbody></table></div>
 }
 
-function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, liveMode, enquiries, guestIdentitySummaries, canAccept, onAcceptReservation, onAcceptEnquiry, onRetryConfirmation, onCheckIn, onCheckOut, emailStatuses, actionId, actionError }: {
+function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, onUpdate, liveMode, enquiries, guestIdentitySummaries, canAccept, onAcceptReservation, onAcceptEnquiry, onRetryConfirmation, onCheckIn, onCheckOut, emailStatuses, actionId, actionError }: {
   reservations: Reservation[]
   query: string
   setQuery: (value: string) => void
   onCreate: () => void
+  canCreate: boolean
   onUpdate: (next: Reservation[]) => void
   liveMode: boolean
   enquiries: BookingEnquiry[]
@@ -3001,7 +3010,7 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, onUpdate, l
     return 'Confirmed'
   }
   const activeEnquiries = enquiries.filter((enquiry) => !rejectedEnquiryIds.includes(enquiry.id))
-  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Review online booking requests, accept hotel reservations, and send each guest a secure confirmation." action={<button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button>} /><div className="summary-strip"><span><strong>{reservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{reservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{reservations.filter((item) => item.status === 'Pending').length + activeEnquiries.length} need attention</span></div>
+  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Review online booking requests, accept hotel reservations, and send each guest a secure confirmation." action={canCreate ? <button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button> : undefined} /><div className="summary-strip"><span><strong>{reservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{reservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{reservations.filter((item) => item.status === 'Pending').length + activeEnquiries.length} need attention</span></div>
     {(actionError || rejectError) && <div className="inline-error" role="alert">{actionError || rejectError}</div>}
     {activeEnquiries.length > 0 && <section className="panel booking-enquiries-panel">
       <div className="section-title-row"><div><h2>Online booking enquiries</h2><p>Rooms are held for the requested dates until this request is accepted or declined.</p></div><span className="soft-count">{activeEnquiries.length} awaiting review</span></div>
