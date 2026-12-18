@@ -24,6 +24,14 @@ import { HotelLocationsMap, type HotelLocation } from './components/HotelLocatio
 type IconName = typeof navigation[number]['icon']
 type Modal = 'reservation' | 'help' | null
 type AuthPortal = 'staff' | 'guest'
+type DemoAccessProfile = {
+  id: string
+  name: string
+  email: string
+  portal: AuthPortal
+  access: DepartmentAccess | null
+  initialPage: string
+}
 type RoomOption = { id: string; label: string; baseRate: number }
 type ActionRequest = { title: string; detail: string; nextStep: string }
 type PublicRoom = { id?: string; slug: string; name: string; detail: string; price: string; image: string; description: string; features: string[]; imagePaths?: string[]; checkInDetails?: string; checkOutDetails?: string; arrivalInstructions?: string; petPolicy?: string; childrenPolicy?: string; maxGuests: number; baseRate: number }
@@ -242,6 +250,82 @@ function readDemoReservations(): Reservation[] {
   return Array.isArray(parsed) ? parsed as Reservation[] : initialReservations
 }
 
+const demoAccessProfiles: DemoAccessProfile[] = [
+  {
+    id: 'guest',
+    name: 'Guest',
+    email: 'guest@demo.velvetcompass.local',
+    portal: 'guest',
+    access: null,
+    initialPage: 'Overview',
+  },
+  {
+    id: 'general-manager',
+    name: 'General Manager',
+    email: 'general.manager@demo.velvetcompass.local',
+    portal: 'staff',
+    access: { access_level: 'general_manager', department: null, subsection: null, permissions: [] },
+    initialPage: 'Overview',
+  },
+  {
+    id: 'managing-director',
+    name: 'Managing Director',
+    email: 'managing.director@demo.velvetcompass.local',
+    portal: 'staff',
+    access: { access_level: 'managing_director', department: null, subsection: null, permissions: [] },
+    initialPage: 'Overview',
+  },
+  ...Object.entries(departmentDashboardProfiles).map(([department, profile]) => ({
+    id: department,
+    name: `${profile.department} Manager`,
+    email: `${department.replaceAll('_', '.')}@demo.velvetcompass.local`,
+    portal: 'staff' as const,
+    access: { access_level: 'department_manager' as const, department, subsection: null, permissions: [] },
+    initialPage: 'Department dashboard',
+  })),
+  {
+    id: 'spa-wellness',
+    name: 'Spa & Wellness Manager',
+    email: 'spa.wellness@demo.velvetcompass.local',
+    portal: 'staff',
+    access: { access_level: 'department_manager', department: 'spa_wellness', subsection: null, permissions: ['spa.dashboard.view'] },
+    initialPage: 'Department dashboard',
+  },
+]
+
+function createDemoGuestStay(): Reservation {
+  const arrival = new Date()
+  arrival.setDate(arrival.getDate() - 1)
+  const departure = new Date()
+  departure.setDate(departure.getDate() + 2)
+  const asDateInput = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const arrivalDate = asDateInput(arrival)
+  const departureDate = asDateInput(departure)
+  const formatDate = (date: Date) => date.toLocaleDateString('en', { month: 'short', day: 'numeric' })
+
+  return {
+    id: 'VC-DEMO-01',
+    recordId: 'demo-active-stay',
+    hotelId: 'demo-hotel',
+    hotelName: 'The Velvet House',
+    hotelCity: 'Lagos',
+    hotelCountry: 'Nigeria',
+    hotelTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    checkoutTime: '11:00:00',
+    currency: 'NGN',
+    guest: 'Amara Okafor',
+    initials: 'AO',
+    room: 'Garden Room 108',
+    dates: `${formatDate(arrival)} — ${formatDate(departure)}`,
+    arrival: arrivalDate,
+    departure: departureDate,
+    amount: 370000,
+    source: 'Direct',
+    status: 'Checked in',
+    color: 'green',
+  }
+}
+
 function App() {
   useEffect(() => {
     const preloader = document.getElementById('app-preloader')
@@ -260,6 +344,7 @@ function App() {
   const [activePage, setActivePage] = useState('Overview')
   const [publicSite, setPublicSite] = useState(true)
   const [authPortal, setAuthPortal] = useState<AuthPortal | null>(null)
+  const [demoProfile, setDemoProfile] = useState<DemoAccessProfile | null>(null)
   const [guestMode, setGuestMode] = useState(false)
   const [guestReservations, setGuestReservations] = useState<Reservation[]>([])
   const [mobileMenu, setMobileMenu] = useState(false)
@@ -305,6 +390,52 @@ function App() {
       return initialReservations
     }
   })
+  const demoMode = demoProfile !== null
+
+  function enterDemoProfile(profile: DemoAccessProfile) {
+    setDemoProfile(profile)
+    setAuthPortal(profile.portal)
+    setPublicSite(false)
+    setGuestMode(profile.portal === 'guest')
+    setGuestReservations(profile.portal === 'guest' ? [createDemoGuestStay()] : [])
+    setActiveHotelId(null)
+    setHotelName('The Velvet House')
+    setDepartmentAccess(profile.access)
+    setStaffOnboardingStatus('complete')
+    setActivePage(profile.initialPage)
+    setWorkspaceLoading(false)
+    setDataError('')
+    setMobileMenu(false)
+    if (profile.id === 'spa-wellness') {
+      setSpaTreatments([
+        { id: 'demo-treatment-1', name: 'Velvet Signature Massage', category: 'Massage', duration_minutes: 60, base_price: 85000, currency: 'NGN' },
+        { id: 'demo-treatment-2', name: 'Restorative Facial', category: 'Beauty', duration_minutes: 45, base_price: 65000, currency: 'NGN' },
+        { id: 'demo-treatment-3', name: 'Aromatic Body Ritual', category: 'Wellness', duration_minutes: 75, base_price: 110000, currency: 'NGN' },
+      ])
+      setSpaAppointments([{
+        id: 'demo-appointment-1',
+        guest_name: 'Amara Okafor',
+        treatment_name: 'Velvet Signature Massage',
+        scheduled_start: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+        duration_minutes: 60,
+        status: 'confirmed',
+      }])
+    } else {
+      setSpaTreatments([])
+      setSpaAppointments([])
+    }
+  }
+
+  function exitDemoProfile() {
+    setDemoProfile(null)
+    setDepartmentAccess(null)
+    setActiveHotelId(null)
+    setGuestMode(false)
+    setGuestReservations([])
+    setAuthPortal('staff')
+    setPublicSite(false)
+    setActivePage('Overview')
+  }
 
   useEffect(() => {
     function handleNavigation(event: Event) {
@@ -752,6 +883,11 @@ function App() {
     : departmentDashboardProfiles[departmentAccess?.department ?? '']?.department ?? 'Department'
   const staffInitials = (session?.user.email?.split('@')[0] ?? 'VC').slice(0, 2).toUpperCase()
   function canAccessPage(label: string) {
+    if (demoMode) {
+      if (isGeneralManager) return ['Overview', 'Reservations', 'Settings'].includes(label)
+      if (isManagingDirector) return ['Overview', 'Tasks'].includes(label)
+      return Boolean(departmentAccess && ['Department dashboard', 'Tasks'].includes(label))
+    }
     if (!isSupabaseConfigured) return label !== 'Department dashboard'
     if (isGeneralManager) return label !== 'Department dashboard'
     if (isManagingDirector) return label === 'Tasks'
@@ -1162,7 +1298,8 @@ function App() {
     />
   }
   if (isSupabaseConfigured && !authReady) return <LoadingScreen label="Restoring your secure session…" />
-  if (!session) return <AuthScreen portal={authPortal ?? 'staff'} onSignedIn={setSession} onBack={() => { setAuthPortal(null); setPublicSite(true) }} />
+  if (demoMode && authPortal === 'guest') return <GuestPortal reservations={guestReservations} session={null} demoMode onBack={() => { setDemoProfile(null); setGuestMode(false); setAuthPortal(null); setPublicSite(true) }} />
+  if (!session && !demoMode) return <AuthScreen portal={authPortal ?? 'staff'} onSignedIn={setSession} onDemoAccess={enterDemoProfile} onBack={() => { setAuthPortal(null); setPublicSite(true) }} />
   if (isSupabaseConfigured && session && workspaceLoading) return <LoadingScreen label="Opening your hotel workspace…" />
   if (isSupabaseConfigured && session && authPortal === 'guest' && guestMode) return <GuestPortal reservations={guestReservations} session={session} demoMode={false} onBack={() => { setGuestMode(false); setAuthPortal(null); setPublicSite(true); void supabase?.auth.signOut() }} />
   if (isSupabaseConfigured && session && authPortal === 'guest' && !guestMode) return <AccessPendingScreen email={session.user.email ?? ''} message="Your guest account is signed in, but no reservation is linked to it yet. Contact the hotel and ask them to associate your booking with this email." onSignOut={() => { setAuthPortal(null); void supabase?.auth.signOut(); setPublicSite(true) }} />
@@ -1250,7 +1387,7 @@ function App() {
           </div>}
           <button className={`profile-switcher ${isWorkspaceAdmin ? 'profile-switcher-button' : 'profile-switcher-department'}`} onClick={() => isWorkspaceAdmin && setActivePage('Settings')} disabled={!isWorkspaceAdmin}>
             <span className="profile-avatar">{isWorkspaceAdmin ? 'GP' : staffInitials}</span>
-            <span className="profile-meta"><strong>{session?.user.email?.split('@')[0] ?? 'Graham Paul'}</strong><small>{isGeneralManager ? 'General Manager' : departmentAccess?.subsection?.replaceAll('_', ' ') ?? 'Department staff'}</small></span>
+            <span className="profile-meta"><strong>{demoProfile?.email.split('@')[0] ?? session?.user.email?.split('@')[0] ?? 'Graham Paul'}</strong><small>{isGeneralManager ? 'General Manager' : isManagingDirector ? 'Managing Director' : departmentAccess?.subsection?.replaceAll('_', ' ') ?? 'Department staff'}</small></span>
             {isWorkspaceAdmin && <Ellipsis size={18} />}
           </button>
         </div>
@@ -1261,9 +1398,10 @@ function App() {
           <button className="icon-button mobile-menu-button" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu size={20} /></button>
           <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activePage}</strong></div>
           <div className="topbar-actions">
+            {demoMode && <button className="site-preview-button" onClick={exitDemoProfile}><Users size={15} /><span>Switch demo profile</span></button>}
             {isWorkspaceAdmin ? <>
               <div className="workspace-live"><span className="live-dot" /> {session ? 'Live workspace' : 'Demo workspace'}</div>
-              <button className="site-preview-button" onClick={() => setPublicSite(true)}><Globe2 size={15} /><span>View hotel site</span><ExternalLink size={13} /></button>
+              <button className="site-preview-button" onClick={() => { if (demoMode) exitDemoProfile(); setPublicSite(true) }}><Globe2 size={15} /><span>View hotel site</span><ExternalLink size={13} /></button>
               <button className="icon-button notification-trigger" aria-label="Notifications" onClick={() => setNotificationOpen(!notificationOpen)}><Bell size={18} /><span className="notification-dot" /></button>
               <button className="top-avatar" aria-label="Account settings" onClick={() => setActivePage('Settings')}>GP</button>
               {notificationOpen && <div className="notification-popover"><strong>You're all caught up</strong><p>New booking and service updates will appear here.</p><button onClick={() => setNotificationOpen(false)}>Dismiss</button></div>}
@@ -1293,6 +1431,7 @@ function App() {
           {activePage === 'Channels' && canAccessPage('Channels') && <ChannelsPage />}
           {activePage === 'Reports' && canAccessPage('Reports') && <ReportsPage />}
           {activePage === 'Settings' && canAccessPage('Settings') && <SettingsPage onSignOut={session ? () => { void supabase?.auth.signOut() } : undefined} hotelId={activeHotelId} session={session} />}
+          {activePage === 'Tasks' && demoMode && canAccessPage('Tasks') && <DemoTasksPreview department={departmentAccess?.department ? departmentDashboardProfiles[departmentAccess.department]?.department ?? 'Spa & Wellness' : 'Hotel leadership'} />}
         </div>
       </main>
       {modal === 'reservation' && <ReservationModal onClose={() => setModal(null)} onSubmit={createReservation} rooms={session ? roomOptions : undefined} isSaving={savingReservation} serverError={dataError} />}
@@ -1345,6 +1484,35 @@ function App() {
 
 function LoadingScreen({ label }: { label: string }) {
   return <main className="auth-page"><div className="auth-card"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /><div className="loading-mark"><span /></div><p>{label}</p></div></main>
+}
+
+function DemoTasksPreview({ department }: { department: string }) {
+  const [tasks, setTasks] = useState([
+    { id: 'arrival', title: `Review today's ${department.toLowerCase()} priorities`, done: false },
+    { id: 'handover', title: 'Prepare notes for the next shift handover', done: false },
+    { id: 'follow-up', title: 'Follow up on one outstanding guest request', done: true },
+  ])
+  const [newTask, setNewTask] = useState('')
+
+  function addTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const title = newTask.trim()
+    if (!title) return
+    setTasks((current) => [...current, { id: `demo-${Date.now()}`, title, done: false }])
+    setNewTask('')
+  }
+
+  return <section className="demo-task-preview">
+    <PageHeading eyebrow={`${department.toUpperCase()} · LOCAL DEMO`} title="A clear shift starts here." description="Try the task controls with sample work. Changes stay in this browser preview." />
+    <div className="panel demo-task-panel">
+      <div className="panel-heading"><div><span className="panel-kicker">SAMPLE WORKFLOW</span><h2>{department} tasks</h2></div><span className="soft-count">{tasks.filter((task) => !task.done).length} open</span></div>
+      <form className="demo-task-add" onSubmit={addTask}><label htmlFor="demo-task-title">Add a preview task</label><div><input id="demo-task-title" value={newTask} onChange={(event) => setNewTask(event.currentTarget.value)} maxLength={120} placeholder="Write a task for this demo…" required /><button className="button button-primary" type="submit"><Plus size={15} /> Add task</button></div></form>
+      <div className="demo-task-list">{tasks.map((task) => <article key={task.id}><label><input type="checkbox" checked={task.done} onChange={(event) => {
+        const checked = event.currentTarget.checked
+        setTasks((current) => current.map((item) => item.id === task.id ? { ...item, done: checked } : item))
+      }} /><span className={task.done ? 'demo-task-done' : ''}>{task.title}</span></label><button type="button" aria-label={`Remove ${task.title}`} onClick={() => setTasks((current) => current.filter((item) => item.id !== task.id))}><X size={15} /></button></article>)}</div>
+    </div>
+  </section>
 }
 
 type GuestRequest = { id: string; title: string; department: string; status: string; created_at?: string }
@@ -1690,10 +1858,28 @@ function GuestTestimonialsPage({ routeLink }: {
   </main>
 }
 
-function AuthScreen({ portal, onSignedIn, onBack }: { portal: AuthPortal; onSignedIn: (session: Session) => void; onBack: () => void }) {
+function AuthScreen({ portal, onSignedIn, onDemoAccess, onBack }: { portal: AuthPortal; onSignedIn: (session: Session) => void; onDemoAccess: (profile: DemoAccessProfile) => void; onBack: () => void }) {
   return portal === 'guest'
-    ? <GuestAuthScreen onSignedIn={onSignedIn} onBack={onBack} />
-    : <EmployeeAuthScreen onSignedIn={onSignedIn} onBack={onBack} />
+    ? <GuestAuthScreen onSignedIn={onSignedIn} onDemoAccess={onDemoAccess} onBack={onBack} />
+    : <EmployeeAuthScreen onSignedIn={onSignedIn} onDemoAccess={onDemoAccess} onBack={onBack} />
+}
+
+function DemoAccessPanel({ onSelect }: { onSelect: (profile: DemoAccessProfile) => void }) {
+  const [selectedId, setSelectedId] = useState('')
+
+  return <details className="demo-access-panel">
+    <summary>Open a demo dashboard</summary>
+    <p>Choose a sample role to preview its dashboard. These profiles are local only; they are not real accounts and never connect to hotel data.</p>
+    <label htmlFor="demo-profile-select">Demo profile</label>
+    <select id="demo-profile-select" value={selectedId} onChange={(event) => setSelectedId(event.currentTarget.value)}>
+      <option value="">Select a dashboard</option>
+      {demoAccessProfiles.map((profile) => <option value={profile.id} key={profile.id}>{profile.name} · {profile.email}</option>)}
+    </select>
+    <button className="button button-outline" type="button" disabled={!selectedId} onClick={() => {
+      const profile = demoAccessProfiles.find((item) => item.id === selectedId)
+      if (profile) onSelect(profile)
+    }}>Open local preview <ArrowRight size={14} /></button>
+  </details>
 }
 
 function getAuthFailureMessage(error: unknown, action: 'sign-in' | 'verification' | 'reset' | 'link') {
@@ -2276,7 +2462,7 @@ function PasswordField({ label, value, onChange, minLength, disabled = false }: 
   )
 }
 
-function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session) => void; onBack: () => void }) {
+function GuestAuthScreen({ onSignedIn, onDemoAccess, onBack }: { onSignedIn: (session: Session) => void; onDemoAccess: (profile: DemoAccessProfile) => void; onBack: () => void }) {
   const authSnapshot = useRef<Blob | null>(null)
   const submitLock = useRef(false)
   const [resetMode, setResetMode] = useState(false)
@@ -2387,6 +2573,7 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
         </form>
         {!resetMode && <button className="auth-inline-link" type="button" onClick={() => void sendSignInLink()} disabled={busy || !supabase}>Email me a secure sign-in link</button>}
         {resetMode && <div className="auth-switch">Remembered your password? <button onClick={() => { setResetMode(false); setFeedback('idle'); setError(''); setNotice('') }}>Return to sign in</button></div>}
+        <DemoAccessPanel onSelect={onDemoAccess} />
         <div className="auth-security"><ShieldCheck size={14} /> Hotel-created accounts are linked to your confirmed reservation email.</div>
         <button className="auth-back" onClick={onBack}>Return to the hotel website</button>
         {feedback === 'verifying' && <AuthLoadingOverlay audience="guest" />}
@@ -2397,7 +2584,7 @@ function GuestAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session
   )
 }
 
-function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Session) => void; onBack: () => void }) {
+function EmployeeAuthScreen({ onSignedIn, onDemoAccess, onBack }: { onSignedIn: (session: Session) => void; onDemoAccess: (profile: DemoAccessProfile) => void; onBack: () => void }) {
   const authSnapshot = useRef<Blob | null>(null)
   const submitLock = useRef(false)
   const [mode, setMode] = useState<'password' | 'otp' | 'reset'>('password')
@@ -2541,6 +2728,7 @@ function EmployeeAuthScreen({ onSignedIn, onBack }: { onSignedIn: (session: Sess
       <div className="auth-switch">{mode === 'reset' ? 'Remembered your password?' : mode === 'otp' ? 'Already completed first-time verification?' : 'Newly approved by the hotel?'} <button type="button" onClick={() => { setMode(mode === 'reset' || mode === 'otp' ? 'password' : 'otp'); setFeedback('idle'); setError(''); setNotice('') }}>{mode === 'reset' || mode === 'otp' ? 'Return to sign in' : 'Enter first-time OTP'}</button></div>
       {mode === 'password' && <div className="auth-switch employee-application-link">Applying to work here? <button type="button" onClick={() => { setApplicationOpen(true); setFeedback('idle'); setError(''); setNotice('') }}>Submit an access request</button></div>}
     </form>}
+    <DemoAccessPanel onSelect={onDemoAccess} />
     <div className="auth-security"><ShieldCheck size={14} /> Staff access is role-limited; new accounts require GM/HR approval, first-login verification, and verified onboarding.</div><button className="auth-back" onClick={onBack}>Return to the hotel website</button>{feedback === 'verifying' && <AuthLoadingOverlay audience="employee" />}{feedback === 'success' && <AuthSuccessOverlay audience="employee" />}</div>{feedback === 'shattering' && <AuthShatterEffect snapshot={authSnapshot.current} onStart={() => setShatterReady(true)} onComplete={() => { authSnapshot.current = null; setShatterReady(false); setFeedback('error') }} />}</main>
 }
 

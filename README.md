@@ -36,7 +36,7 @@ npm run dev
 
 This starts both the Vite frontend and hotel API together. Stop both services with `Ctrl+C`.
 
-The app opens on the **public hotel website**. Use **Hotel team** for employee sign-in or to submit an employee access request; use **My stay** to sign in to a hotel-created guest account. Guests cannot self-register: an account is created only after the hotel accepts their reservation. Secure staff and guest authentication requires Supabase; without it, sign-in is unavailable and the operations workspace stays locked. The public website uses clearly labelled preview room data until a published hotel and inventory are connected.
+The app opens on the **public hotel website**. Use **Hotel team** for employee sign-in or to submit an employee access request; use **My stay** to sign in to a hotel-created guest account. Guests cannot self-register: an account is created only after the hotel accepts their reservation. Secure staff and guest authentication requires Supabase. To preview the dashboards without creating users, open **Open a demo dashboard** on either sign-in page and select the General Manager, Managing Director, guest, Spa & Wellness, or a department manager profile. Demo profiles are local simulations, do not authenticate or access hotel data, and keep preview changes separate from hotel systems. The public website uses clearly labelled preview room data until a published hotel and inventory are connected.
 
 ## Connect Supabase
 
