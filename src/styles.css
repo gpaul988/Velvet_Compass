@@ -3391,3 +3391,165 @@ body { font-size: 108%; }
   .spa-dashboard-metrics article > strong { font-size: 23px; }
   .spa-dashboard-metrics article > small { font-size: 9px; line-height: 1.3; }
 }
+
+.app-shell {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 76% 5%, #e1ebe3a8 0, transparent 34%),
+    radial-gradient(ellipse at 35% 52%, #edf1e9b8 0, transparent 42%),
+    #f2f4f1;
+}
+.sidebar {
+  border-right: 1px solid #ffffff17;
+  background: linear-gradient(165deg, #16372f 0%, #102821 68%, #0c211b 100%);
+  box-shadow: 8px 0 28px #17261c12;
+}
+.property-switcher, .plan-card { backdrop-filter: blur(14px); }
+.main-area { min-height: 100vh; background: transparent; }
+.topbar {
+  position: sticky;
+  top: 0;
+  border-bottom-color: #dfe6dfb8;
+  background: #f9fbf7d9;
+  box-shadow: 0 5px 22px #23352a08;
+  backdrop-filter: saturate(155%) blur(18px);
+}
+.demo-banner {
+  border-bottom-color: #e2e8dd;
+  background: #f6f5edbd;
+  backdrop-filter: blur(14px);
+}
+.page-content { position: relative; }
+.page-heading { align-items: center; margin-bottom: 22px; }
+.page-heading h1 { color: #23352b; letter-spacing: -1px; }
+.page-heading p { color: #68756c; line-height: 1.55; }
+.eyebrow, .panel-kicker { color: #8d744d; }
+
+.app-shell .metric-card,
+.app-shell .panel,
+.app-shell .department-workstream-panel,
+.app-shell .department-signal-panel,
+.app-shell .spa-schedule-panel,
+.app-shell .spa-treatment-panel,
+.app-shell .connection-card,
+.app-shell .setting-card,
+.app-shell .integration-card,
+.app-shell .request-card,
+.app-shell .department-admin-panel {
+  border: 1px solid #ffffffd1;
+  background: linear-gradient(145deg, #ffffffdc, #f8faf7c9);
+  box-shadow: 0 10px 28px #26362c0a, inset 0 1px #ffffffed;
+  backdrop-filter: saturate(145%) blur(16px);
+}
+.app-shell .metric-card,
+.app-shell .department-workstream-panel,
+.app-shell .department-signal-panel,
+.app-shell .spa-schedule-panel,
+.app-shell .spa-treatment-panel,
+.app-shell .connection-card,
+.app-shell .setting-card,
+.app-shell .integration-card,
+.app-shell .request-card,
+.app-shell .department-admin-panel { border-radius: 12px; }
+.app-shell .metric-card { min-height: 116px; padding: 17px 18px; }
+.app-shell .metric-card:hover,
+.app-shell .setting-card:hover,
+.app-shell .request-card:hover {
+  border-color: #c9d8ca;
+  box-shadow: 0 14px 30px #26362c12, inset 0 1px #fff;
+  transform: translateY(-1px);
+}
+.metric-card, .setting-card, .request-card { transition: border-color .18s, box-shadow .18s, transform .18s; }
+.metric-top { color: #59685e; font-size: 12px; }
+.metric-icon { border: 1px solid #dfe9df; background: #eaf1e9; color: #315d49; }
+.metric-value { color: #1f3428; }
+.metric-bottom { color: #66746b; }
+.dashboard-grid { gap: 16px; }
+.app-shell .panel { overflow: hidden; border-radius: 12px; }
+.app-shell .revenue-panel,
+.app-shell .channel-panel,
+.app-shell .bookings-panel,
+.app-shell .activity-panel,
+.app-shell .finance-panel,
+.app-shell .team-panel { background: #ffffffc9; }
+.panel-heading { min-height: 39px; }
+.panel-heading h2, .section-title-row h2 { color: #25372c; }
+.chart-summary strong { color: #20372a; }
+.revenue-chart { min-height: 180px; }
+.chart-legend { padding-top: 9px; border-top: 1px solid #e8eee8; }
+.channel-chart-wrap { min-height: 190px; }
+.data-table thead, .team-columns, .finance-heading { background: #edf2edc9; }
+.data-table th, .team-columns, .finance-heading { color: #647269; }
+.data-table td, .team-row, .finance-row { border-top-color: #e5ebe5; color: #536258; }
+.data-table tbody tr:nth-child(even), .team-row:nth-child(even) { background: #f8faf8a8; }
+.data-table tbody tr:hover { background: #edf4ed; }
+.guest-avatar { box-shadow: 0 0 0 2px #ffffff; }
+.table-footnote, .reservation-actions { border-top-color: #e5ebe5; background: #f7faf7a8; }
+.report-insight { background: linear-gradient(145deg, #eaf1e9d9, #ffffffc7); }
+.pipeline-column { border-color: #dfe7df; background: #eaf0eac9; backdrop-filter: blur(14px); }
+.lead-card { border-color: #ffffffdc; border-radius: 9px; background: #ffffffd9; box-shadow: 0 5px 15px #26362c0a; }
+.department-dashboard-date,
+.spa-dashboard-status { border-color: #dce6dc; background: #ffffffa8; backdrop-filter: blur(12px); }
+.department-focus-panel,
+.spa-dashboard-hero,
+.spa-privacy-note { border-color: #dce6dc; background: linear-gradient(130deg, #eaf1e9d9, #ffffffb8); }
+.department-signal-panel,
+.department-dashboard-event-planning .department-signal-panel,
+.department-dashboard-security .department-signal-panel,
+.department-dashboard-accounts .department-signal-panel,
+.department-dashboard-human-resources .department-signal-panel {
+  background: #f4f7f2d9;
+}
+.department-workstream-list article,
+.department-signal-row,
+.spa-appointment-list article,
+.spa-treatment-list article { border-color: #e3ebe3; }
+.spa-dashboard-metrics article { border: 1px solid #ffffffd1; background: #ffffffc9; box-shadow: 0 10px 26px #26362c0a; backdrop-filter: saturate(145%) blur(14px); }
+.settings-grid { gap: 12px; }
+.app-shell .setting-card { min-height: 76px; }
+.setting-icon { border: 1px solid #e0e9df; background: #edf3ec; color: #315d49; }
+.connection-card { margin-top: 20px; }
+.finance-row:not(.finance-heading):hover { background: #f1f6f1; }
+.button-outline, .site-preview-button, .select-button {
+  border-color: #dce4dc;
+  background: #ffffffb8;
+  color: #405348;
+  backdrop-filter: blur(10px);
+}
+.button-outline:hover, .site-preview-button:hover, .select-button:hover { border-color: #bdcfbf; background: #f3f7f2; }
+
+@supports not ((backdrop-filter: blur(1px))) {
+  .topbar { background: #f9fbf7; }
+  .demo-banner { background: #f6f5ed; }
+  .app-shell .metric-card,
+  .app-shell .panel,
+  .app-shell .department-workstream-panel,
+  .app-shell .department-signal-panel,
+  .app-shell .spa-schedule-panel,
+  .app-shell .spa-treatment-panel,
+  .app-shell .connection-card,
+  .app-shell .setting-card,
+  .app-shell .integration-card,
+  .app-shell .request-card,
+  .app-shell .department-admin-panel { background: #fbfcfa; }
+}
+
+@media (max-width: 850px) {
+  .topbar { padding-right: 22px; padding-left: 22px; }
+  .page-content { padding-right: 22px; padding-left: 22px; }
+}
+
+@media (max-width: 640px) {
+  .topbar { height: 60px; padding-right: 15px; padding-left: 15px; }
+  .page-content { padding: 22px 15px 36px; }
+  .page-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .page-heading > .button { align-self: flex-start; }
+  .app-shell .metric-card { min-height: 100px; padding: 13px; }
+  .app-shell .panel { border-radius: 10px; }
+  .app-shell .department-workstream-panel,
+  .app-shell .department-signal-panel,
+  .app-shell .spa-schedule-panel,
+  .app-shell .spa-treatment-panel { padding: 15px; }
+  .demo-banner { align-items: flex-start; padding: 8px 15px; line-height: 1.5; }
+}
