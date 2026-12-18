@@ -3320,3 +3320,74 @@ body { font-size: 108%; }
   .hotel-news-queue-card { grid-template-columns: 1fr; }
   .hotel-news-queue-card > img { width: 100%; height: 150px; }
 }
+
+.page-content:has(.metrics-grid) > .page-heading { margin-bottom: 27px; }
+.page-content:has(.metrics-grid) > .page-heading h1 { font-size: clamp(30px, 2.45vw, 36px); letter-spacing: -.9px; }
+.metric-card, .panel, .department-workstream-panel, .department-signal-panel, .spa-schedule-panel, .spa-treatment-panel {
+  border-color: #e4e8e1;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px #20281f08;
+}
+.metric-card { min-height: 108px; padding: 16px 17px; }
+.metric-top { color: #69736b; font-size: 12px; font-weight: 500; }
+.metric-value { margin-top: 11px; color: #26382e; }
+.metric-bottom { color: #747d75; font-size: 11px; }
+.panel:not(.bookings-panel) { padding: 19px; }
+.panel-heading { min-height: 35px; }
+.panel-heading h2 { color: #29372f; font-size: 18px; }
+.data-table thead { background: #f5f7f3; }
+.data-table th { color: #69756c; font-size: 10px; letter-spacing: .65px; }
+.data-table td { height: 55px; border-top-color: #e9ede7; font-size: 12px; }
+.data-table tbody tr:hover { background: #f8faf7; }
+.department-dashboard, .spa-dashboard { gap: 20px; }
+.department-dashboard-hero h1, .spa-dashboard-hero h1 {
+  color: #26382e;
+  font-family: "Manrope", sans-serif;
+  font-size: clamp(30px, 2.65vw, 38px);
+  font-weight: 600;
+  letter-spacing: -.9px;
+  line-height: 1.15;
+}
+.department-dashboard-hero p, .spa-dashboard-hero p { color: #69756d; font-size: 14px; }
+.department-dashboard-date { border-radius: 7px; color: #59665d; font-size: 12px; }
+.department-focus-panel { border-color: #e2e8e1; border-radius: 10px; background: #f3f6f2; }
+.department-focus-panel h2 { color: #2e4035; font-family: "Manrope", sans-serif; font-size: 21px; font-weight: 600; }
+.department-focus-panel p { color: #657269; font-size: 13px; }
+.department-signal-panel { background: #f7f8f5; }
+.department-signal-row p, .department-scope-note { color: #5f6b62; font-size: 12px; }
+.department-workstream-list article { min-height: 66px; }
+.department-workstream-list strong { color: #344238; font-size: 13px; }
+.department-workstream-list small, .department-live-note { color: #737e75; font-size: 11px; }
+.spa-dashboard-hero { min-height: 142px; border-color: #e3e8df; border-radius: 10px; background: linear-gradient(110deg, #f1f5f0, #fbfcfa 78%); }
+.spa-dashboard-mark { border-radius: 10px; background: #fff; color: #426d55; }
+.spa-dashboard-status { border-radius: 6px; color: #506857; font-size: 10px; }
+.spa-dashboard-metrics { gap: 12px; }
+.spa-dashboard-metrics article { min-height: 108px; border-color: #e4e8e1; border-radius: 10px; box-shadow: 0 2px 6px #20281f08; }
+.spa-dashboard-metrics article > span { color: #657269; font-size: 12px; }
+.spa-dashboard-metrics article > strong { color: #293e32; font-family: "Manrope", sans-serif; font-size: 29px; font-weight: 600; }
+.spa-dashboard-metrics article > small { color: #737e75; font-size: 11px; }
+.spa-appointment-list article { min-height: 70px; }
+.spa-appointment-list time, .spa-appointment-list strong, .spa-treatment-list strong { color: #35463b; font-size: 12px; }
+.spa-appointment-list small, .spa-treatment-list small { color: #6f7a71; font-size: 11px; }
+.spa-appointment-status { font-size: 10px; }
+.spa-treatment-list article { min-height: 64px; }
+.spa-treatment-list article > span { font-size: 12px; }
+.spa-empty-state strong { color: #45594a; font-size: 13px; }
+.spa-empty-state span { color: #6f7a71; font-size: 11px; }
+
+@media (max-width: 850px) {
+  .dashboard-grid, .department-workspace-grid, .spa-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+  .page-content:has(.metrics-grid) > .page-heading { margin-bottom: 20px; }
+}
+
+@media (max-width: 640px) {
+  .metric-card { min-height: 96px; padding: 12px; }
+  .panel:not(.bookings-panel) { padding: 15px 13px; }
+  .department-dashboard, .spa-dashboard { gap: 14px; }
+  .department-dashboard-hero h1, .spa-dashboard-hero h1 { font-size: 29px; }
+  .spa-dashboard-metrics { gap: 7px; }
+  .spa-dashboard-metrics article { min-height: 96px; padding: 11px 9px; }
+  .spa-dashboard-metrics article > span { font-size: 10px; line-height: 1.35; }
+  .spa-dashboard-metrics article > strong { font-size: 23px; }
+  .spa-dashboard-metrics article > small { font-size: 9px; line-height: 1.3; }
+}
