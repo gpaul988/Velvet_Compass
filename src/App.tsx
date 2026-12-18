@@ -1886,19 +1886,31 @@ function clipVoronoiCell(polygon: Array<[number, number]>, point: [number, numbe
   return clipped
 }
 
-function createGlassFragments(width: number, height: number) {
+function createGlassFragments(width: number, height: number, originX: number, originY: number) {
   const targetCount = Math.min(110, Math.max(36, Math.round(width * height / 22000)))
-  const columns = Math.max(6, Math.round(Math.sqrt(targetCount * width / height)))
-  const rows = Math.max(8, Math.ceil(targetCount / columns))
+  const radialPoints: Array<[number, number]> = []
+  for (const [count, radius] of [[8, 42], [14, 105]] as const) {
+    for (let index = 0; index < count; index += 1) {
+      const angle = (Math.PI * 2 * index) / count + (Math.random() - 0.5) * 0.18
+      const distance = radius * (0.82 + Math.random() * 0.36)
+      radialPoints.push([
+        Math.max(1, Math.min(width - 1, originX + Math.cos(angle) * distance)),
+        Math.max(1, Math.min(height - 1, originY + Math.sin(angle) * distance)),
+      ])
+    }
+  }
+  const gridCount = Math.max(24, targetCount - radialPoints.length)
+  const columns = Math.max(5, Math.round(Math.sqrt(gridCount * width / height)))
+  const rows = Math.max(6, Math.ceil(gridCount / columns))
   const cellWidth = width / columns
   const cellHeight = height / rows
-  const points: Array<[number, number]> = []
+  const points: Array<[number, number]> = [...radialPoints]
 
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {
       points.push([
-        (column + 0.5 + (Math.random() - 0.5) * 0.7) * cellWidth,
-        (row + 0.5 + (Math.random() - 0.5) * 0.7) * cellHeight,
+        (column + 0.5 + (Math.random() - 0.5) * 0.9) * cellWidth,
+        (row + 0.5 + (Math.random() - 0.5) * 0.9) * cellHeight,
       ])
     }
   }
@@ -1928,7 +1940,7 @@ function createGlassFragments(width: number, height: number) {
 }
 
 function createGlassCracks(width: number, height: number, originX: number, originY: number) {
-  const paths: Array<Array<[number, number]>> = []
+  const paths: Array<{ points: Array<[number, number]>; delay: number; lengths: number[]; total: number }> = []
 
   for (let index = 0; index < 12; index += 1) {
     const angle = (Math.PI * 2 * index) / 12 + (Math.random() - 0.5) * 0.24
@@ -1947,20 +1959,24 @@ function createGlassCracks(width: number, height: number, originX: number, origi
         originY + directionY * distance + directionX * jitter,
       ])
     }
-    paths.push(points)
+    const addPath = (pathPoints: Array<[number, number]>, delay: number) => {
+      const lengths = pathPoints.slice(1).map((point, index) => Math.hypot(point[0] - pathPoints[index][0], point[1] - pathPoints[index][1]))
+      paths.push({ points: pathPoints, delay, lengths, total: lengths.reduce((sum, length) => sum + length, 0) })
+    }
+    addPath(points, 0)
 
-    for (const fraction of [0.42, 0.7]) {
-      if (Math.random() < 0.35) continue
+    for (const fraction of [0.35, 0.58, 0.8]) {
+      if (Math.random() < 0.4) continue
       const distance = reach * fraction
       const startX = originX + directionX * distance
       const startY = originY + directionY * distance
       const branchAngle = angle + (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.55)
-      const branchLength = Math.min(95 + Math.random() * 120, reach * 0.22)
-      paths.push([
+      const branchLength = Math.min(75 + Math.random() * 105, reach * 0.2)
+      addPath([
         [startX, startY],
         [startX + Math.cos(branchAngle) * branchLength * 0.55, startY + Math.sin(branchAngle) * branchLength * 0.55],
         [startX + Math.cos(branchAngle) * branchLength, startY + Math.sin(branchAngle) * branchLength],
-      ])
+      ], fraction * 150)
     }
   }
 
@@ -1991,11 +2007,11 @@ function AuthShatterEffect({ snapshot, onStart, onComplete }: { snapshot: Blob |
     const height = Math.max(1, window.innerHeight)
     const scale = Math.min(window.devicePixelRatio || 1, 1.25, 2200 / width, 2200 / height)
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const duration = reducedMotion ? 420 : 1250
-    const fadeStart = reducedMotion ? 180 : 760
-    const fadeDuration = reducedMotion ? 180 : 360
+    const duration = reducedMotion ? 420 : 1450
+    const fadeStart = reducedMotion ? 180 : 930
+    const fadeDuration = reducedMotion ? 180 : 400
+    const launchDelay = reducedMotion ? 0 : 150
     const movementScale = reducedMotion ? 0.22 : 1
-    const fragments = createGlassFragments(width, height)
     const image = new Image()
     canvas.width = Math.round(width * scale)
     canvas.height = Math.round(height * scale)
@@ -2020,6 +2036,7 @@ function AuthShatterEffect({ snapshot, onStart, onComplete }: { snapshot: Blob |
       const cardBounds = card?.getBoundingClientRect()
       const originX = cardBounds ? cardBounds.left + cardBounds.width / 2 : width / 2
       const originY = cardBounds ? cardBounds.top + cardBounds.height / 2 : height / 2
+      const fragments = createGlassFragments(width, height, originX, originY)
       const crackPaths = createGlassCracks(width, height, originX, originY)
       const atlasWidth = canvas.width
       const tiles = fragments.map((fragment) => {
@@ -2079,7 +2096,7 @@ function AuthShatterEffect({ snapshot, onStart, onComplete }: { snapshot: Blob |
           const directionX = centerX - originX
           const directionY = centerY - originY
           const distance = Math.hypot(directionX, directionY) || 1
-          const age = Math.max(0, elapsed - distance / Math.max(width, height) * 135 - fragment.delay)
+          const age = Math.max(0, elapsed - launchDelay - distance / Math.max(width, height) * 135 - fragment.delay)
           const seconds = age / 1000
           const velocityX = (directionX / distance * fragment.speed + fragment.drift) * movementScale
           const velocityY = (directionY / distance * fragment.speed + fragment.verticalKick) * movementScale
@@ -2093,6 +2110,7 @@ function AuthShatterEffect({ snapshot, onStart, onComplete }: { snapshot: Blob |
           context.globalAlpha = fade
           context.translate(centerX + translateX, centerY + translateY)
           context.rotate(rotation)
+          context.transform(1, Math.sin(rotation * 0.55) * 0.08, Math.sin(rotation * 0.8) * 0.08, 1, 0, 0)
           context.drawImage(
             atlas,
             tile.sourceX, tile.sourceY, tile.pixelWidth, tile.pixelHeight,
@@ -2107,40 +2125,57 @@ function AuthShatterEffect({ snapshot, onStart, onComplete }: { snapshot: Blob |
               else context.lineTo(localX, localY)
             })
             context.closePath()
+            context.strokeStyle = `rgba(27, 38, 33, ${0.38 * fade})`
+            context.lineWidth = 2.2
+            context.stroke()
             context.strokeStyle = `rgba(255, 255, 255, ${0.62 * fade})`
-            context.lineWidth = 1
+            context.lineWidth = 0.9
             context.stroke()
           }
           context.restore()
         }
 
-        const crackProgress = Math.max(0, Math.min(1, elapsed / 190))
-        if (crackProgress > 0 && crackProgress < 1) {
+        const crackProgress = Math.max(0, Math.min(1, elapsed / 430))
+        if (crackProgress > 0 && elapsed < 760) {
           context.save()
           context.lineCap = 'round'
           context.lineJoin = 'round'
-          context.strokeStyle = `rgba(255, 255, 255, ${0.88 * (1 - crackProgress)})`
-          context.lineWidth = 1.15
-          context.shadowColor = '#e2c58a'
-          context.shadowBlur = 3
           for (const path of crackPaths) {
-            const lengths = path.slice(1).map((point, index) => Math.hypot(point[0] - path[index][0], point[1] - path[index][1]))
-            const target = lengths.reduce((total, length) => total + length, 0) * crackProgress
+            const pathProgress = Math.max(0, Math.min(1, (elapsed - path.delay) / 430))
+            if (pathProgress === 0) continue
+            const target = path.total * pathProgress
             let remaining = target
             context.beginPath()
-            context.moveTo(path[0][0], path[0][1])
-            for (let index = 0; index < lengths.length && remaining > 0; index += 1) {
-              const ratio = Math.min(1, remaining / lengths[index])
-              const startPoint = path[index]
-              const endPoint = path[index + 1]
+            context.moveTo(path.points[0][0], path.points[0][1])
+            for (let index = 0; index < path.lengths.length && remaining > 0; index += 1) {
+              const ratio = Math.min(1, remaining / path.lengths[index])
+              const startPoint = path.points[index]
+              const endPoint = path.points[index + 1]
               context.lineTo(
                 startPoint[0] + (endPoint[0] - startPoint[0]) * ratio,
                 startPoint[1] + (endPoint[1] - startPoint[1]) * ratio,
               )
-              remaining -= lengths[index]
+              remaining -= path.lengths[index]
             }
+            const fade = 1 - Math.max(0, Math.min(1, (elapsed - 300) / 460))
+            context.strokeStyle = `rgba(25, 38, 32, ${0.44 * fade})`
+            context.lineWidth = 2.4
+            context.shadowColor = '#c39b61'
+            context.shadowBlur = 5
+            context.stroke()
+            context.shadowBlur = 0
+            context.strokeStyle = `rgba(255, 255, 255, ${0.9 * fade})`
+            context.lineWidth = 0.9
             context.stroke()
           }
+          const pulse = Math.min(1, elapsed / 230)
+          context.beginPath()
+          context.arc(originX, originY, 8 + pulse * 48, 0, Math.PI * 2)
+          context.strokeStyle = `rgba(255, 255, 255, ${0.55 * (1 - pulse)})`
+          context.lineWidth = 2.2 * (1 - pulse * 0.45)
+          context.shadowColor = '#e5c992'
+          context.shadowBlur = 12 * (1 - pulse)
+          context.stroke()
           context.restore()
         }
 
