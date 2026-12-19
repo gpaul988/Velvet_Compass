@@ -57,6 +57,7 @@ export const navigation = [
   { label: 'Reservations', icon: 'calendar' },
   { label: 'Rooms & rates', icon: 'bed' },
   { label: 'Guest experience', icon: 'sparkles' },
+  { label: 'Guest messages', icon: 'message' },
   { label: 'CRM & pipeline', icon: 'users' },
   { label: 'People & HR', icon: 'briefcase' },
   { label: 'Finance', icon: 'wallet' },

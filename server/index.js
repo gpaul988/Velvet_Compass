@@ -555,6 +555,28 @@ export function validateGuestServiceRequest(payload) {
   return null
 }
 
+const guestChatDepartments = [
+  'guest_services', 'housekeeping', 'event_planning', 'food_preparation',
+  'food_beverage', 'accounts', 'security', 'information_technology',
+  'maintenance', 'spa_wellness',
+]
+
+export function validateGuestChatMessage(payload) {
+  if (!isObjectPayload(payload)) return 'Enter a message to send to the hotel team.'
+  if (typeof payload.message !== 'string' || payload.message.trim().length < 1 || payload.message.trim().length > 3000) {
+    return 'Your message must be between 1 and 3,000 characters.'
+  }
+  return null
+}
+
+export function canAccessGuestChats(membership, department) {
+  if (!membership) return false
+  if (['general_manager', 'managing_director'].includes(membership.access_level)) return true
+  return typeof department === 'string'
+    && membership.department === department
+    && guestChatDepartments.includes(department)
+}
+
 export function isGuestServiceWindowOpen(reservation, now = new Date()) {
   if (!reservation || reservation.status !== 'checked_in' || !isIsoDate(reservation.check_out)) return false
   const checkoutTime = typeof reservation.checkout_time === 'string'
@@ -1140,6 +1162,243 @@ async function handleApiRequest(request, response) {
       return sendJson(response, 201, { request: data })
     }
 
+    if ((method === 'GET' || method === 'POST') && url.pathname === '/api/guest/conversations') {
+      if (!supabase) return sendJson(response, 503, { error: 'Guest messaging is not configured.' })
+      if (method === 'POST' && !allowRequest(request)) return sendJson(response, 429, { error: 'Too many messages. Please try again in a minute.' })
+      const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+      if (!token) return sendJson(response, 401, { error: 'Sign in to your guest account to continue.' })
+      const { data: { user }, error: authError } = await supabase.auth.getUser(token)
+      if (authError || !user) return sendJson(response, 401, { error: 'Your guest session is invalid or has expired.' })
+
+      let payload
+      if (method === 'POST') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        try {
+          payload = await readJsonBody(request)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read your message.' })
+        }
+        if (typeof payload?.reservationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(payload.reservationId)) {
+          return sendJson(response, 400, { error: 'Choose a valid reservation.' })
+        }
+        if (!payload || !guestChatDepartments.includes(payload.department)) return sendJson(response, 400, { error: 'Choose a guest-facing hotel department.' })
+        const validationError = validateGuestChatMessage(payload)
+        if (validationError) return sendJson(response, 400, { error: validationError })
+      }
+
+      const reservationId = method === 'POST' ? payload.reservationId : url.searchParams.get('reservationId')
+      if (typeof reservationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(reservationId)) {
+        return sendJson(response, 400, { error: 'Choose a valid reservation.' })
+      }
+      const { data: reservation, error: reservationError } = await supabase.from('reservations')
+        .select('id, hotel_id, status, check_out, hotel_timezone, checkout_time')
+        .eq('id', reservationId)
+        .eq('guest_id', user.id)
+        .maybeSingle()
+      if (reservationError) return sendJson(response, 502, { error: 'Could not verify this reservation.' })
+      if (!reservation) return sendJson(response, 404, { error: 'The reservation was not found for this guest account.' })
+      if (!isGuestServiceWindowOpen(reservation)) {
+        return sendJson(response, 409, { error: 'Guest messaging is available only during an active checked-in stay.' })
+      }
+
+      if (method === 'GET') {
+        const { data: conversations, error: conversationsError } = await supabase.from('service_requests')
+          .select('id, reservation_id, title, department, status, created_at, updated_at')
+          .eq('reservation_id', reservation.id)
+          .eq('guest_id', user.id)
+          .order('updated_at', { ascending: false })
+        if (conversationsError) return sendJson(response, 502, { error: 'Could not load your hotel conversations.' })
+        const conversationIds = (conversations || []).map((conversation) => conversation.id)
+        const { data: messages, error: messagesError } = conversationIds.length
+          ? await supabase.from('service_request_messages')
+            .select('service_request_id, body, created_at')
+            .in('service_request_id', conversationIds)
+            .order('created_at', { ascending: true })
+          : { data: [], error: null }
+        if (messagesError) return sendJson(response, 502, { error: 'Could not load your latest hotel messages.' })
+        const latestMessages = new Map()
+        for (const message of messages || []) latestMessages.set(message.service_request_id, message)
+        return sendJson(response, 200, {
+          conversations: (conversations || []).map((conversation) => {
+            const latest = latestMessages.get(conversation.id)
+            return { ...conversation, lastMessage: latest?.body || conversation.title, lastMessageAt: latest?.created_at || conversation.updated_at }
+          }),
+        })
+      }
+
+      const message = payload.message.trim()
+      const { data: conversation, error: conversationError } = await supabase.from('service_requests')
+        .insert({
+          hotel_id: reservation.hotel_id,
+          reservation_id: reservation.id,
+          guest_id: user.id,
+          department: payload.department,
+          title: message.slice(0, 160),
+        })
+        .select('id, reservation_id, title, department, status, created_at, updated_at')
+        .single()
+      if (conversationError) return sendJson(response, 502, { error: 'Could not start a conversation with the hotel team.' })
+      const { data: firstMessage, error: messageError } = await supabase.from('service_request_messages')
+        .insert({ service_request_id: conversation.id, sender_id: user.id, body: message })
+        .select('id, sender_id, body, created_at')
+        .single()
+      if (messageError) {
+        await supabase.from('service_requests').delete().eq('id', conversation.id).eq('guest_id', user.id)
+        return sendJson(response, 502, { error: 'Could not send your first message. Please try again.' })
+      }
+      return sendJson(response, 201, { conversation, message: firstMessage })
+    }
+
+    const guestConversationMessagesMatch = url.pathname.match(/^\/api\/guest\/conversations\/([0-9a-f-]{36})\/messages$/i)
+    if (guestConversationMessagesMatch && (method === 'GET' || method === 'POST')) {
+      if (!supabase) return sendJson(response, 503, { error: 'Guest messaging is not configured.' })
+      if (method === 'POST' && !allowRequest(request)) return sendJson(response, 429, { error: 'Too many messages. Please try again in a minute.' })
+      const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+      if (!token) return sendJson(response, 401, { error: 'Sign in to your guest account to continue.' })
+      const { data: { user }, error: authError } = await supabase.auth.getUser(token)
+      if (authError || !user) return sendJson(response, 401, { error: 'Your guest session is invalid or has expired.' })
+
+      let payload
+      if (method === 'POST') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        try {
+          payload = await readJsonBody(request)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read your message.' })
+        }
+        const validationError = validateGuestChatMessage(payload)
+        if (validationError) return sendJson(response, 400, { error: validationError })
+      }
+      const reservationId = url.searchParams.get('reservationId')
+      if (!reservationId || !/^[0-9a-f-]{36}$/i.test(reservationId)) return sendJson(response, 400, { error: 'Choose a valid reservation.' })
+      const { data: reservation, error: reservationError } = await supabase.from('reservations')
+        .select('id, status, check_out, hotel_timezone, checkout_time')
+        .eq('id', reservationId)
+        .eq('guest_id', user.id)
+        .maybeSingle()
+      if (reservationError) return sendJson(response, 502, { error: 'Could not verify this reservation.' })
+      if (!reservation) return sendJson(response, 404, { error: 'The reservation was not found for this guest account.' })
+      if (!isGuestServiceWindowOpen(reservation)) return sendJson(response, 409, { error: 'Guest messaging is available only during an active checked-in stay.' })
+      const { data: conversation, error: conversationError } = await supabase.from('service_requests')
+        .select('id')
+        .eq('id', guestConversationMessagesMatch[1])
+        .eq('reservation_id', reservation.id)
+        .eq('guest_id', user.id)
+        .maybeSingle()
+      if (conversationError) return sendJson(response, 502, { error: 'Could not verify this conversation.' })
+      if (!conversation) return sendJson(response, 404, { error: 'This conversation was not found for your reservation.' })
+
+      if (method === 'GET') {
+        const { data, error } = await supabase.from('service_request_messages')
+          .select('id, sender_id, body, created_at')
+          .eq('service_request_id', conversation.id)
+          .order('created_at', { ascending: true })
+        if (error) return sendJson(response, 502, { error: 'Could not load this conversation.' })
+        return sendJson(response, 200, { messages: data || [] })
+      }
+      const { data, error } = await supabase.from('service_request_messages')
+        .insert({ service_request_id: conversation.id, sender_id: user.id, body: payload.message.trim() })
+        .select('id, sender_id, body, created_at')
+        .single()
+      if (error) return sendJson(response, 502, { error: 'Your message could not be sent to the hotel team.' })
+      return sendJson(response, 201, { message: data })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/staff/conversations') {
+      if (!supabase) return sendJson(response, 503, { error: 'Hotel messaging is not configured.' })
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      if (!/^[0-9a-f-]{36}$/i.test(targetHotelId)) return sendJson(response, 400, { error: 'Choose a valid hotel location.' })
+      const authorization = await authorizeHotelStaff(request, targetHotelId, (membership) =>
+        canAccessGuestChats(membership, membership.department))
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+
+      let conversationQuery = supabase.from('service_requests')
+        .select('id, reservation_id, title, department, status, created_at, updated_at')
+        .eq('hotel_id', targetHotelId)
+        .order('updated_at', { ascending: false })
+        .limit(100)
+      if (!['general_manager', 'managing_director'].includes(authorization.membership.access_level)) {
+        conversationQuery = conversationQuery.eq('department', authorization.membership.department)
+      }
+      const { data: conversations, error: conversationsError } = await conversationQuery
+      if (conversationsError) return sendJson(response, 502, { error: 'Could not load guest conversations.' })
+      const conversationIds = (conversations || []).map((conversation) => conversation.id)
+      const reservationIds = [...new Set((conversations || []).map((conversation) => conversation.reservation_id))]
+      const [{ data: messages, error: messagesError }, { data: reservations, error: reservationsError }] = await Promise.all([
+        conversationIds.length
+          ? supabase.from('service_request_messages').select('service_request_id, body, created_at').in('service_request_id', conversationIds).order('created_at', { ascending: true })
+          : Promise.resolve({ data: [], error: null }),
+        reservationIds.length
+          ? supabase.from('reservations').select('id, guest_name').eq('hotel_id', targetHotelId).in('id', reservationIds)
+          : Promise.resolve({ data: [], error: null }),
+      ])
+      if (messagesError || reservationsError) return sendJson(response, 502, { error: 'Could not load guest conversation details.' })
+      const latestMessages = new Map()
+      for (const message of messages || []) latestMessages.set(message.service_request_id, message)
+      const guestNames = new Map((reservations || []).map((reservation) => [reservation.id, reservation.guest_name]))
+      return sendJson(response, 200, {
+        conversations: (conversations || []).map((conversation) => {
+          const latest = latestMessages.get(conversation.id)
+          return {
+            ...conversation,
+            guestName: guestNames.get(conversation.reservation_id) || 'Hotel guest',
+            lastMessage: latest?.body || conversation.title,
+            lastMessageAt: latest?.created_at || conversation.updated_at,
+          }
+        }),
+      })
+    }
+
+    const staffConversationMessagesMatch = url.pathname.match(/^\/api\/staff\/conversations\/([0-9a-f-]{36})\/messages$/i)
+    if (staffConversationMessagesMatch && (method === 'GET' || method === 'POST')) {
+      if (!supabase) return sendJson(response, 503, { error: 'Hotel messaging is not configured.' })
+      if (method === 'POST' && !allowRequest(request)) return sendJson(response, 429, { error: 'Too many messages. Please try again in a minute.' })
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      if (!/^[0-9a-f-]{36}$/i.test(targetHotelId)) return sendJson(response, 400, { error: 'Choose a valid hotel location.' })
+      const authorization = await authorizeHotelStaff(request, targetHotelId, (membership) =>
+        canAccessGuestChats(membership, membership.department))
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      let payload
+      if (method === 'POST') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        try {
+          payload = await readJsonBody(request)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read your message.' })
+        }
+        const validationError = validateGuestChatMessage(payload)
+        if (validationError) return sendJson(response, 400, { error: validationError })
+      }
+      const { data: conversation, error: conversationError } = await supabase.from('service_requests')
+        .select('id, department')
+        .eq('id', staffConversationMessagesMatch[1])
+        .eq('hotel_id', targetHotelId)
+        .maybeSingle()
+      if (conversationError) return sendJson(response, 502, { error: 'Could not verify this guest conversation.' })
+      if (!conversation || !canAccessGuestChats(authorization.membership, conversation.department)) {
+        return sendJson(response, 404, { error: 'This guest conversation is not available to your department.' })
+      }
+      if (method === 'GET') {
+        const { data, error } = await supabase.from('service_request_messages')
+          .select('id, sender_id, body, created_at')
+          .eq('service_request_id', conversation.id)
+          .order('created_at', { ascending: true })
+        if (error) return sendJson(response, 502, { error: 'Could not load this guest conversation.' })
+        return sendJson(response, 200, { messages: data || [] })
+      }
+      const { data, error } = await supabase.from('service_request_messages')
+        .insert({ service_request_id: conversation.id, sender_id: authorization.user.id, body: payload.message.trim() })
+        .select('id, sender_id, body, created_at')
+        .single()
+      if (error) return sendJson(response, 502, { error: 'Your reply could not be sent to the guest.' })
+      return sendJson(response, 201, { message: data })
+    }
 
     if (method === 'GET' && url.pathname === '/api/health') {
       return sendJson(response, 200, { status: 'ok', database: Boolean(supabase && hotelId) })

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 
 process.env.NODE_ENV = 'test'
-const { canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewGuestRecords, canViewHotelReviews, createApiServer, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestReview, validateGuestServiceRequest, validateHotelNewsArticle } = await import('./index.js')
+const { canAccessGuestChats, canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewGuestRecords, canViewHotelReviews, createApiServer, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestChatMessage, validateGuestReview, validateGuestServiceRequest, validateHotelNewsArticle } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -35,6 +35,13 @@ test('guest stay and front-desk status APIs fail clearly when Supabase is not co
   assert.equal(requestResponse.status, 503)
   assert.match((await requestResponse.json()).error, /not configured/i)
 
+  const guestChatResponse = await fetch(`${baseUrl}/api/guest/conversations?reservationId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`)
+  assert.equal(guestChatResponse.status, 503)
+  assert.match((await guestChatResponse.json()).error, /not configured/i)
+
+  const staffChatResponse = await fetch(`${baseUrl}/api/staff/conversations?hotelId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`)
+  assert.equal(staffChatResponse.status, 503)
+  assert.match((await staffChatResponse.json()).error, /not configured/i)
 
   const checkInResponse = await fetch(`${baseUrl}/api/staff/reservations/4a9e3f67-a0d4-4f34-996f-7c74d70514ce/check-in`, { method: 'POST' })
   assert.equal(checkInResponse.status, 503)
@@ -84,6 +91,18 @@ test('guest service requests validate reservation-scoped guest-facing requests',
   assert.match(validateGuestServiceRequest({ ...validRequest, department: 'human_resources' }), /guest-facing/i)
   assert.match(validateGuestServiceRequest({ ...validRequest, title: ' '.repeat(161) }), /1 and 160/i)
   assert.match(validateGuestServiceRequest({ ...validRequest, reservationId: 'invalid' }), /valid reservation/i)
+})
+
+test('guest chat messages validate size and department-scoped staff access', () => {
+  assert.equal(validateGuestChatMessage({ message: 'Please arrange a late dinner.' }), null)
+  assert.match(validateGuestChatMessage({ message: '  ' }), /1 and 3,000/i)
+  assert.match(validateGuestChatMessage({ message: 'x'.repeat(3001) }), /1 and 3,000/i)
+  assert.equal(canAccessGuestChats({ access_level: 'general_manager', department: null }), true)
+  assert.equal(canAccessGuestChats({ access_level: 'managing_director', department: null }), true)
+  assert.equal(canAccessGuestChats({ access_level: 'department_staff', department: 'housekeeping' }, 'housekeeping'), true)
+  assert.equal(canAccessGuestChats({ access_level: 'department_staff', department: 'housekeeping' }, 'accounts'), false)
+  assert.equal(canAccessGuestChats({ access_level: 'department_staff', department: 'human_resources' }, 'human_resources'), false)
+  assert.equal(canAccessGuestChats(null, 'guest_services'), false)
 })
 
 test('guest service requests close at local checkout and reject inactive or invalid stays', () => {
