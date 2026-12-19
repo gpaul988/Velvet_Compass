@@ -1729,7 +1729,7 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
       <aside className={`guest-sidebar ${guestMenuOpen ? 'guest-sidebar-open' : ''}`}>
         <div className="guest-sidebar-header">
           <a className="guest-sidebar-brand" href="#guest-home" onClick={() => setGuestMenuOpen(false)} aria-label="Velvet Compass guest dashboard home">
-            <span className="guest-sidebar-logo-wrap"><img className="guest-sidebar-logo" src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></span>
+            <span className="guest-sidebar-logo-wrap"><img className="guest-sidebar-logo" src="/brand/velvet-compass-dark.svg" alt="" /></span>
             <small className="guest-sidebar-brand-label">GUEST PORTAL</small>
           </a>
           <button className="guest-sidebar-collapse-toggle" type="button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed} aria-controls="guest-sidebar-navigation" title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>
