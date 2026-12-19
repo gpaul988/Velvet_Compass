@@ -1675,7 +1675,20 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
 
   async function submitGuestReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!reviewModalStay?.recordId || !session || reviewSubmitting) return
+    if (!reviewModalStay?.recordId || reviewSubmitting) return
+    if (demoMode) {
+      const previewReview: GuestReviewReceipt = {
+        id: `demo-${Date.now()}`,
+        reservation_id: reviewModalStay.recordId,
+        status: 'pending',
+      }
+      setGuestReviews((current) => [previewReview, ...current.filter((item) => item.reservation_id !== previewReview.reservation_id)])
+      setReviewModalStay(null)
+      setReviewNotice('Preview only: this review was shown as awaiting approval in the demo; it was not sent to hotel staff.')
+      setReviewRating(5)
+      return
+    }
+    if (!session) return
     const form = event.currentTarget
     const formData = new FormData(form)
     setReviewSubmitting(true)
@@ -1770,7 +1783,7 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
       </section>
     </div>
     {bookingDetailsStay && <GuestBookingDetailsModal stay={bookingDetailsStay} review={guestReviews.find((item) => item.reservation_id === bookingDetailsStay.recordId)} onClose={() => setBookingDetailsStay(null)} onWriteReview={() => { setReviewRating(5); setReviewError(''); setReviewModalStay(bookingDetailsStay); setBookingDetailsStay(null) }} />}
-    {reviewModalStay && <GuestReviewFormModal stay={reviewModalStay} rating={reviewRating} setRating={setReviewRating} submitting={reviewSubmitting} error={reviewError} onSubmit={submitGuestReview} onClose={() => { if (!reviewSubmitting) setReviewModalStay(null) }} />}
+    {reviewModalStay && <GuestReviewFormModal stay={reviewModalStay} demoMode={demoMode} rating={reviewRating} setRating={setReviewRating} submitting={reviewSubmitting} error={reviewError} onSubmit={submitGuestReview} onClose={() => { if (!reviewSubmitting) setReviewModalStay(null) }} />}
   </main>
 }
 
@@ -1923,8 +1936,9 @@ function HotelNewsPage({ pathname, routeLink, propertySlug, hotelName, hotelLoca
   </main>
 }
 
-function GuestReviewFormModal({ stay, rating, setRating, submitting, error, onSubmit, onClose }: {
+function GuestReviewFormModal({ stay, demoMode, rating, setRating, submitting, error, onSubmit, onClose }: {
   stay: Reservation
+  demoMode: boolean
   rating: number
   setRating: (rating: number) => void
   submitting: boolean
@@ -1937,15 +1951,15 @@ function GuestReviewFormModal({ stay, rating, setRating, submitting, error, onSu
   }}>
     <section className="modal-card guest-review-modal" role="dialog" aria-modal="true" aria-labelledby="guest-review-title">
       <div className="modal-header"><div><span className="eyebrow">YOUR STAY · {stay.id}</span><h2 id="guest-review-title">Share your story.</h2></div><button className="icon-button" aria-label="Close review form" onClick={onClose} disabled={submitting}><X size={18} /></button></div>
-      <p className="modal-description">Your review will be checked by the Guest Services team before it appears on the public Guest Stories page.</p>
+      <p className="modal-description">{demoMode ? 'Preview only: your review will appear in this demo but will not be sent to hotel staff.' : 'Your review will be checked by the Guest Services team before it appears on the public Guest Stories page.'}</p>
       <form className="guest-review-form" onSubmit={onSubmit}>
         <fieldset className="guest-review-rating"><legend>Your rating</legend><div role="group" aria-label="Choose a rating from one to five stars">{[1, 2, 3, 4, 5].map((value) => <button key={value} type="button" className={value <= rating ? 'guest-review-star is-selected' : 'guest-review-star'} aria-label={`${value} ${value === 1 ? 'star' : 'stars'}`} aria-pressed={rating === value} onClick={() => setRating(value)}><Star size={25} fill={value <= rating ? 'currentColor' : 'none'} /></button>)}</div></fieldset>
         <label>Review title <span className="booking-field-optional">Optional</span><input name="reviewTitle" maxLength={100} placeholder="A thoughtful stay" /></label>
         <label>Your review<textarea name="reviewBody" rows={5} minLength={20} maxLength={2000} placeholder="What made your stay memorable?" required /></label>
         <label>Display name <span className="booking-field-optional">Optional</span><input name="displayName" maxLength={80} placeholder="Shown publicly if you provide one" /></label>
-        <label className="guest-review-consent"><input type="checkbox" name="publicationConsent" required /> I agree that the hotel may publish this review after approval. My name will be shown only if I provide a display name.</label>
+        <label className="guest-review-consent"><input type="checkbox" name="publicationConsent" required={!demoMode} />{demoMode ? ' Preview only: this review will not be sent to hotel staff or published.' : ' I agree that the hotel may publish this review after approval. My name will be shown only if I provide a display name.'}</label>
         {error && <div className="form-error" role="alert">{error}</div>}
-        <div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose} disabled={submitting}>Cancel</button><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending for approval…' : 'Submit review'} <ArrowRight size={14} /></button></div>
+        <div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose} disabled={submitting}>Cancel</button><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending for approval…' : demoMode ? 'Preview review' : 'Submit review'} <ArrowRight size={14} /></button></div>
       </form>
     </section>
   </div>
