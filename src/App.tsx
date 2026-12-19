@@ -1422,10 +1422,10 @@ function App() {
           <button className="icon-button mobile-menu-button" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu size={20} /></button>
           <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activePage}</strong></div>
           <div className="topbar-actions">
-            {demoMode && <button className="site-preview-button" onClick={exitDemoProfile}><Users size={15} /><span>Switch demo profile</span></button>}
+            {demoMode && <button className="site-preview-button" aria-label="Switch demo profile" title="Switch demo profile" onClick={exitDemoProfile}><Users size={15} /><span>Switch demo profile</span></button>}
             {isWorkspaceAdmin ? <>
               <div className="workspace-live"><span className="live-dot" /> {session ? 'Live workspace' : 'Demo workspace'}</div>
-              <button className="site-preview-button" onClick={() => { if (demoMode) exitDemoProfile(); setPublicSite(true) }}><Globe2 size={15} /><span>View hotel site</span><ExternalLink size={13} /></button>
+              <button className="site-preview-button" aria-label="View hotel site" title="View hotel site" onClick={() => { if (demoMode) exitDemoProfile(); setPublicSite(true) }}><Globe2 size={15} /><span>View hotel site</span><ExternalLink size={13} /></button>
               <button className="icon-button notification-trigger" aria-label="Notifications" onClick={() => setNotificationOpen(!notificationOpen)}><Bell size={18} /><span className="notification-dot" /></button>
               <button className="top-avatar" aria-label="Account settings" onClick={() => setActivePage('Settings')}>GP</button>
               {notificationOpen && <div className="notification-popover"><strong>You're all caught up</strong><p>New booking and service updates will appear here.</p><button onClick={() => setNotificationOpen(false)}>Dismiss</button></div>}

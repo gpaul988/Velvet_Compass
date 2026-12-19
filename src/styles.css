@@ -4443,3 +4443,83 @@ body { font-size: 108%; }
   .reservation-calendar-detail > div:first-child { flex-basis: calc(100% - 35px); }
   .reservation-calendar-summary .reservation-calendar-nights { margin-left: 0; }
 }
+
+html { min-width: 320px; min-height: 100%; }
+body { min-width: 320px; min-height: 100vh; min-height: 100dvh; overflow-x: clip; }
+#root { min-height: 100vh; min-height: 100dvh; }
+
+@media (max-width: 850px) {
+  .dashboard-grid,
+  .department-workspace-grid,
+  .spa-dashboard-grid,
+  .department-dashboard-grid,
+  .guest-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+  .page-content { padding-right: clamp(14px, 3vw, 24px); padding-left: clamp(14px, 3vw, 24px); }
+  .page-heading { align-items: flex-start; flex-wrap: wrap; }
+  .demo-banner { align-items: flex-start; flex-wrap: wrap; gap: 6px; padding-top: 8px; padding-bottom: 8px; line-height: 1.5; }
+}
+
+@media (max-width: 560px) {
+  .topbar { min-height: 60px; height: auto; gap: 8px; padding: 8px 12px; }
+  .breadcrumb { min-width: 0; overflow: hidden; gap: 6px; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .breadcrumb strong { overflow: hidden; text-overflow: ellipsis; }
+  .topbar-actions { gap: 6px; }
+  .workspace-live { display: none; }
+  .topbar-actions .site-preview-button { width: 36px; min-width: 36px; height: 36px; justify-content: center; padding: 0; }
+  .topbar-actions .site-preview-button span,
+  .topbar-actions .site-preview-button > svg:last-child { display: none; }
+  .page-content { padding: 20px 12px 30px; }
+  .page-heading { gap: 12px; margin-bottom: 18px; }
+  .page-heading h1 { font-size: clamp(24px, 7vw, 32px); }
+  .page-heading p { max-width: 100%; font-size: 13px; }
+  .metrics-grid,
+  .compact-metrics,
+  .compact-metrics:has(.metric-card:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .metric-card { min-width: 0; padding: 12px; }
+  .metric-top { align-items: flex-start; font-size: 11px; }
+  .metric-value { font-size: clamp(22px, 7vw, 28px); }
+  .panel { min-width: 0; padding: 14px; }
+  .panel-heading { align-items: flex-start; flex-wrap: wrap; }
+  .chat-panel { min-width: 0; }
+  .chat-thread-header,
+  .chat-composer { padding-right: 10px; padding-left: 10px; }
+}
+
+@media (max-width: 360px) {
+  .topbar { gap: 5px; padding-right: 8px; padding-left: 8px; }
+  .topbar-actions { gap: 3px; }
+  .page-content { padding-right: 9px; padding-left: 9px; }
+  .metrics-grid,
+  .compact-metrics,
+  .compact-metrics:has(.metric-card:nth-child(4)) { gap: 6px; }
+  .metric-card { padding: 10px; }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  button,
+  .nav-item,
+  .guest-sidebar-link,
+  .public-header .mobile-public-nav a,
+  .public-header .mobile-public-nav button { touch-action: manipulation; }
+  .button,
+  .nav-item,
+  .guest-sidebar-link,
+  .public-header .mobile-public-nav a,
+  .public-header .mobile-public-nav button { min-height: 44px; }
+  .chat-composer textarea,
+  .chat-start-form textarea,
+  .chat-start-form select { min-height: 44px; font-size: 16px; }
+}
+
+@media (display-mode: standalone) {
+  .app-shell .topbar,
+  .guest-dashboard-topbar,
+  .public-header { padding-top: calc(8px + env(safe-area-inset-top)); }
+  .guest-dashboard .guest-sidebar { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .app-shell .sidebar { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
