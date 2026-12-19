@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 
 process.env.NODE_ENV = 'test'
-const { canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewGuestRecords, canViewHotelReviews, createApiServer, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestReview, validateHotelNewsArticle } = await import('./index.js')
+const { canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewGuestRecords, canViewHotelReviews, createApiServer, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestReview, validateGuestServiceRequest, validateHotelNewsArticle } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -31,6 +31,10 @@ test('guest stay and front-desk status APIs fail clearly when Supabase is not co
   const guestResponse = await fetch(`${baseUrl}/api/guest/stays`)
   assert.equal(guestResponse.status, 503)
   assert.match((await guestResponse.json()).error, /not configured/i)
+  const requestResponse = await fetch(`${baseUrl}/api/guest/requests?reservationId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`)
+  assert.equal(requestResponse.status, 503)
+  assert.match((await requestResponse.json()).error, /not configured/i)
+
 
   const checkInResponse = await fetch(`${baseUrl}/api/staff/reservations/4a9e3f67-a0d4-4f34-996f-7c74d70514ce/check-in`, { method: 'POST' })
   assert.equal(checkInResponse.status, 503)
@@ -70,6 +74,31 @@ test('guest reviews accept only completed-stay submissions and Guest Services mo
   assert.equal(canModerateHotelReviews({ access_level: 'department_staff', department: 'housekeeping', permissions: ['reviews.manage'] }), false)
   assert.equal(canViewHotelReviews({ access_level: 'department_staff', department: 'guest_services', permissions: [] }), false)
 })
+test('guest service requests validate reservation-scoped guest-facing requests', () => {
+  const validRequest = {
+    reservationId: '4a9e3f67-a0d4-4f34-996f-7c74d70514ce',
+    department: 'housekeeping',
+    title: 'Could we have an extra towel?',
+  }
+  assert.equal(validateGuestServiceRequest(validRequest), null)
+  assert.match(validateGuestServiceRequest({ ...validRequest, department: 'human_resources' }), /guest-facing/i)
+  assert.match(validateGuestServiceRequest({ ...validRequest, title: ' '.repeat(161) }), /1 and 160/i)
+  assert.match(validateGuestServiceRequest({ ...validRequest, reservationId: 'invalid' }), /valid reservation/i)
+})
+
+test('guest service requests close at local checkout and reject inactive or invalid stays', () => {
+  const reservation = {
+    status: 'checked_in',
+    check_out: '2026-03-19',
+    checkout_time: '11:00:00',
+    hotel_timezone: 'Africa/Lagos',
+  }
+  assert.equal(isGuestServiceWindowOpen(reservation, new Date('2026-03-19T09:59:59Z')), true)
+  assert.equal(isGuestServiceWindowOpen(reservation, new Date('2026-03-19T10:00:00Z')), false)
+  assert.equal(isGuestServiceWindowOpen({ ...reservation, status: 'checked_out' }, new Date('2026-03-19T09:00:00Z')), false)
+  assert.equal(isGuestServiceWindowOpen({ ...reservation, hotel_timezone: 'Invalid/Timezone' }, new Date('2026-03-19T09:00:00Z')), false)
+})
+
 
 test('hotel journal access is limited to Sales & Marketing editors and GM approval', () => {
   assert.equal(canManageHotelNews({ access_level: 'general_manager' }), true)

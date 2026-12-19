@@ -1542,6 +1542,7 @@ function DemoTasksPreview({ department }: { department: string }) {
 type GuestRequest = { id: string; title: string; department: string; status: string; created_at?: string }
 
 function GuestPortal({ reservations, session, demoMode, onBack }: { reservations: Reservation[]; session: Session | null; demoMode: boolean; onBack: () => void }) {
+  const [requestsLoading, setRequestsLoading] = useState(false)
   const [requests, setRequests] = useState<GuestRequest[]>([])
   const [guestReviews, setGuestReviews] = useState<GuestReviewReceipt[]>([])
   const [requestError, setRequestError] = useState('')
@@ -1568,23 +1569,39 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
     new Date(guestClock),
   ))
   const [selectedStayId, setSelectedStayId] = useState('')
+  function bookAgain() {
+    onBack()
+    window.history.pushState({}, '', '/booking')
+  }
   const activeStay = activeStays.find((stay) => stay.recordId === selectedStayId) ?? activeStays[0]
   const expiredStay = reservations.some((stay) => stay.status === 'Checked in'
     && guestCheckoutPassed(stay.departure, stay.checkoutTime ?? '11:00:00', stay.hotelTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(guestClock)))
 
   useEffect(() => {
-    if (demoMode || !supabase || !activeStay?.recordId) return
+    setRequests([])
+    setRequestError('')
+    setRequestsLoading(false)
+    if (demoMode || !session || !activeStay?.recordId) return
     let active = true
-    supabase.from('service_requests').select('id, title, department, status, created_at')
-      .eq('reservation_id', activeStay.recordId)
-      .order('created_at', { ascending: false })
-      .then(({ data, error }) => {
-        if (!active) return
-        if (error) setRequestError(`Could not load stay requests: ${error.message}`)
-        else setRequests(data ?? [])
+    setRequestsLoading(true)
+    fetch(`/api/guest/requests?reservationId=${encodeURIComponent(activeStay.recordId)}`, {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    })
+      .then(async (response) => {
+        const result = await response.json() as { requests?: GuestRequest[]; error?: string }
+        if (!response.ok) throw new Error(result.error || 'Could not load your stay requests.')
+        if (active) setRequests(result.requests ?? [])
+      })
+      .catch((error: unknown) => {
+        if (active) setRequestError(error instanceof Error ? error.message : 'Could not load your stay requests.')
+      .finally(() => { if (active) setRequestsLoading(false) })
       })
     return () => { active = false }
-  }, [activeStay?.recordId, demoMode])
+  }, [activeStay?.recordId, demoMode, session?.access_token])
+
+  useEffect(() => {
+    if (activeStay?.recordId && activeStay.recordId !== selectedStayId) setSelectedStayId(activeStay.recordId)
+  }, [activeStay?.recordId, selectedStayId])
 
   useEffect(() => {
     if (demoMode || !session) return
@@ -1607,43 +1624,39 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
   async function submitRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!activeStay) return
-    const formData = new FormData(event.currentTarget)
+    const form = event.currentTarget
+    const formData = new FormData(form)
     const department = String(formData.get('department'))
     const title = String(formData.get('request')).trim()
     setSubmitting(true)
     setRequestError('')
     setRequestSent('')
     if (demoMode) {
-      setRequests([{ id: `demo-${Date.now()}`, title, department, status: 'new' }, ...requests])
+      setRequests((current) => [{ id: `demo-${Date.now()}`, title, department, status: 'new' }, ...current])
       setRequestSent('Your request has been added to this local preview.')
-      event.currentTarget.reset()
+      form.reset()
       setSubmitting(false)
       return
     }
-    if (!supabase || !activeStay.recordId || !activeStay.hotelId) {
-      setRequestError('This reservation is not available for service requests.')
+    if (!session?.access_token || !activeStay.recordId) {
+      setRequestError('Sign in again before sending a stay request.')
       setSubmitting(false)
-  useEffect(() => {
-    if (activeStay?.recordId && activeStay.recordId !== selectedStayId) setSelectedStayId(activeStay.recordId)
-  }, [activeStay?.recordId, selectedStayId])
-
       return
     }
     try {
-      const { data: userData, error: userError } = await supabase.auth.getUser()
-      if (userError) throw userError
-      if (!userData.user) throw new Error('Please sign in again to continue.')
-      const { data, error } = await supabase.from('service_requests').insert({
-        hotel_id: activeStay.hotelId,
-        reservation_id: activeStay.recordId,
-        guest_id: userData.user.id,
-        department,
-        title,
-      }).select('id, title, department, status, created_at').single()
-      if (error) throw error
-      setRequests([data, ...requests])
+      const response = await fetch('/api/guest/requests', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reservationId: activeStay.recordId, department, title }),
+      })
+      const result = await response.json() as { request?: GuestRequest; error?: string }
+      if (!response.ok || !result.request) throw new Error(result.error || 'Your request could not be sent.')
+      setRequests((current) => [result.request!, ...current])
       setRequestSent('Your request is with the hotel team.')
-      event.currentTarget.reset()
+      form.reset()
     } catch (error) {
       setRequestError(`Your request could not be sent: ${error instanceof Error ? error.message : 'Unexpected error'}`)
     } finally {
@@ -1674,11 +1687,11 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
           publicationConsent: formData.get('publicationConsent') === 'on',
         }),
       })
-      const result = await response.json() as { review?: GuestReviewReceipt; error?: string }
+      const result = await response.json() as { review?: GuestReviewReceipt; acknowledgementStatus?: 'sent' | 'failed' | 'unknown'; error?: string }
       if (!response.ok || !result.review) throw new Error(result.error || 'Your review could not be submitted.')
       setGuestReviews((current) => [result.review!, ...current.filter((item) => item.reservation_id !== result.review!.reservation_id)])
       setReviewModalStay(null)
-      setReviewNotice('Thank you. Your review has been sent to Guest Services for approval before it appears on Guest Stories.')
+      setReviewNotice(`Thank you. Your review is awaiting Guest Services approval before it appears on Guest Stories.${result.acknowledgementStatus === 'sent' ? ' A receipt was sent to your email address.' : result.acknowledgementStatus === 'failed' ? ' We could not send the email receipt; please keep this on-screen confirmation.' : ' Email receipt delivery could not be confirmed; please keep this on-screen confirmation.'}`)
       form.reset()
       setReviewRating(5)
     } catch (error) {
@@ -1689,19 +1702,24 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
   }
 
   return <main className="guest-portal">
-    <header className="guest-topbar"><a className="guest-brand" href="#guest-home" aria-label="Velvet Compass guest dashboard home"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav className="guest-navigation" aria-label="Guest dashboard navigation"><a href="#guest-stay">Your stay</a><a href="#guest-services">Guest services</a><a href="#guest-requests">Requests</a>{reservations.length > 0 && <a href="#guest-bookings">Bookings</a>}</nav><div className="guest-header-actions"><button className="guest-exit" onClick={onBack}>{demoMode ? 'Back to hotel' : 'Sign out'} <ArrowRight size={14} /></button><button className="guest-menu-toggle" aria-label={guestMenuOpen ? 'Close guest menu' : 'Open guest menu'} aria-expanded={guestMenuOpen} aria-controls="guest-mobile-navigation" onClick={() => setGuestMenuOpen(!guestMenuOpen)}>{guestMenuOpen ? <X size={19} /> : <Menu size={19} />}</button></div>{guestMenuOpen && <nav className="guest-mobile-navigation" id="guest-mobile-navigation" aria-label="Mobile guest navigation"><a href="#guest-stay" onClick={() => setGuestMenuOpen(false)}>Your stay</a><a href="#guest-services" onClick={() => setGuestMenuOpen(false)}>Guest services</a><a href="#guest-requests" onClick={() => setGuestMenuOpen(false)}>Recent requests</a>{reservations.length > 0 && <a href="#guest-bookings" onClick={() => setGuestMenuOpen(false)}>Your bookings</a>}</nav>}</header>
+    <header className="guest-topbar"><a className="guest-brand" href="#guest-home" aria-label="Velvet Compass guest dashboard home"><img src="/brand/velvet-compass-light.svg" alt="Velvet Compass" /></a><nav className="guest-navigation" aria-label="Guest dashboard navigation"><a href="#guest-stay">Your stay</a><a href="#guest-services">Guest services</a><a href="#guest-requests">Requests</a><a href="#guest-bookings">Bookings</a></nav><div className="guest-header-actions"><button className="guest-exit" onClick={onBack}>{demoMode ? 'Back to hotel' : 'Sign out'} <ArrowRight size={14} /></button><button className="guest-menu-toggle" aria-label={guestMenuOpen ? 'Close guest menu' : 'Open guest menu'} aria-expanded={guestMenuOpen} aria-controls="guest-mobile-navigation" onClick={() => setGuestMenuOpen(!guestMenuOpen)}>{guestMenuOpen ? <X size={19} /> : <Menu size={19} />}</button></div>{guestMenuOpen && <nav className="guest-mobile-navigation" id="guest-mobile-navigation" aria-label="Mobile guest navigation"><a href="#guest-stay" onClick={() => setGuestMenuOpen(false)}>Your stay</a><a href="#guest-services" onClick={() => setGuestMenuOpen(false)}>Guest services</a><a href="#guest-requests" onClick={() => setGuestMenuOpen(false)}>Recent requests</a><a href="#guest-bookings" onClick={() => setGuestMenuOpen(false)}>Your bookings</a></nav>}</header>
+      <nav className="guest-quick-actions" aria-label="Guest dashboard shortcuts">
+        <a href="#guest-stay"><span className="guest-shortcut-icon"><CalendarDays size={18} /></span><span><strong>Your stay</strong><small>{activeStay ? `${activeStay.hotelName} · ${activeStay.room}` : 'Check your stay details'}</small></span><ArrowRight size={15} /></a>
+        <a href="#guest-services"><span className="guest-shortcut-icon"><Sparkles size={18} /></span><span><strong>Request a service</strong><small>{activeStay ? 'Reach the right hotel team' : 'Available while checked in'}</small></span><ArrowRight size={15} /></a>
+        <a href="#guest-bookings"><span className="guest-shortcut-icon"><BedDouble size={18} /></span><span><strong>Your bookings</strong><small>{reservations.length} {reservations.length === 1 ? 'reservation' : 'reservations'}</small></span><ArrowRight size={15} /></a>
+      </nav>
     <div className="guest-body" id="guest-home"><div className="guest-welcome"><span className="public-eyebrow"><i /> YOUR OWN LITTLE CORNER</span><h1>Make yourself<br /><em>at home.</em></h1><p>Your stay, the little details, and the people here to make it special.</p></div>
       <div id="guest-stay">{activeStay ? <section className="guest-stay-card">{activeStay.roomImage ? <img className="guest-stay-photo" src={activeStay.roomImage} alt={`${activeStay.hotelName} · ${activeStay.room}`} /> : <div className="guest-stay-photo" />}<div className="guest-stay-detail"><span className="eyebrow">YOUR CURRENT STAY</span>{activeStays.length > 1 && <label className="guest-stay-selector">Choose a current stay<select value={activeStay.recordId} onChange={(event) => setSelectedStayId(event.currentTarget.value)}>{activeStays.map((stay) => <option key={stay.recordId} value={stay.recordId}>{stay.hotelName} · {stay.room} · {stay.id}</option>)}</select></label>}<h2>{activeStay.hotelName}</h2><p>{[activeStay.hotelCity, activeStay.hotelCountry].filter(Boolean).join(', ')}</p><p>{activeStay.room} <span>·</span> {activeStay.dates}</p><div className="stay-confirmation"><span className="live-dot" /> Checked in · {activeStay.id}</div><div className="stay-timing"><div><small>CHECK-IN</small><strong>{new Date(`${activeStay.arrival}T12:00:00`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</strong></div><ArrowRight size={16} /><div><small>CHECK-OUT</small><strong>{new Date(`${activeStay.departure}T12:00:00`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</strong></div></div></div></section> : <section className="guest-empty-stay"><CalendarDays size={21} /><strong>{expiredStay ? 'Your stay service access has ended.' : 'No active stay right now.'}</strong><span>{expiredStay ? 'Your account and booking history remain available. Book again and check in to reopen stay services.' : 'Your confirmed bookings will be waiting here.'}</span></section>}</div>
-      <div className="guest-services-layout" id="guest-services"><section className="guest-service-panel"><div className="guest-panel-title"><div><span className="eyebrow">WE’RE RIGHT HERE</span><h2>What can we do for you?</h2></div><span className="service-open-label"><i /> Service desk</span></div>{activeStay ? <form className="guest-request-form" onSubmit={submitRequest}><label>Send your request to<select name="department"><option value="guest_services">Guest services</option><option value="housekeeping">Housekeeping</option><option value="food_preparation">Kitchen</option><option value="food_beverage">Restaurant & bar</option><option value="event_planning">Event planning</option><option value="accounts">Accounts & billing</option><option value="security">Security</option><option value="information_technology">Information technology</option><option value="maintenance">Maintenance</option></select></label><label>How can we help?<textarea name="request" placeholder="A fresh pot of coffee, an extra towel, help with dinner…" maxLength={500} required /></label><div className="guest-form-foot"><span>Available until your scheduled checkout.</span><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send to the team'} <ArrowRight size={14} /></button></div>{requestError && <p className="guest-request-error" role="alert">{requestError}</p>}{requestSent && <p className="guest-request-success" role="status"><Check size={14} />{requestSent}</p>}</form> : <div className="service-locked"><ShieldCheck size={17} /><span>Stay services unlock after hotel check-in and automatically close at checkout.</span></div>}</section>
-        <aside className="guest-side-note"><Sparkles size={18} /><h3>The thoughtful<br />little things.</h3><p>From a dinner recommendation to an extra pillow, our team is one request away.</p><span>THE VELVET HOUSE · LAGOS</span></aside></div>
-      <section className="guest-request-history" id="guest-requests"><div><span className="eyebrow">YOUR STAY, TAKEN CARE OF</span><h2>Recent requests</h2></div>{requests.length ? requests.map((request) => <div className="guest-request-row" key={request.id}><span className="request-dot" /><span><strong>{request.title}</strong><small>{request.department.replaceAll('_', ' ')}</small></span><span className="request-state">{request.status.replaceAll('_', ' ')}</span></div>) : <div className="guest-no-requests">No requests yet. We’re here if you need anything.</div>}{demoMode && <p className="guest-preview-disclaimer">Preview only: requests are saved in this browser session and are not sent to hotel staff.</p>}</section>
+      <div className="guest-services-layout" id="guest-services"><section className="guest-service-panel"><div className="guest-panel-title"><div><span className="eyebrow">WE’RE RIGHT HERE</span><h2>What can we do for you?</h2></div><span className="service-open-label"><i /> Service desk</span></div>{activeStay ? <form className="guest-request-form" onSubmit={submitRequest}><label>Send your request to<select name="department"><option value="guest_services">Guest services</option><option value="housekeeping">Housekeeping</option><option value="food_preparation">Kitchen</option><option value="food_beverage">Restaurant & bar</option><option value="event_planning">Event planning</option><option value="accounts">Accounts & billing</option><option value="security">Security</option><option value="information_technology">Information technology</option><option value="maintenance">Maintenance</option></select></label><label>How can we help?<textarea name="request" placeholder="A fresh pot of coffee, an extra towel, help with dinner…" maxLength={160} required /></label><div className="guest-form-foot"><span>Available until your scheduled checkout · 160 characters max.</span><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send to the team'} <ArrowRight size={14} /></button></div>{requestError && <p className="guest-request-error" role="alert">{requestError}</p>}{requestSent && <p className="guest-request-success" role="status"><Check size={14} />{requestSent}</p>}</form> : <div className="service-locked"><ShieldCheck size={17} /><span>Stay services unlock after hotel check-in and automatically close at checkout.</span></div>}</section>
+        <aside className="guest-side-note"><Sparkles size={18} /><h3>The thoughtful<br />little things.</h3><p>From a dinner recommendation to an extra pillow, our team is one request away.</p><span>{activeStay ? `${activeStay.hotelName} · ${activeStay.hotelCity || activeStay.hotelCountry || ''}` : 'YOUR HOTEL TEAM'}</span></aside></div>
+      <section className="guest-request-history" id="guest-requests"><div><span className="eyebrow">YOUR STAY, TAKEN CARE OF</span><h2>Recent requests</h2></div>{requestsLoading ? <div className="guest-no-requests">Loading requests for this stay…</div> : requests.length ? requests.map((request) => <div className="guest-request-row" key={request.id}><span className="request-dot" /><span><strong>{request.title}</strong><small>{request.department.replaceAll('_', ' ')}</small></span><span className="request-state">{request.status.replaceAll('_', ' ')}</span></div>) : <div className="guest-no-requests">No requests yet. We’re here if you need anything.</div>}{requestError && !activeStay && <p className="guest-request-error" role="alert">{requestError}</p>}{demoMode && <p className="guest-preview-disclaimer">Preview only: requests are saved in this browser session and are not sent to hotel staff.</p>}</section>
       {reviewLoadError && <p className="guest-review-error" role="alert">{reviewLoadError}</p>}
       {reviewNotice && <p className="guest-review-success" role="status"><Check size={15} />{reviewNotice}</p>}
-      <GuestReservationList reservations={reservations} reviews={guestReviews} onWriteReview={(stay) => {
+      {reservations.length ? <GuestReservationList reservations={reservations} reviews={guestReviews} onWriteReview={(stay) => {
         setReviewRating(5)
         setReviewError('')
         setReviewModalStay(stay)
-      }} />
+      }} /> : <section className="guest-bookings" id="guest-bookings"><div className="guest-bookings-heading"><span className="eyebrow">YOUR BOOKINGS</span><h2>Every stay, all in one place.</h2></div><div className="guest-no-bookings"><p>Your bookings will appear here once they’re linked to this account.</p><button className="button button-outline" onClick={bookAgain}>Explore available stays <ArrowRight size={14} /></button></div></section>}
     </div><footer className="guest-footer"><span>A thoughtful stay, beautifully run.</span><a href="#guest-home">Back to your dashboard ↑</a><button onClick={onBack}>{demoMode ? 'Return to the hotel website' : 'Sign out securely'} <ArrowRight size={13} /></button></footer>
     {reviewModalStay && <GuestReviewFormModal stay={reviewModalStay} rating={reviewRating} setRating={setReviewRating} submitting={reviewSubmitting} error={reviewError} onSubmit={submitGuestReview} onClose={() => { if (!reviewSubmitting) setReviewModalStay(null) }} />}
   </main>

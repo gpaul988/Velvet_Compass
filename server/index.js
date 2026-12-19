@@ -542,6 +542,46 @@ export function validateGuestReview(payload) {
   if (payload.publicationConsent !== true) return 'Confirm your publication consent for this review.'
   return null
 }
+export function validateGuestServiceRequest(payload) {
+  if (!isObjectPayload(payload)) return 'Enter valid guest service request details.'
+  if (typeof payload.reservationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(payload.reservationId)) return 'Choose a valid reservation.'
+  if (typeof payload.department !== 'string'
+    || !['guest_services', 'housekeeping', 'event_planning', 'food_preparation', 'food_beverage', 'accounts', 'security', 'information_technology', 'maintenance'].includes(payload.department)) {
+    return 'Choose a guest-facing hotel department.'
+  }
+  if (typeof payload.title !== 'string' || payload.title.trim().length < 1 || payload.title.trim().length > 160) {
+    return 'Your request must be between 1 and 160 characters.'
+  }
+  return null
+}
+
+export function isGuestServiceWindowOpen(reservation, now = new Date()) {
+  if (!reservation || reservation.status !== 'checked_in' || !isIsoDate(reservation.check_out)) return false
+  const checkoutTime = typeof reservation.checkout_time === 'string'
+    && /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(reservation.checkout_time)
+    ? reservation.checkout_time
+    : '11:00:00'
+  try {
+    const parts = new Intl.DateTimeFormat('en', {
+      timeZone: reservation.hotel_timezone || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(now)
+    const local = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+    const localDate = `${local.year}-${local.month}-${local.day}`
+    if (localDate > reservation.check_out) return false
+    if (localDate < reservation.check_out) return true
+    return `${local.hour}:${local.minute}:${local.second}` < checkoutTime
+  } catch {
+    return false
+  }
+}
+
 
 export function validateBookingPreferences(payload) {
   const textFields = [
@@ -1042,6 +1082,64 @@ async function handleApiRequest(request, response) {
       if (publishedHotelsError) return sendJson(response, 502, { error: 'Could not load published hotel locations.' })
       if (publishedHotels?.length === 1) hotelId = publishedHotels[0].id
     }
+    if ((method === 'GET' || method === 'POST') && url.pathname === '/api/guest/requests') {
+      if (!supabase) return sendJson(response, 503, { error: 'Guest service requests are not configured.' })
+      if (method === 'POST' && !allowRequest(request)) return sendJson(response, 429, { error: 'Too many requests. Please try again in a minute.' })
+      const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+      if (!token) return sendJson(response, 401, { error: 'Sign in to your guest account to continue.' })
+      const { data: { user }, error: authError } = await supabase.auth.getUser(token)
+      if (authError || !user) return sendJson(response, 401, { error: 'Your guest session is invalid or has expired.' })
+
+      let payload
+      if (method === 'POST') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        try {
+          payload = await readJsonBody(request)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read your guest service request.' })
+        }
+        const validationError = validateGuestServiceRequest(payload)
+        if (validationError) return sendJson(response, 400, { error: validationError })
+      }
+
+      const reservationId = method === 'POST' ? payload.reservationId : url.searchParams.get('reservationId')
+      if (typeof reservationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(reservationId)) {
+        return sendJson(response, 400, { error: 'Choose a valid reservation.' })
+      }
+      const { data: reservation, error: reservationError } = await supabase.from('reservations')
+        .select('id, hotel_id, status, check_out, hotel_timezone, checkout_time')
+        .eq('id', reservationId)
+        .eq('guest_id', user.id)
+        .maybeSingle()
+      if (reservationError) return sendJson(response, 502, { error: 'Could not verify this reservation.' })
+      if (!reservation) return sendJson(response, 404, { error: 'The reservation was not found for this guest account.' })
+
+      if (method === 'GET') {
+        const { data, error } = await supabase.from('service_requests')
+          .select('id, title, department, status, created_at')
+          .eq('reservation_id', reservation.id)
+          .eq('guest_id', user.id)
+          .order('created_at', { ascending: false })
+        if (error) return sendJson(response, 502, { error: 'Could not load your stay requests.' })
+        return sendJson(response, 200, { requests: data || [] })
+      }
+
+      if (!isGuestServiceWindowOpen(reservation)) {
+        return sendJson(response, 409, { error: 'Stay services are available only during an active checked-in stay.' })
+      }
+      const { data, error } = await supabase.from('service_requests').insert({
+        hotel_id: reservation.hotel_id,
+        reservation_id: reservation.id,
+        guest_id: user.id,
+        department: payload.department,
+        title: payload.title.trim(),
+      }).select('id, title, department, status, created_at').single()
+      if (error) return sendJson(response, 502, { error: 'Could not send your request to the hotel team.' })
+      return sendJson(response, 201, { request: data })
+    }
+
 
     if (method === 'GET' && url.pathname === '/api/health') {
       return sendJson(response, 200, { status: 'ok', database: Boolean(supabase && hotelId) })
