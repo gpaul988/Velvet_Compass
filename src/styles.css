@@ -3765,7 +3765,7 @@ body { font-size: 108%; }
   color: #e7eee8;
 }
 .guest-sidebar-header {
-  min-height: 82px;
+  min-height: 96px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3783,8 +3783,8 @@ body { font-size: 108%; }
   color: #fff;
   text-decoration: none;
 }
-.guest-sidebar-logo-wrap { width: min(100%, 184px); overflow: hidden; }
-.guest-sidebar-logo { width: 184px; max-width: none; height: auto; display: block; filter: drop-shadow(0 1px 5px #0005); }
+.guest-sidebar-logo-wrap { width: min(100%, 221px); overflow: hidden; }
+.guest-sidebar-logo { width: 221px; max-width: none; height: auto; display: block; filter: drop-shadow(0 1px 5px #0005); }
 .guest-sidebar-brand-label { color: #e4cc97; font-size: 9px; font-weight: 700; letter-spacing: 1.5px; }
 .guest-sidebar-collapse-toggle {
   width: 29px;
