@@ -1558,6 +1558,7 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
   const [bookingFilter, setBookingFilter] = useState<'all' | 'active' | 'past'>('all')
   const [bookingDetailsStay, setBookingDetailsStay] = useState<Reservation | null>(null)
   const [guestMenuOpen, setGuestMenuOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [guestClock, setGuestClock] = useState(Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setGuestClock(Date.now()), 15_000)
@@ -1710,36 +1711,41 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
   }
 
   return <main className="guest-portal guest-dashboard">
-    <div className="guest-dashboard-shell">
+    <div className={`guest-dashboard-shell ${sidebarCollapsed ? 'guest-sidebar-collapsed' : ''}`}>
       {guestMenuOpen && <button className="guest-sidebar-backdrop" aria-label="Close guest navigation" onClick={() => setGuestMenuOpen(false)} />}
       <aside className={`guest-sidebar ${guestMenuOpen ? 'guest-sidebar-open' : ''}`}>
-        <a className="guest-sidebar-brand" href="#guest-home" onClick={() => setGuestMenuOpen(false)} aria-label="Velvet Compass guest dashboard home">
-          <span className="guest-brand-mark">V</span><span><strong>Velvet Compass</strong><small>GUEST PORTAL</small></span>
-        </a>
-        <div className="guest-property-switcher"><span className="guest-property-icon"><Building2 size={17} /></span><span><small>YOUR HOTEL</small><strong>{activeStay?.hotelName ?? reservations[0]?.hotelName ?? 'Guest account'}</strong></span></div>
+        <div className="guest-sidebar-header">
+          <a className="guest-sidebar-brand" href="#guest-home" onClick={() => setGuestMenuOpen(false)} aria-label="Velvet Compass guest dashboard home">
+            <span className="guest-brand-mark">V</span><span><strong>Velvet Compass</strong><small>GUEST PORTAL</small></span>
+          </a>
+          <button className="guest-sidebar-collapse-toggle" type="button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed} aria-controls="guest-sidebar-navigation" title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>
+            {sidebarCollapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
+          </button>
+        </div>
+        <div className="guest-property-switcher" title={activeStay?.hotelName ?? reservations[0]?.hotelName ?? 'Guest account'}><span className="guest-property-icon"><Building2 size={17} /></span><span><small>YOUR HOTEL</small><strong>{activeStay?.hotelName ?? reservations[0]?.hotelName ?? 'Guest account'}</strong></span></div>
         <span className="guest-sidebar-label">YOUR STAY</span>
         <nav className="guest-sidebar-nav" id="guest-sidebar-navigation" aria-label="Guest dashboard navigation">
-          <a className="guest-sidebar-link guest-sidebar-link-active" href="#guest-home" onClick={() => setGuestMenuOpen(false)}><LayoutDashboard size={17} /><span>Overview</span></a>
-          <a className="guest-sidebar-link" href="#guest-stay" onClick={() => setGuestMenuOpen(false)}><BedDouble size={17} /><span>Current stay</span></a>
-          <a className="guest-sidebar-link" href="#guest-services" onClick={() => setGuestMenuOpen(false)}><Sparkles size={17} /><span>Guest services</span></a>
-          <a className="guest-sidebar-link" href="#guest-requests" onClick={() => setGuestMenuOpen(false)}><ClipboardList size={17} /><span>My requests</span>{requests.length > 0 && <span className="guest-sidebar-count">{requests.length}</span>}</a>
-          <a className="guest-sidebar-link" href="#guest-bookings" onClick={() => setGuestMenuOpen(false)}><CalendarDays size={17} /><span>Reservations</span></a>
+          <a className="guest-sidebar-link guest-sidebar-link-active" href="#guest-home" title="Overview" onClick={() => setGuestMenuOpen(false)}><LayoutDashboard size={17} /><span>Overview</span></a>
+          <a className="guest-sidebar-link" href="#guest-stay" title="Current stay" onClick={() => setGuestMenuOpen(false)}><BedDouble size={17} /><span>Current stay</span></a>
+          <a className="guest-sidebar-link" href="#guest-services" title="Guest services" onClick={() => setGuestMenuOpen(false)}><Sparkles size={17} /><span>Guest services</span></a>
+          <a className="guest-sidebar-link" href="#guest-requests" title="My requests" onClick={() => setGuestMenuOpen(false)}><ClipboardList size={17} /><span>My requests</span>{requests.length > 0 && <span className="guest-sidebar-count">{requests.length}</span>}</a>
+          <a className="guest-sidebar-link" href="#guest-bookings" title="Reservations" onClick={() => setGuestMenuOpen(false)}><CalendarDays size={17} /><span>Reservations</span></a>
         </nav>
         <div className="guest-sidebar-bottom">
-          <div className="guest-sidebar-help"><span className="guest-help-icon"><Headphones size={17} /></span><strong>Need a hand?</strong><p>Our team is here to make your stay special.</p><a href="#guest-services" onClick={() => setGuestMenuOpen(false)}>Contact guest services <ArrowRight size={13} /></a></div>
-          <div className="guest-account-card"><span className="guest-account-avatar">{guestName.slice(0, 1).toUpperCase()}</span><span><strong>{guestName}</strong><small>{demoMode ? 'Preview account' : 'Guest account'}</small></span><button aria-label={demoMode ? 'Return to hotel' : 'Sign out'} title={demoMode ? 'Return to hotel' : 'Sign out'} onClick={onBack}><LogOut size={16} /></button></div>
+          <div className="guest-sidebar-help" title="Need a hand?"><span className="guest-help-icon"><Headphones size={17} /></span><strong>Need a hand?</strong><p>Our team is here to make your stay special.</p><a href="#guest-services" onClick={() => setGuestMenuOpen(false)}>Contact guest services <ArrowRight size={13} /></a></div>
+          <div className="guest-account-card"><span className="guest-account-avatar">{guestName.slice(0, 1).toUpperCase()}</span><span><strong>{guestName}</strong><small>{demoMode ? 'Preview account' : 'Guest account'}</small></span><button type="button" aria-label={demoMode ? 'Return to hotel' : 'Sign out'} title={demoMode ? 'Return to hotel' : 'Sign out'} onClick={onBack}><LogOut size={16} /></button></div>
         </div>
       </aside>
       <section className="guest-dashboard-main">
         <header className="guest-dashboard-topbar">
-          <button className="guest-menu-toggle" aria-label={guestMenuOpen ? 'Close guest menu' : 'Open guest menu'} aria-expanded={guestMenuOpen} aria-controls="guest-sidebar-navigation" onClick={() => setGuestMenuOpen(!guestMenuOpen)}><Menu size={19} /></button>
+          <button className="guest-menu-toggle" type="button" aria-label={guestMenuOpen ? 'Close guest menu' : 'Open guest menu'} aria-expanded={guestMenuOpen} aria-controls="guest-sidebar-navigation" onClick={() => setGuestMenuOpen(!guestMenuOpen)}>{guestMenuOpen ? <X size={19} /> : <Menu size={19} />}</button>
           <div className="guest-breadcrumb"><span>Guest portal</span><span>/</span><strong>Overview</strong></div>
           <label className="guest-dashboard-search"><Search size={16} /><input type="search" aria-label="Search reservations" placeholder="Search your reservations…" value={guestSearch} onChange={(event) => setGuestSearch(event.currentTarget.value)} /></label>
           <a className="guest-topbar-help" href="#guest-services"><CircleHelp size={17} /><span>Help</span></a>
-          <button className="guest-topbar-signout" onClick={onBack}><LogOut size={16} /><span>{demoMode ? 'Back to hotel' : 'Sign out'}</span></button>
+          <button className="guest-topbar-signout" type="button" onClick={onBack}><LogOut size={16} /><span>{demoMode ? 'Back to hotel' : 'Sign out'}</span></button>
         </header>
         <div className="guest-dashboard-content" id="guest-home">
-          <div className="guest-page-heading"><div><span className="guest-page-kicker">WELCOME BACK</span><h1>Hello, {guestName.split(' ')[0]} <span>👋</span></h1><p>Your stays, reservations, and hotel services in one place.</p></div><button className="guest-book-stay-button" onClick={bookAgain}><Plus size={16} /> Explore stays</button></div>
+          <div className="guest-page-heading"><div><span className="guest-page-kicker">WELCOME BACK</span><h1>Hello, {guestName.split(' ')[0]} <span>👋</span></h1><p>Your stays, reservations, and hotel services in one place.</p></div><button className="guest-book-stay-button" type="button" onClick={bookAgain}><Plus size={16} /> Explore stays</button></div>
           <section className="guest-summary-grid" aria-label="Guest account summary">
             <a className="guest-summary-card" href="#guest-bookings"><span className="guest-summary-icon"><CalendarDays size={18} /></span><span><small>TOTAL RESERVATIONS</small><strong>{reservations.length}</strong><em>Across your account</em></span><ArrowUpRight size={16} /></a>
             <a className="guest-summary-card" href="#guest-stay"><span className="guest-summary-icon guest-summary-icon-gold"><BedDouble size={18} /></span><span><small>ACTIVE STAYS</small><strong>{activeStays.length}</strong><em>{activeStay ? `At ${activeStay.hotelName}` : 'No current check-ins'}</em></span><ArrowUpRight size={16} /></a>
@@ -1759,7 +1765,7 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
             </div>
             <section className="guest-service-panel" id="guest-services"><div className="guest-panel-title"><div><span className="eyebrow">WE’RE RIGHT HERE</span><h2>How can we help?</h2></div><span className="service-open-label"><i /> Service desk</span></div>{activeStay ? <form className="guest-request-form" onSubmit={submitRequest}><label>Send your request to<select name="department"><option value="guest_services">Guest services</option><option value="housekeeping">Housekeeping</option><option value="food_preparation">Kitchen</option><option value="food_beverage">Restaurant & bar</option><option value="event_planning">Event planning</option><option value="accounts">Accounts & billing</option><option value="security">Security</option><option value="information_technology">Information technology</option><option value="maintenance">Maintenance</option></select></label><label>Your request<textarea name="request" placeholder="An extra towel, help with dinner, or anything else…" maxLength={160} required /></label><div className="guest-form-foot"><span>Available until checkout · 160 characters max.</span><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send request'} <ArrowRight size={14} /></button></div>{requestError && activeStay && <p className="guest-request-error" role="alert">{requestError}</p>}{requestSent && <p className="guest-request-success" role="status"><Check size={14} />{requestSent}</p>}</form> : <div className="service-locked"><ShieldCheck size={17} /><span>Stay services unlock after check-in and automatically close at checkout.</span></div>}</section>
           </div>
-          <footer className="guest-dashboard-footer"><span>Velvet Compass · A thoughtful stay, beautifully run.</span><button onClick={onBack}>{demoMode ? 'Return to the hotel website' : 'Sign out securely'} <ArrowRight size={13} /></button></footer>
+          <footer className="guest-dashboard-footer"><span>Velvet Compass · A thoughtful stay, beautifully run.</span><button type="button" onClick={onBack}>{demoMode ? 'Return to the hotel website' : 'Sign out securely'} <ArrowRight size={13} /></button></footer>
         </div>
       </section>
     </div>
