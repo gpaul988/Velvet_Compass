@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
-  Bell, BedDouble, CalendarDays, CarFront, Check, ClipboardList, CreditCard,
+  ArrowRight, Bell, BedDouble, CalendarDays, CarFront, Check, ClipboardList, CreditCard,
   Flower2, HeartHandshake, House, MessageCircle, Package,
   PartyPopper, ShieldAlert, Shirt, Sparkles, Star, Wrench, type LucideIcon,
 } from 'lucide-react'
 import type { Reservation } from '../data'
+import { createGuestReceiptPdf } from '../lib/guestReceiptPdf'
 import { supabase } from '../lib/supabase'
 
 export type GuestPortalPage =
@@ -88,7 +89,7 @@ function signedInHeaders(session: Session) {
 }
 
 export function GuestModulePage({
-  page, activeStay, reservations, session, demoMode, requests, requestsLoading, requestsError, onRequestsChange, onUnreadCountChange,
+  page, activeStay, reservations, session, demoMode, requests, requestsLoading, requestsError, onRequestsChange, onUnreadCountChange, onNavigate,
 }: {
   page: GuestPortalPage
   activeStay?: Reservation
@@ -100,6 +101,7 @@ export function GuestModulePage({
   requestsError: string
   onRequestsChange: (requests: GuestRequest[]) => void
   onUnreadCountChange: (count: number) => void
+  onNavigate: (page: GuestPortalPage) => void
 }) {
   const module = guestPortalModules.find((item) => item.page === page)
   const categoryRequests = useMemo(() => page === 'requests'
@@ -334,33 +336,43 @@ export function GuestModulePage({
   }
 
   function downloadReceipt(stay: Reservation) {
-    const contents = [
-      'Velvet Compass — Reservation receipt',
-      `Hotel: ${stay.hotelName || 'Hotel'}`,
-      `Confirmation: ${stay.id}`,
-      `Room: ${stay.room}`,
-      `Stay: ${stay.dates}`,
-      `Reservation total: ${new Intl.NumberFormat('en', { style: 'currency', currency: stay.currency || 'NGN' }).format(stay.amount)}`,
-      `Reservation status: ${stay.status}`,
-      '',
-      'This receipt reflects the reservation total shown in your booking. It is not a live folio or final tax invoice.',
-    ].join('\n')
-    const blob = new Blob([contents], { type: 'text/plain;charset=utf-8' })
+    const contents = createGuestReceiptPdf({
+      hotelName: stay.hotelName || 'Hotel',
+      confirmation: stay.id,
+      room: stay.room,
+      stay: stay.dates,
+      amount: stay.amount,
+      currency: stay.currency || 'NGN',
+      status: stay.status,
+    })
+    const blob = new Blob([contents], { type: 'application/pdf' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `velvet-compass-receipt-${stay.id}.txt`
+    link.download = `velvet-compass-receipt-${stay.id.replace(/[^a-z0-9-]/gi, '-')}.pdf`
     link.click()
-    URL.revokeObjectURL(url)
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   const openCount = requests.filter(isOpen).length
   const title = module?.label ?? 'Guest services'
   const canCreateRequest = Boolean(module?.department && module.requestTypes)
   const fieldHint = requestFieldHints[page]
+  const profileName = session?.user.user_metadata?.full_name
+  const firstName = (typeof profileName === 'string' ? profileName : undefined)?.split(' ')[0]
+    || activeStay?.guest?.split(' ')[0]
+    || 'there'
+  const quickActions = [
+    { page: 'housekeeping' as const, label: 'Room & housekeeping', description: 'Fresh towels, room refresh and more.', icon: House },
+    { page: 'dining' as const, label: 'Dining', description: 'Room service, tables and special meals.', icon: Sparkles },
+    { page: 'concierge' as const, label: 'Getting around', description: 'Transfers, taxis and local plans.', icon: CarFront },
+    { page: 'spa' as const, label: 'Spa & wellness', description: 'Treatments, classes and facilities.', icon: Flower2 },
+    { page: 'messages' as const, label: 'Message the team', description: 'Talk privately with the right team.', icon: MessageCircle },
+    { page: 'help' as const, label: 'Help & urgent support', description: 'Hotel assistance when you need it.', icon: ShieldAlert },
+  ]
 
-  return <section className="guest-module-page">
-    <header className="guest-module-intro">
+  return <section className={`guest-module-page${page === 'overview' ? ' guest-module-page-overview' : ''}`}>
+    {page !== 'overview' && <header className="guest-module-intro">
       <span className="guest-page-kicker">{page === 'help' ? 'HERE WHEN YOU NEED US' : 'PERSONAL HOTEL SERVICES'}</span>
       <h2>{title}</h2>
       <p>{page === 'billing'
@@ -368,7 +380,49 @@ export function GuestModulePage({
         : page === 'help'
           ? 'For an immediate life-threatening emergency, contact local emergency services first. Urgent requests are flagged for hotel staff.'
           : 'Send a request to the right hotel team and follow its status here.'}</p>
-    </header>
+    </header>}
+
+    {page === 'overview' && <>
+      <section className="guest-overview-hero">
+        <div className="guest-overview-copy">
+          <span className="guest-overview-eyebrow"><Sparkles size={13} /> YOUR PERSONAL STAY DESK</span>
+          <h2>{activeStay ? `Welcome, ${firstName}.` : `Good to see you, ${firstName}.`}</h2>
+          <p>{activeStay ? 'Your hotel team and everything you need for a smoother stay are right here.' : 'Your reservations, preferences and hotel updates are all in one calm place.'}</p>
+          {activeStay
+            ? <div className="guest-overview-stayline"><span className="guest-overview-live-dot" /> Checked in <i /> {activeStay.hotelName} <i /> {activeStay.room}</div>
+            : <div className="guest-overview-stayline"><CalendarDays size={14} /> No active stay right now</div>}
+          <div className="guest-overview-actions">
+            {activeStay && <button className="guest-overview-primary" type="button" onClick={() => onNavigate('stay')}>View my stay <ArrowRight size={15} /></button>}
+            <button className="guest-overview-secondary" type="button" onClick={() => onNavigate(activeStay ? 'services' : 'reservations')}>{activeStay ? 'Make a request' : 'View reservations'} <ArrowRight size={15} /></button>
+          </div>
+        </div>
+        <div className="guest-overview-compass" aria-hidden="true"><span><BedDouble size={31} /></span><i /><i /><i /><i /></div>
+        <div className="guest-overview-stats" aria-label="Your account at a glance">
+          <span><strong>{openCount}</strong><small>open requests</small></span>
+          <span><strong>{reservations.length}</strong><small>reservations</small></span>
+        </div>
+      </section>
+
+      <section className="guest-overview-section">
+        <div className="guest-overview-section-heading"><div><span className="guest-page-kicker">A LITTLE HELP, RIGHT AWAY</span><h3>What can we help with?</h3></div><button type="button" onClick={() => onNavigate('services')}>All services <ArrowRight size={14} /></button></div>
+        <div className="guest-overview-actions-grid">
+          {quickActions.map(({ page: targetPage, label, description, icon: Icon }) => <button className="guest-overview-action-card" key={targetPage} type="button" onClick={() => onNavigate(targetPage)}>
+            <span className={`guest-overview-action-icon guest-overview-action-icon-${targetPage}`}><Icon size={18} /></span>
+            <span><strong>{label}</strong><small>{description}</small></span>
+            <ArrowRight size={15} />
+          </button>)}
+        </div>
+      </section>
+
+      <section className="guest-overview-section guest-overview-requests">
+        <div className="guest-overview-section-heading"><div><span className="guest-page-kicker">WE’RE ON IT</span><h3>Recent requests</h3></div><button type="button" onClick={() => onNavigate('requests')}>View all <ArrowRight size={14} /></button></div>
+        {requestsLoading && !requests.length
+          ? <p className="guest-overview-empty" role="status">Loading your requests…</p>
+          : requests.length
+            ? requests.slice(0, 3).map((request) => <article className="guest-overview-request" key={request.id}><span className={`guest-module-status status-${request.status.toLowerCase().replaceAll('_', '-')}`}>{request.status.replaceAll('_', ' ')}</span><strong>{request.title}</strong><small>{request.created_at ? new Date(request.created_at).toLocaleDateString() : 'Just now'}</small></article>)
+            : <p className="guest-overview-empty">No requests yet. Choose a service above whenever you need a hand.</p>}
+      </section>
+    </>}
 
     {page === 'stay' && activeStay && <section className="guest-module-card guest-module-stay">
       <div><BedDouble size={20} /><span><small>CHECKED-IN ROOM</small><strong>{activeStay.room} · {activeStay.hotelName}</strong></span></div>
@@ -396,14 +450,14 @@ export function GuestModulePage({
     </form>}
 
     {(page === 'notifications' || page === 'overview') && <section className="guest-module-card guest-notification-list">
-      <div className="guest-module-card-heading"><h3>{page === 'overview' ? 'Latest hotel updates' : 'Stay updates and announcements'}</h3>{page === 'notifications' && <button type="button" className="guest-module-secondary" onClick={() => void markNotificationsRead()} disabled={demoMode || !notifications.some((item) => !item.read_at)}>Mark all read</button>}</div>
+      <div className="guest-module-card-heading"><h3>{page === 'overview' ? 'Latest hotel updates' : 'Stay updates and announcements'}</h3>{page === 'notifications' ? <button type="button" className="guest-module-secondary" onClick={() => void markNotificationsRead()} disabled={demoMode || !notifications.some((item) => !item.read_at)}>Mark all read</button> : <button type="button" className="guest-module-secondary" onClick={() => onNavigate('notifications')}>View all</button>}</div>
       {demoMode ? <p>Preview notifications appear after a hotel team updates a request.</p>
-        : notifications.length ? notifications.map((item) => <article key={item.id} className={!item.read_at ? 'is-unread' : ''}><Bell size={16} /><span><strong>{item.title}</strong><small>{item.body}</small><time>{new Date(item.created_at).toLocaleString()}</time></span></article>)
+        : notifications.length ? notifications.slice(0, page === 'overview' ? 3 : notifications.length).map((item) => <article key={item.id} className={!item.read_at ? 'is-unread' : ''}><Bell size={16} /><span><strong>{item.title}</strong><small>{item.body}</small><time>{new Date(item.created_at).toLocaleString()}</time></span></article>)
           : <p>No hotel updates yet. Request status changes and staff replies will appear here.</p>}
     </section>}
     {(page === 'notifications' || page === 'overview') && <section className="guest-module-card guest-announcement-list">
       <h3>Hotel announcements and offers</h3>
-      {announcements.length ? announcements.map((item) => <a href={`/news/${encodeURIComponent(item.slug)}?property=${encodeURIComponent(item.hotelSlug)}`} key={item.id}><span><strong>{item.title}</strong><small>{item.hotelName} · {item.category} · {new Date(item.published_at).toLocaleDateString()}</small><p>{item.excerpt}</p></span><Bell size={15} /></a>)
+      {announcements.length ? announcements.slice(0, page === 'overview' ? 2 : announcements.length).map((item) => <a href={`/news/${encodeURIComponent(item.slug)}?property=${encodeURIComponent(item.hotelSlug)}`} key={item.id}><span><strong>{item.title}</strong><small>{item.hotelName} · {item.category} · {new Date(item.published_at).toLocaleDateString()}</small><p>{item.excerpt}</p></span><Bell size={15} /></a>)
         : <p>No current announcements from your hotels.</p>}
     </section>}
 
@@ -442,12 +496,6 @@ export function GuestModulePage({
     {page === 'reservations' && <section className="guest-module-card guest-billing-list">
       <h3>Your reservations</h3>
       {reservations.length ? reservations.map((stay) => <article key={stay.recordId ?? stay.id}><div><strong>{stay.hotelName}</strong><small>{stay.room} · {stay.dates} · Confirmation {stay.id}</small></div><strong>{stay.status}</strong><button type="button" className="guest-module-secondary" onClick={() => downloadReceipt(stay)}>Download receipt</button></article>) : <p>No reservations linked to this account yet.</p>}
-    </section>}
-
-    {page === 'overview' && <section className="guest-module-card guest-dashboard-quick-links">
-      <h3>Stay at a glance</h3><p>{activeStay ? `${activeStay.hotelName} · ${activeStay.room} · ${activeStay.dates}` : 'No checked-in stay right now.'}</p>
-      <div><span><strong>{openCount}</strong><small>open requests</small></span><span><strong>{reservations.length}</strong><small>reservations</small></span></div>
-      <nav aria-label="Guest quick actions"><a href="/guest/housekeeping"><House size={15} />Request an item</a><a href="/guest/dining"><Sparkles size={15} />Explore dining</a><a href="/guest/messages"><MessageCircle size={15} />Message the hotel</a><a href="/guest/help"><ShieldAlert size={15} />Get urgent help</a></nav>
     </section>}
 
     {(module?.requestTypes || page === 'requests') && <section className="guest-module-card guest-module-history">

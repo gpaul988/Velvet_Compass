@@ -1565,8 +1565,6 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
   const [requestsLoading, setRequestsLoading] = useState(false)
   const [guestReviews, setGuestReviews] = useState<GuestReviewReceipt[]>([])
   const [requestError, setRequestError] = useState('')
-  const [requestSent, setRequestSent] = useState('')
-  const [submitting, setSubmitting] = useState(false)
   const [reviewModalStay, setReviewModalStay] = useState<Reservation | null>(null)
   const [reviewRating, setReviewRating] = useState(5)
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
@@ -1673,49 +1671,6 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
     return () => { active = false }
   }, [demoMode, session?.access_token])
 
-  async function submitRequest(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!activeStay) return
-    const form = event.currentTarget
-    const formData = new FormData(form)
-    const department = String(formData.get('department'))
-    const title = String(formData.get('request')).trim()
-    setSubmitting(true)
-    setRequestError('')
-    setRequestSent('')
-    if (demoMode) {
-      setRequests((current) => [{ id: `demo-${Date.now()}`, title, department, status: 'new' }, ...current])
-      setRequestSent('Your request has been added to this local preview.')
-      form.reset()
-      setSubmitting(false)
-      return
-    }
-    if (!session?.access_token || !activeStay.recordId) {
-      setRequestError('Sign in again before sending a stay request.')
-      setSubmitting(false)
-      return
-    }
-    try {
-      const response = await fetch('/api/guest/requests', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ reservationId: activeStay.recordId, department, title }),
-      })
-      const result = await response.json() as { request?: GuestRequest; error?: string }
-      if (!response.ok || !result.request) throw new Error(result.error || 'Your request could not be sent.')
-      setRequests((current) => [result.request!, ...current])
-      setRequestSent('Your request is with the hotel team.')
-      form.reset()
-    } catch (error) {
-      setRequestError(`Your request could not be sent: ${error instanceof Error ? error.message : 'Unexpected error'}`)
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
   async function submitGuestReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!reviewModalStay?.recordId || reviewSubmitting) return
@@ -1778,22 +1733,6 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
       </div>
     </section> : <section className="guest-empty-stay"><CalendarDays size={21} /><strong>{expiredStay ? 'Your stay service access has ended.' : 'No active stay right now.'}</strong><span>{expiredStay ? 'Your account and booking history remain available. Book again and check in to reopen stay services.' : 'Your confirmed bookings will be waiting here.'}</span></section>}
   </div>
-  const requestsPanel = <section className="guest-request-history" id="guest-requests">
-    <div className="guest-panel-title"><div><span className="eyebrow">STAY ACTIVITY</span><h2>Recent requests</h2></div><a href="/guest/services" onClick={(event) => { event.preventDefault(); navigateGuestPage('services') }}>New request <Plus size={14} /></a></div>
-    {requestsLoading ? <div className="guest-no-requests">Loading requests for this stay…</div> : requests.length ? requests.map((request) => <div className="guest-request-row" key={request.id}><span className="request-dot" /><span><strong>{request.title}</strong><small>{request.department.replaceAll('_', ' ')}</small></span><span className="request-state">{request.status.replaceAll('_', ' ')}</span></div>) : <div className="guest-no-requests">No requests yet. We’re here if you need anything.</div>}
-    {requestError && <p className="guest-request-error" role="alert">{requestError}</p>}
-    {demoMode && <p className="guest-preview-disclaimer">Preview only: requests are saved in this browser session and are not sent to hotel staff.</p>}
-  </section>
-  const servicePanel = <section className="guest-service-panel" id="guest-services">
-    <div className="guest-panel-title"><div><span className="eyebrow">WE’RE RIGHT HERE</span><h2>How can we help?</h2></div><span className="service-open-label"><i /> Service desk</span></div>
-    {activeStay ? <form className="guest-request-form" onSubmit={submitRequest}>
-      <label>Send your request to<select name="department"><option value="guest_services">Guest services · Front Desk</option><option value="housekeeping">Housekeeping</option><option value="food_preparation">Kitchen</option><option value="food_beverage">Restaurant & bar</option><option value="spa_wellness">Spa & Wellness</option><option value="event_planning">Event planning</option><option value="accounts">Accounts & billing</option><option value="security">Security</option><option value="information_technology">Information technology</option><option value="maintenance">Maintenance</option></select></label>
-      <label>Your request<textarea name="request" placeholder="An extra towel, help with dinner, or anything else…" maxLength={160} required /></label>
-      <div className="guest-form-foot"><span>Available until checkout · 160 characters max.</span><button type="submit" className="button button-primary" disabled={submitting}>{submitting ? 'Sending…' : 'Send request'} <ArrowRight size={14} /></button></div>
-      {requestError && <p className="guest-request-error" role="alert">{requestError}</p>}
-      {requestSent && <p className="guest-request-success" role="status"><Check size={14} />{requestSent}</p>}
-    </form> : <div className="service-locked"><ShieldCheck size={17} /><span>Stay services unlock after check-in and automatically close at checkout.</span></div>}
-  </section>
   const reservationPanel = reservations.length
     ? <GuestReservationList reservations={reservations} reviews={guestReviews} search={guestSearch} filter={bookingFilter} onFilterChange={setBookingFilter} onViewDetails={setBookingDetailsStay} onWriteReview={(stay) => {
       setReviewRating(5)
@@ -1812,6 +1751,7 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
     requestsError={requestError}
     onRequestsChange={setRequests}
     onUnreadCountChange={setUnreadNotificationCount}
+    onNavigate={navigateGuestPage}
   />
 
   return <main className="guest-portal guest-dashboard">
@@ -1856,17 +1796,11 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
           <button className="guest-topbar-signout" type="button" onClick={onBack}><LogOut size={16} /><span>{demoMode ? 'Back to hotel' : 'Sign out'}</span></button>
         </header>
         <div className="guest-dashboard-content" id={`guest-${guestPage}`}>
-          <div className="guest-page-heading"><div><span className="guest-page-kicker">{guestPage === 'overview' ? 'WELCOME BACK' : 'YOUR STAY'}</span><h1>{guestPage === 'overview' ? <>Hello, {guestName.split(' ')[0]} <span>👋</span></> : pageTitles[guestPage]}</h1><p>{guestPage === 'overview' ? 'Your stays, reservations, and hotel services in one place.' : guestPage === 'messages' ? 'A private, direct line to the team at your hotel.' : `Manage your ${pageTitles[guestPage].toLowerCase()} and hotel services in one place.`}</p></div><button className="guest-book-stay-button" type="button" onClick={bookAgain}><Plus size={16} /> Explore stays</button></div>
+          <div className="guest-page-heading"><div><span className="guest-page-kicker">{guestPage === 'overview' ? 'WELCOME BACK' : 'YOUR STAY'}</span><h1>{guestPage === 'overview' ? 'Your stay, made simple' : pageTitles[guestPage]}</h1><p>{guestPage === 'overview' ? 'Your stays, reservations, and hotel services in one place.' : guestPage === 'messages' ? 'A private, direct line to the team at your hotel.' : `Manage your ${pageTitles[guestPage].toLowerCase()} and hotel services in one place.`}</p></div>{!activeStay && <button className="guest-book-stay-button" type="button" onClick={bookAgain}><Plus size={16} /> Explore stays</button>}</div>
           {guestPage === 'overview' && <>
-            <section className="guest-summary-grid" aria-label="Guest account summary">
-              <a className="guest-summary-card" href="/guest/reservations" onClick={(event) => { event.preventDefault(); navigateGuestPage('reservations') }}><span className="guest-summary-icon"><CalendarDays size={18} /></span><span><small>TOTAL RESERVATIONS</small><strong>{reservations.length}</strong><em>Across your account</em></span><ArrowUpRight size={16} /></a>
-              <a className="guest-summary-card" href="/guest/stay" onClick={(event) => { event.preventDefault(); navigateGuestPage('stay') }}><span className="guest-summary-icon guest-summary-icon-gold"><BedDouble size={18} /></span><span><small>ACTIVE STAYS</small><strong>{activeStays.length}</strong><em>{activeStay ? `At ${activeStay.hotelName}` : 'No current check-ins'}</em></span><ArrowUpRight size={16} /></a>
-              <a className="guest-summary-card" href="/guest/requests" onClick={(event) => { event.preventDefault(); navigateGuestPage('requests') }}><span className="guest-summary-icon"><ClipboardList size={18} /></span><span><small>OPEN REQUESTS</small><strong>{openRequestCount}</strong><em>{activeStay ? 'For your current stay' : 'No open service requests'}</em></span><ArrowUpRight size={16} /></a>
-            </section>
             {renderGuestModule('overview')}
             {reviewLoadError && <p className="guest-review-error" role="alert">{reviewLoadError}</p>}
             {reviewNotice && <p className="guest-review-success" role="status"><Check size={15} />{reviewNotice}</p>}
-            <div className="guest-dashboard-lower"><div className="guest-dashboard-lower-main">{stayPanel}{requestsPanel}</div>{servicePanel}</div>
           </>}
           {guestPage === 'stay' && <div className="guest-page-panels">{stayPanel}{renderGuestModule('stay')}</div>}
           {guestPage === 'services' && <div className="guest-page-panels">{renderGuestModule('services')}</div>}
