@@ -23,6 +23,7 @@ import { departmentDashboardProfiles } from './data/departmentDashboards'
 import { fallbackRoomGallery, roomPhotoGalleries } from './data/roomGalleries'
 import { HotelLocationsMap, type HotelLocation } from './components/HotelLocationsMap'
 import { GuestChat } from './components/GuestChat'
+import { GuestModulePage, guestPortalModules, type GuestPortalPage, type GuestRequest } from './components/GuestPortalModules'
 
 type IconName = typeof navigation[number]['icon']
 type Modal = 'reservation' | 'help' | null
@@ -1544,23 +1545,23 @@ function DemoTasksPreview({ department }: { department: string }) {
   </section>
 }
 
-type GuestRequest = { id: string; title: string; department: string; status: string; created_at?: string }
 const guestChatDepartments = [
   'guest_services', 'housekeeping', 'event_planning', 'food_preparation',
   'food_beverage', 'accounts', 'security', 'information_technology',
   'maintenance', 'spa_wellness',
 ]
-const guestDashboardPages = ['overview', 'stay', 'services', 'requests', 'messages', 'reservations'] as const
-type GuestDashboardPage = typeof guestDashboardPages[number]
+const guestDashboardPages = guestPortalModules.map((module) => module.page)
+type GuestDashboardPage = GuestPortalPage
 
 function readGuestDashboardPage(): GuestDashboardPage {
-  const page = window.location.pathname.replace(/^\/guest\/?/, '') as GuestDashboardPage
-  return guestDashboardPages.includes(page) ? page : 'overview'
+  const page = window.location.pathname.replace(/^\/guest\/?/, '')
+  return guestDashboardPages.includes(page as GuestDashboardPage) ? page as GuestDashboardPage : 'overview'
 }
 
 function GuestPortal({ reservations, session, demoMode, onBack }: { reservations: Reservation[]; session: Session | null; demoMode: boolean; onBack: () => void }) {
   const [guestPage, setGuestPage] = useState<GuestDashboardPage>(readGuestDashboardPage)
   const [requests, setRequests] = useState<GuestRequest[]>([])
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
   const [requestsLoading, setRequestsLoading] = useState(false)
   const [guestReviews, setGuestReviews] = useState<GuestReviewReceipt[]>([])
   const [requestError, setRequestError] = useState('')
@@ -1572,12 +1573,13 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
   const [reviewError, setReviewError] = useState('')
   const [reviewNotice, setReviewNotice] = useState('')
   const [reviewLoadError, setReviewLoadError] = useState('')
+  const [guestMenuOpen, setGuestMenuOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [guestSearch, setGuestSearch] = useState('')
   const [bookingFilter, setBookingFilter] = useState<'all' | 'active' | 'past'>('all')
   const [bookingDetailsStay, setBookingDetailsStay] = useState<Reservation | null>(null)
-  const [guestMenuOpen, setGuestMenuOpen] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [guestClock, setGuestClock] = useState(Date.now())
+  const [requestsRefresh, setRequestsRefresh] = useState(0)
   useEffect(() => {
     function syncRoute() {
       setGuestPage(readGuestDashboardPage())
@@ -1597,20 +1599,14 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
     stay.hotelTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     new Date(guestClock),
   ))
+  const [selectedStayId, setSelectedStayId] = useState('')
   const activeStay = activeStays.find((stay) => stay.recordId === selectedStayId) ?? activeStays[0]
   const guestName = session?.user.user_metadata?.full_name
     || session?.user.email?.split('@')[0]
     || reservations[0]?.guest
     || 'Guest'
   const openRequestCount = requests.filter((request) => !['completed', 'cancelled', 'closed'].includes(request.status.toLowerCase())).length
-  const pageTitles: Record<GuestDashboardPage, string> = {
-    overview: 'Overview',
-    stay: 'Current stay',
-    services: 'Guest services',
-    requests: 'My requests',
-    messages: 'Messages',
-    reservations: 'Reservations',
-  }
+  const pageTitles = Object.fromEntries(guestPortalModules.map((module) => [module.page, module.label])) as Record<GuestDashboardPage, string>
   function navigateGuestPage(page: GuestDashboardPage) {
     const path = `/guest/${page}`
     if (window.location.pathname !== path) window.history.pushState({}, '', path)
@@ -1626,13 +1622,15 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
     && guestCheckoutPassed(stay.departure, stay.checkoutTime ?? '11:00:00', stay.hotelTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(guestClock)))
 
   useEffect(() => {
-    setRequests([])
     setRequestError('')
     setRequestsLoading(false)
-    if (demoMode || !session || !activeStay?.recordId) return
+    if (demoMode || !session) {
+      setRequests([])
+      return
+    }
     let active = true
     setRequestsLoading(true)
-    fetch(`/api/guest/requests?reservationId=${encodeURIComponent(activeStay.recordId)}`, {
+    fetch('/api/guest/requests', {
       headers: { Authorization: `Bearer ${session.access_token}` },
     })
       .then(async (response) => {
@@ -1642,10 +1640,16 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
       })
       .catch((error: unknown) => {
         if (active) setRequestError(error instanceof Error ? error.message : 'Could not load your stay requests.')
-      .finally(() => { if (active) setRequestsLoading(false) })
       })
+      .finally(() => { if (active) setRequestsLoading(false) })
     return () => { active = false }
-  }, [activeStay?.recordId, demoMode, session?.access_token])
+  }, [demoMode, requestsRefresh, session?.access_token])
+
+  useEffect(() => {
+    if (demoMode || !session?.access_token) return
+    const timer = window.setInterval(() => setRequestsRefresh((current) => current + 1), 20_000)
+    return () => window.clearInterval(timer)
+  }, [demoMode, session?.access_token])
 
   useEffect(() => {
     if (activeStay?.recordId && activeStay.recordId !== selectedStayId) setSelectedStayId(activeStay.recordId)
@@ -1797,6 +1801,18 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
       setReviewModalStay(stay)
     }} />
     : <section className="guest-bookings guest-empty-bookings" id="guest-bookings"><div className="guest-bookings-heading"><div><span className="eyebrow">YOUR RESERVATIONS</span><h2>Every stay, all in one place.</h2></div></div><div className="guest-no-bookings"><p>Your reservations will appear here once they’re linked to this account.</p><button className="button button-outline" onClick={bookAgain}>Explore available stays <ArrowRight size={14} /></button></div></section>
+  const renderGuestModule = (page: GuestDashboardPage) => <GuestModulePage
+    page={page}
+    activeStay={activeStay}
+    reservations={reservations}
+    session={session}
+    demoMode={demoMode}
+    requests={requests}
+    requestsLoading={requestsLoading}
+    requestsError={requestError}
+    onRequestsChange={setRequests}
+    onUnreadCountChange={setUnreadNotificationCount}
+  />
 
   return <main className="guest-portal guest-dashboard">
     <div className={`guest-dashboard-shell ${sidebarCollapsed ? 'guest-sidebar-collapsed' : ''}`}>
@@ -1812,14 +1828,19 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
           </button>
         </div>
         <div className="guest-property-switcher" title={activeStay?.hotelName ?? reservations[0]?.hotelName ?? 'Guest account'}><span className="guest-property-icon"><Building2 size={17} /></span><span><small>YOUR HOTEL</small><strong>{activeStay?.hotelName ?? reservations[0]?.hotelName ?? 'Guest account'}</strong></span></div>
-        <span className="guest-sidebar-label">YOUR STAY</span>
         <nav className="guest-sidebar-nav" id="guest-sidebar-navigation" aria-label="Guest dashboard navigation">
-          <a className={`guest-sidebar-link ${guestPage === 'overview' ? 'guest-sidebar-link-active' : ''}`} href="/guest/overview" aria-current={guestPage === 'overview' ? 'page' : undefined} title="Overview" onClick={(event) => { event.preventDefault(); navigateGuestPage('overview') }}><LayoutDashboard size={17} /><span>Overview</span></a>
-          <a className={`guest-sidebar-link ${guestPage === 'stay' ? 'guest-sidebar-link-active' : ''}`} href="/guest/stay" aria-current={guestPage === 'stay' ? 'page' : undefined} title="Current stay" onClick={(event) => { event.preventDefault(); navigateGuestPage('stay') }}><BedDouble size={17} /><span>Current stay</span></a>
-          <a className={`guest-sidebar-link ${guestPage === 'services' ? 'guest-sidebar-link-active' : ''}`} href="/guest/services" aria-current={guestPage === 'services' ? 'page' : undefined} title="Guest services" onClick={(event) => { event.preventDefault(); navigateGuestPage('services') }}><Sparkles size={17} /><span>Guest services</span></a>
-          <a className={`guest-sidebar-link ${guestPage === 'requests' ? 'guest-sidebar-link-active' : ''}`} href="/guest/requests" aria-current={guestPage === 'requests' ? 'page' : undefined} title="My requests" onClick={(event) => { event.preventDefault(); navigateGuestPage('requests') }}><ClipboardList size={17} /><span>My requests</span>{requests.length > 0 && <span className="guest-sidebar-count">{requests.length}</span>}</a>
-          <a className={`guest-sidebar-link ${guestPage === 'messages' ? 'guest-sidebar-link-active' : ''}`} href="/guest/messages" aria-current={guestPage === 'messages' ? 'page' : undefined} title="Messages" onClick={(event) => { event.preventDefault(); navigateGuestPage('messages') }}><MessageCircle size={17} /><span>Messages</span></a>
-          <a className={`guest-sidebar-link ${guestPage === 'reservations' ? 'guest-sidebar-link-active' : ''}`} href="/guest/reservations" aria-current={guestPage === 'reservations' ? 'page' : undefined} title="Reservations" onClick={(event) => { event.preventDefault(); navigateGuestPage('reservations') }}><CalendarDays size={17} /><span>Reservations</span></a>
+          {(['YOUR STAY', 'SERVICES', 'ACCOUNT'] as const).map((group) => <div className="guest-sidebar-group" key={group}>
+            <span className="guest-sidebar-label">{group}</span>
+            {guestPortalModules.filter((module) => module.group === group).map((module) => {
+              const Icon = module.icon
+              const count = module.page === 'requests'
+                ? openRequestCount
+                : module.page === 'notifications'
+                  ? unreadNotificationCount
+                : requests.filter((request) => request.category === module.page && !['completed', 'cancelled', 'closed'].includes(request.status.toLowerCase())).length
+              return <a className={`guest-sidebar-link ${guestPage === module.page ? 'guest-sidebar-link-active' : ''}`} key={module.page} href={`/guest/${module.page}`} aria-current={guestPage === module.page ? 'page' : undefined} title={module.label} onClick={(event) => { event.preventDefault(); navigateGuestPage(module.page) }}><Icon size={17} /><span>{module.label}</span>{count > 0 && <span className="guest-sidebar-count">{count > 99 ? '99+' : count}</span>}</a>
+            })}
+          </div>)}
         </nav>
         <div className="guest-sidebar-bottom">
           <div className="guest-sidebar-help" title="Need a hand?"><span className="guest-help-icon"><Headphones size={17} /></span><strong>Need a hand?</strong><p>Our team is here to make your stay special.</p><a href="/guest/messages" onClick={(event) => { event.preventDefault(); navigateGuestPage('messages') }}>Chat with the hotel team <ArrowRight size={13} /></a></div>
@@ -1831,7 +1852,7 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
           <button className="guest-menu-toggle" type="button" aria-label={guestMenuOpen ? 'Close guest menu' : 'Open guest menu'} aria-expanded={guestMenuOpen} aria-controls="guest-sidebar-navigation" onClick={() => setGuestMenuOpen(!guestMenuOpen)}>{guestMenuOpen ? <X size={19} /> : <Menu size={19} />}</button>
           <div className="guest-breadcrumb"><span>Guest portal</span><span>/</span><strong>{pageTitles[guestPage]}</strong></div>
           <label className="guest-dashboard-search"><Search size={16} /><input type="search" aria-label="Search reservations" aria-controls="guest-bookings" placeholder="Search hotel, room, dates or confirmation" value={guestSearch} onChange={(event) => { setGuestSearch(event.currentTarget.value); if (guestPage !== 'reservations') navigateGuestPage('reservations') }} />{guestSearch && <button type="button" aria-label="Clear reservation search" onClick={() => setGuestSearch('')}><X size={15} /></button>}</label>
-          <a className="guest-topbar-help" href="/guest/services" onClick={(event) => { event.preventDefault(); navigateGuestPage('services') }}><CircleHelp size={17} /><span>Help</span></a>
+          <a className="guest-topbar-help" href="/guest/help" onClick={(event) => { event.preventDefault(); navigateGuestPage('help') }}><CircleHelp size={17} /><span>Help</span></a>
           <button className="guest-topbar-signout" type="button" onClick={onBack}><LogOut size={16} /><span>{demoMode ? 'Back to hotel' : 'Sign out'}</span></button>
         </header>
         <div className="guest-dashboard-content" id={`guest-${guestPage}`}>
@@ -1842,32 +1863,34 @@ function GuestPortal({ reservations, session, demoMode, onBack }: { reservations
               <a className="guest-summary-card" href="/guest/stay" onClick={(event) => { event.preventDefault(); navigateGuestPage('stay') }}><span className="guest-summary-icon guest-summary-icon-gold"><BedDouble size={18} /></span><span><small>ACTIVE STAYS</small><strong>{activeStays.length}</strong><em>{activeStay ? `At ${activeStay.hotelName}` : 'No current check-ins'}</em></span><ArrowUpRight size={16} /></a>
               <a className="guest-summary-card" href="/guest/requests" onClick={(event) => { event.preventDefault(); navigateGuestPage('requests') }}><span className="guest-summary-icon"><ClipboardList size={18} /></span><span><small>OPEN REQUESTS</small><strong>{openRequestCount}</strong><em>{activeStay ? 'For your current stay' : 'No open service requests'}</em></span><ArrowUpRight size={16} /></a>
             </section>
+            {renderGuestModule('overview')}
             {reviewLoadError && <p className="guest-review-error" role="alert">{reviewLoadError}</p>}
             {reviewNotice && <p className="guest-review-success" role="status"><Check size={15} />{reviewNotice}</p>}
             <div className="guest-dashboard-lower"><div className="guest-dashboard-lower-main">{stayPanel}{requestsPanel}</div>{servicePanel}</div>
           </>}
-          {guestPage === 'stay' && <div className="guest-page-panels">{stayPanel}</div>}
-          {guestPage === 'services' && <div className="guest-page-panels">{servicePanel}</div>}
-          {guestPage === 'requests' && <div className="guest-page-panels">{requestsPanel}</div>}
+          {guestPage === 'stay' && <div className="guest-page-panels">{stayPanel}{renderGuestModule('stay')}</div>}
+          {guestPage === 'services' && <div className="guest-page-panels">{renderGuestModule('services')}</div>}
+          {guestPage === 'requests' && <div className="guest-page-panels">{renderGuestModule('requests')}</div>}
           {guestPage === 'messages' && <GuestChat audience="guest" session={session} demoMode={demoMode} reservationId={activeStay?.recordId} hotelName={activeStay?.hotelName} />}
           {guestPage === 'reservations' && <>{reviewLoadError && <p className="guest-review-error" role="alert">{reviewLoadError}</p>}{reviewNotice && <p className="guest-review-success" role="status"><Check size={15} />{reviewNotice}</p>}<div className="guest-page-panels">{reservationPanel}</div></>}
+          {!['overview', 'stay', 'services', 'requests', 'messages', 'reservations'].includes(guestPage) && <div className="guest-page-panels">{renderGuestModule(guestPage)}</div>}
           <footer className="guest-dashboard-footer"><span>Velvet Compass · A thoughtful stay, beautifully run.</span><button type="button" onClick={onBack}>{demoMode ? 'Return to the hotel website' : 'Sign out securely'} <ArrowRight size={13} /></button></footer>
         </div>
       </section>
     </div>
-    {bookingDetailsStay && <GuestBookingDetailsModal stay={bookingDetailsStay} review={guestReviews.find((item) => item.reservation_id === bookingDetailsStay.recordId)} onClose={() => setBookingDetailsStay(null)} onWriteReview={() => { setReviewRating(5); setReviewError(''); setReviewModalStay(bookingDetailsStay); setBookingDetailsStay(null) }} />}
     {reviewModalStay && <GuestReviewFormModal stay={reviewModalStay} demoMode={demoMode} rating={reviewRating} setRating={setReviewRating} submitting={reviewSubmitting} error={reviewError} onSubmit={submitGuestReview} onClose={() => { if (!reviewSubmitting) setReviewModalStay(null) }} />}
+    {bookingDetailsStay && <GuestBookingDetailsModal stay={bookingDetailsStay} review={guestReviews.find((item) => item.reservation_id === bookingDetailsStay.recordId)} onClose={() => setBookingDetailsStay(null)} onWriteReview={() => { setReviewRating(5); setReviewError(''); setReviewModalStay(bookingDetailsStay); setBookingDetailsStay(null) }} />}
   </main>
 }
 
 function GuestReservationList({ reservations, reviews, search, filter, onFilterChange, onWriteReview, onViewDetails }: {
   reservations: Reservation[]
+  reviews: GuestReviewReceipt[]
   search: string
   filter: 'all' | 'active' | 'past'
   onFilterChange: (filter: 'all' | 'active' | 'past') => void
-  reviews: GuestReviewReceipt[]
-  onViewDetails: (stay: Reservation) => void
   onWriteReview: (stay: Reservation) => void
+  onViewDetails: (stay: Reservation) => void
 }) {
   if (!reservations.length) return null
   const filteredReservations = reservations.filter((stay) => {

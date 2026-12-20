@@ -9,6 +9,7 @@ export type Reservation = {
   hotelCity?: string
   hotelCountry?: string
   hotelTimezone?: string
+  checkInTime?: string
   checkoutTime?: string
   currency?: string
   guest: string

@@ -31,9 +31,18 @@ test('guest stay and front-desk status APIs fail clearly when Supabase is not co
   const guestResponse = await fetch(`${baseUrl}/api/guest/stays`)
   assert.equal(guestResponse.status, 503)
   assert.match((await guestResponse.json()).error, /not configured/i)
+
   const requestResponse = await fetch(`${baseUrl}/api/guest/requests?reservationId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`)
   assert.equal(requestResponse.status, 503)
   assert.match((await requestResponse.json()).error, /not configured/i)
+
+  const guestNotificationsResponse = await fetch(`${baseUrl}/api/guest/notifications`)
+  assert.equal(guestNotificationsResponse.status, 503)
+  assert.match((await guestNotificationsResponse.json()).error, /not configured/i)
+
+  const guestAnnouncementsResponse = await fetch(`${baseUrl}/api/guest/announcements`)
+  assert.equal(guestAnnouncementsResponse.status, 503)
+  assert.match((await guestAnnouncementsResponse.json()).error, /not configured/i)
 
   const guestChatResponse = await fetch(`${baseUrl}/api/guest/conversations?reservationId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`)
   assert.equal(guestChatResponse.status, 503)
@@ -91,10 +100,30 @@ test('guest service requests validate reservation-scoped guest-facing requests',
   assert.match(validateGuestServiceRequest({ ...validRequest, department: 'human_resources' }), /guest-facing/i)
   assert.match(validateGuestServiceRequest({ ...validRequest, title: ' '.repeat(161) }), /1 and 160/i)
   assert.match(validateGuestServiceRequest({ ...validRequest, reservationId: 'invalid' }), /valid reservation/i)
+  const moduleRequest = {
+    ...validRequest,
+    department: 'maintenance',
+    category: 'maintenance',
+    requestData: { requestType: 'Air conditioning', urgent: 'false' },
+    details: 'The room is warmer than expected.',
+    attachmentPaths: ['4a9e3f67-a0d4-4f34-996f-7c74d70514ce/4a9e3f67-a0d4-4f34-996f-7c74d70514ce/4a9e3f67-a0d4-4f34-996f-7c74d70514ce'],
+  }
+  assert.equal(validateGuestServiceRequest(moduleRequest), null)
+  assert.match(validateGuestServiceRequest({ ...moduleRequest, department: 'guest_services' }), /correct department/i)
+  assert.match(validateGuestServiceRequest({ ...moduleRequest, priority: 'urgent' }), /Help and Emergency/i)
+  const urgentRequest = { ...moduleRequest, category: 'help', department: 'security', priority: 'urgent', requestData: { urgent: 'true' }, attachmentPaths: [] }
+  assert.equal(validateGuestServiceRequest(urgentRequest), null)
+  assert.match(validateGuestServiceRequest({ ...urgentRequest, requestData: { urgent: 'false' } }), /Help and Emergency/i)
+  assert.match(validateGuestServiceRequest({ ...moduleRequest, details: 'x'.repeat(2001) }), /2,000 characters/i)
+  assert.match(validateGuestServiceRequest({ ...moduleRequest, attachmentPaths: ['https://example.com/photo.png'] }), /supported photo/i)
 })
 
 test('guest chat messages validate size and department-scoped staff access', () => {
   assert.equal(validateGuestChatMessage({ message: 'Please arrange a late dinner.' }), null)
+  assert.equal(validateGuestChatMessage({ message: '', attachmentPaths: ['4a9e3f67-a0d4-4f34-996f-7c74d70514ce/4a9e3f67-a0d4-4f34-996f-7c74d70514ce/4a9e3f67-a0d4-4f34-996f-7c74d70514ce'] }), null)
+  assert.match(validateGuestChatMessage({ message: '', attachmentPaths: [] }), /message or attach/i)
+  assert.match(validateGuestChatMessage({ message: 'Hello', attachmentPaths: ['https://example.com/image.jpg'] }), /photos/i)
+  assert.match(validateGuestChatMessage({ message: 123, attachmentPaths: [] }), /valid message/i)
   assert.match(validateGuestChatMessage({ message: '  ' }), /1 and 3,000/i)
   assert.match(validateGuestChatMessage({ message: 'x'.repeat(3001) }), /1 and 3,000/i)
   assert.equal(canAccessGuestChats({ access_level: 'general_manager', department: null }), true)
