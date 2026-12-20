@@ -634,14 +634,100 @@ export function validateGuestServiceRequest(payload) {
   return null
 }
 
+const requestRoutingCategories = [
+  'stay', 'housekeeping', 'maintenance', 'dining', 'spa', 'concierge',
+  'front-desk', 'laundry', 'special-requests', 'events', 'billing',
+  'feedback', 'notifications', 'profile', 'help', 'services', 'messages',
+]
+const requestRoutingDepartments = [
+  'housekeeping', 'guest_services', 'event_planning', 'sales_marketing',
+  'food_preparation', 'food_beverage', 'purchasing', 'accounts', 'security',
+  'information_technology', 'maintenance', 'human_resources', 'spa_wellness',
+]
+const requestRoutingPriorities = ['low', 'normal', 'high', 'urgent', 'emergency']
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/
+
+export function validateGuestRequestRoutingRules(rules) {
+  if (!Array.isArray(rules) || rules.length < 1 || rules.length > 100) {
+    return 'Provide between one and 100 request routing rules.'
+  }
+  const names = new Set()
+  let fallbackCount = 0
+  for (const rule of rules) {
+    if (!isObjectPayload(rule) || typeof rule.name !== 'string'
+      || rule.name.trim().length < 2 || rule.name.trim().length > 100
+      || names.has(rule.name.trim().toLowerCase())) {
+      return 'Each routing rule needs a unique name between 2 and 100 characters.'
+    }
+    names.add(rule.name.trim().toLowerCase())
+    for (const [field, allowed, maxItems] of [
+      ['categories', requestRoutingCategories, 17],
+      ['departments', requestRoutingDepartments, 5],
+      ['guest_tiers', ['standard', 'loyalty', 'vip'], 3],
+      ['match_priorities', requestRoutingPriorities, 5],
+    ]) {
+      if (!Array.isArray(rule[field]) || rule[field].length > maxItems
+        || rule[field].some((value) => !allowed.includes(value))
+        || (field === 'departments' && rule[field].length === 0)) {
+        return `Choose valid ${field.replaceAll('_', ' ')} for “${rule.name.trim()}”.`
+      }
+    }
+    for (const field of ['sub_categories', 'keywords']) {
+      if (!Array.isArray(rule[field]) || rule[field].length > 40
+        || rule[field].some((value) => typeof value !== 'string' || value.trim().length < 1 || value.trim().length > 120)) {
+        return `Add no more than 40 valid ${field.replaceAll('_', ' ')} to “${rule.name.trim()}”.`
+      }
+    }
+    if (!Array.isArray(rule.room_type_ids) || rule.room_type_ids.length > 100
+      || rule.room_type_ids.some((value) => typeof value !== 'string' || !uuidPattern.test(value))) {
+      return `Choose valid room types for “${rule.name.trim()}”.`
+    }
+    if (!requestRoutingPriorities.includes(rule.default_priority)
+      || !Number.isInteger(rule.sla_minutes) || rule.sla_minutes < 1 || rule.sla_minutes > 10080
+      || !Number.isInteger(rule.sort_order) || rule.sort_order < 0 || rule.sort_order > 10000) {
+      return `Choose a valid priority, response target, and rule order for “${rule.name.trim()}”.`
+    }
+    for (const field of ['time_start', 'time_end', 'off_hours_start', 'off_hours_end']) {
+      if (rule[field] !== '' && rule[field] !== null && rule[field] !== undefined
+        && (typeof rule[field] !== 'string' || !timePattern.test(rule[field]))) {
+        return `Enter a valid 24-hour time for “${rule.name.trim()}”.`
+      }
+    }
+    if (Boolean(rule.time_start) !== Boolean(rule.time_end)
+      || Boolean(rule.off_hours_start) !== Boolean(rule.off_hours_end)) {
+      return `Set both start and end times, or clear both, for “${rule.name.trim()}”.`
+    }
+    if (rule.off_hours_message !== null && rule.off_hours_message !== undefined
+      && (typeof rule.off_hours_message !== 'string' || rule.off_hours_message.length > 500)) {
+      return `Keep the closed-service message for “${rule.name.trim()}” within 500 characters.`
+    }
+    if (['approval_required', 'fallback', 'active'].some((field) => typeof rule[field] !== 'boolean')) {
+      return `Choose valid rule status and approval settings for “${rule.name.trim()}”.`
+    }
+    if (rule.fallback) {
+      fallbackCount += 1
+      if (!rule.active) return 'Keep the fallback queue active so new guest requests are never dropped.'
+      if (rule.categories.length || rule.sub_categories.length || rule.keywords.length
+        || rule.room_type_ids.length || rule.guest_tiers.length || rule.match_priorities.length
+        || rule.time_start || rule.off_hours_start) {
+        return 'The fallback queue must not have matching conditions.'
+      }
+    }
+  }
+  if (fallbackCount !== 1) return 'Keep exactly one fallback queue enabled in your routing configuration.'
+  return null
+}
+
 export const guestServiceRequestFields = [
-  'id', 'reference_number', 'reservation_id', 'booking_id', 'guest_id', 'room_number',
+  'id', 'reference_number', 'reservation_id', 'booking_id', 'guest_id', 'room_number', 'parent_request_id',
   'hotel_id', 'property_id', 'title', 'department', 'assigned_department', 'status',
   'category', 'sub_category', 'items', 'details', 'request_data', 'attachment_paths',
   'priority', 'requested_for', 'requested_for_asap', 'assigned_to',
   'assigned_employee_id', 'sla_due_at', 'created_at', 'acknowledged_at',
   'started_at', 'completed_at', 'closed_at', 'guest_rating', 'guest_feedback',
-  'charge_amount', 'charge_currency', 'charge_posted_to_folio',
+  'charge_amount', 'charge_currency', 'charge_posted_to_folio', 'board_name',
+  'guest_routing_message', 'approval_required',
 ].join(', ')
 
 export function formatGuestServiceRequest(request, attachments = []) {
@@ -652,6 +738,7 @@ export function formatGuestServiceRequest(request, attachments = []) {
     booking_id: request.booking_id,
     guest_id: request.guest_id,
     room_number: request.room_number,
+    parent_request_id: request.parent_request_id,
     hotel_id: request.hotel_id,
     property_id: request.property_id,
     title: request.title,
@@ -680,6 +767,9 @@ export function formatGuestServiceRequest(request, attachments = []) {
     charge_amount: request.charge_amount,
     charge_currency: request.charge_currency,
     charge_posted_to_folio: request.charge_posted_to_folio,
+    board_name: request.board_name,
+    guest_routing_message: request.guest_routing_message,
+    approval_required: request.approval_required,
   }
 }
 
@@ -1251,6 +1341,64 @@ async function handleApiRequest(request, response) {
       if (publishedHotels?.length === 1) hotelId = publishedHotels[0].id
     }
 
+    if ((method === 'GET' || method === 'PUT') && url.pathname === '/api/staff/request-routing') {
+      if (!supabase) return sendJson(response, 503, { error: 'Hotel request routing is not configured.' })
+      const targetHotelId = method === 'GET'
+        ? url.searchParams.get('hotelId') || ''
+        : ''
+      let payload
+      if (method === 'PUT') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        try {
+          payload = await readJsonBody(request)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read request routing rules.' })
+        }
+        if (!isObjectPayload(payload) || typeof payload.hotelId !== 'string') {
+          return sendJson(response, 400, { error: 'Choose a hotel before saving request routing rules.' })
+        }
+      }
+      const hotelId = targetHotelId || payload.hotelId
+      const authorization = await authorizeHotelStaff(
+        request,
+        hotelId,
+        (membership) => membership.access_level === 'general_manager',
+      )
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+
+      if (method === 'GET') {
+        const [{ data: rules, error: rulesError }, { data: roomTypes, error: roomTypesError }] = await Promise.all([
+          supabase.from('service_request_routing_rules')
+            .select('*')
+            .eq('hotel_id', hotelId)
+            .order('sort_order')
+            .order('name'),
+          supabase.from('room_types')
+            .select('id, name')
+            .eq('hotel_id', hotelId)
+            .eq('active', true)
+            .order('name'),
+        ])
+        if (rulesError) return sendJson(response, 502, { error: 'Could not load this hotel’s request routing rules.' })
+        if (roomTypesError) return sendJson(response, 502, { error: 'Could not load this hotel’s room types.' })
+        return sendJson(response, 200, { rules: rules || [], roomTypes: roomTypes || [] })
+      }
+
+      const validationError = validateGuestRequestRoutingRules(payload.rules)
+      if (validationError) return sendJson(response, 400, { error: validationError })
+      const { data: rules, error: saveError } = await supabase.rpc('replace_service_request_routing_rules', {
+        target_hotel_id: hotelId,
+        rule_payload: payload.rules,
+      })
+      if (saveError) {
+        console.error('Request routing rules could not be saved:', saveError.message)
+        return sendJson(response, 502, { error: 'Could not save request routing rules. Your previous rules are unchanged.' })
+      }
+      return sendJson(response, 200, { rules: rules || [] })
+    }
+
     if ((method === 'GET' || method === 'POST') && url.pathname === '/api/guest/requests') {
       if (!supabase) return sendJson(response, 503, { error: 'Guest service requests are not configured.' })
       if (method === 'POST' && !allowRequest(request)) return sendJson(response, 429, { error: 'Too many requests. Please try again in a minute.' })
@@ -1278,6 +1426,7 @@ async function handleApiRequest(request, response) {
         const { data, error } = await supabase.from('service_requests')
           .select(guestServiceRequestFields)
           .eq('guest_id', user.id)
+          .is('parent_request_id', null)
           .order('created_at', { ascending: false })
         if (error) return sendJson(response, 502, { error: 'Could not load your guest requests.' })
         try {
@@ -1302,6 +1451,7 @@ async function handleApiRequest(request, response) {
           .select(guestServiceRequestFields)
           .eq('reservation_id', reservation.id)
           .eq('guest_id', user.id)
+          .is('parent_request_id', null)
           .order('created_at', { ascending: false })
         if (error) return sendJson(response, 502, { error: 'Could not load your stay requests.' })
         try {
@@ -1373,6 +1523,7 @@ async function handleApiRequest(request, response) {
         .select(guestServiceRequestFields)
         .eq('id', guestRequestMatch[1])
         .eq('guest_id', user.id)
+        .is('parent_request_id', null)
         .maybeSingle()
       if (requestError) return sendJson(response, 502, { error: 'Could not load your guest request.' })
       if (!guestRequest) return sendJson(response, 404, { error: 'This guest request was not found.' })
@@ -1426,6 +1577,15 @@ async function handleApiRequest(request, response) {
       if (reservationError) return sendJson(response, 502, { error: 'Could not verify this reservation.' })
       if (!isGuestServiceWindowOpen(reservation)) {
         return sendJson(response, 409, { error: 'Guest requests can only be changed during an active checked-in stay.' })
+      }
+      if (method === 'DELETE') {
+        const { data: linkedTasks, error: linkedTasksError } = await supabase.from('service_requests')
+          .select('id, status, assigned_to')
+          .eq('parent_request_id', guestRequest.id)
+        if (linkedTasksError) return sendJson(response, 502, { error: 'Could not verify whether the hotel has started linked request tasks.' })
+        if ((linkedTasks || []).some((task) => task.status !== 'new' || task.assigned_to)) {
+          return sendJson(response, 409, { error: 'The hotel team has started a linked task. This request can no longer be cancelled.' })
+        }
       }
       if (method === 'PATCH') {
         if (!isObjectPayload(payload) || typeof payload.details !== 'string' || payload.details.trim().length > 2000) {

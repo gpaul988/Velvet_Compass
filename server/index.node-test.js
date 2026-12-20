@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 
 process.env.NODE_ENV = 'test'
-const { canAccessGuestChats, canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewDepartmentPublicEnquiries, canViewGuestRecords, canViewHotelReviews, createApiServer, formatGuestServiceRequest, guestServiceRequestFields, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestChatMessage, validateGuestReview, validateGuestServiceRequest, validateHotelNewsArticle } = await import('./index.js')
+const { canAccessGuestChats, canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewDepartmentPublicEnquiries, canViewGuestRecords, canViewHotelReviews, createApiServer, formatGuestServiceRequest, guestServiceRequestFields, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestChatMessage, validateGuestReview, validateGuestServiceRequest, validateGuestRequestRoutingRules, validateHotelNewsArticle } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -141,7 +141,8 @@ test('guest request responses include guest-safe unified fields but no staff not
     'requested_for', 'status', 'assigned_department', 'assigned_employee_id',
     'sla_due_at', 'created_at', 'acknowledged_at', 'started_at', 'completed_at',
     'closed_at', 'guest_rating', 'guest_feedback', 'charge_amount',
-    'charge_currency', 'charge_posted_to_folio',
+    'charge_currency', 'charge_posted_to_folio', 'board_name',
+    'guest_routing_message', 'approval_required', 'parent_request_id',
   ]) {
     assert.match(guestServiceRequestFields, new RegExp(`(?:^|, )${field}(?:,|$)`))
   }
@@ -155,7 +156,7 @@ test('guest request responses include guest-safe unified fields but no staff not
     internal_notes: ['not for guests'],
     audit_log: [{ actor_id: 'staff-id' }],
   }, ['https://signed.example/attachment'])
-  for (const field of ['reference_number', 'booking_id', 'guest_id', 'room_number', 'property_id', 'category', 'sub_category', 'items', 'attachments', 'priority', 'requested_for', 'status', 'assigned_department', 'assigned_employee_id', 'sla_due_at', 'created_at', 'acknowledged_at', 'started_at', 'completed_at', 'closed_at', 'guest_rating', 'guest_feedback', 'charge_amount', 'charge_currency', 'charge_posted_to_folio']) {
+  for (const field of ['reference_number', 'booking_id', 'guest_id', 'room_number', 'property_id', 'category', 'sub_category', 'items', 'attachments', 'priority', 'requested_for', 'status', 'assigned_department', 'assigned_employee_id', 'sla_due_at', 'created_at', 'acknowledged_at', 'started_at', 'completed_at', 'closed_at', 'guest_rating', 'guest_feedback', 'charge_amount', 'charge_currency', 'charge_posted_to_folio', 'board_name', 'guest_routing_message', 'approval_required', 'parent_request_id']) {
     assert.ok(Object.hasOwn(formatted, field), `guest request response should include ${field}`)
   }
   assert.equal(formatted.requested_for, 'ASAP')
@@ -164,6 +165,52 @@ test('guest request responses include guest-safe unified fields but no staff not
   assert.equal('attachment_paths' in formatted, false)
   assert.equal('internal_notes' in formatted, false)
   assert.equal('audit_log' in formatted, false)
+})
+
+test('guest routing rules validate match criteria, destinations, and a single fallback queue', () => {
+  const baseRule = {
+    name: 'Housekeeping',
+    categories: ['housekeeping'],
+    sub_categories: ['Extra towels'],
+    keywords: ['linen'],
+    room_type_ids: [],
+    guest_tiers: ['vip'],
+    match_priorities: ['normal'],
+    time_start: null,
+    time_end: null,
+    departments: ['housekeeping'],
+    board_name: 'Housekeeping Board',
+    default_priority: 'normal',
+    sla_minutes: 20,
+    off_hours_start: null,
+    off_hours_end: null,
+    off_hours_message: null,
+    approval_required: false,
+    fallback: false,
+    active: true,
+    sort_order: 10,
+  }
+  const fallbackRule = {
+    ...baseRule,
+    name: 'Fallback',
+    categories: [],
+    sub_categories: [],
+    keywords: [],
+    guest_tiers: [],
+    match_priorities: [],
+    departments: ['guest_services'],
+    board_name: 'Manager Queue',
+    fallback: true,
+    sort_order: 10000,
+  }
+
+  assert.equal(validateGuestRequestRoutingRules([baseRule, fallbackRule]), null)
+  assert.match(validateGuestRequestRoutingRules([baseRule]), /exactly one fallback/i)
+  assert.match(validateGuestRequestRoutingRules([{ ...baseRule, departments: ['unmapped_department'] }, fallbackRule]), /departments/i)
+  assert.equal(validateGuestRequestRoutingRules([{ ...baseRule, departments: ['spa_wellness'] }, fallbackRule]), null)
+  assert.match(validateGuestRequestRoutingRules([{ ...baseRule, sla_minutes: 0 }, fallbackRule]), /response target/i)
+  assert.match(validateGuestRequestRoutingRules([{ ...baseRule, off_hours_start: '22:00' }, fallbackRule]), /both start and end/i)
+  assert.match(validateGuestRequestRoutingRules([{ ...baseRule, guest_tiers: ['celebrity'] }, fallbackRule]), /guest tiers/i)
 })
 
 test('guest chat messages validate size and department-scoped staff access', () => {

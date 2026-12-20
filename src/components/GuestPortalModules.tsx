@@ -22,6 +22,7 @@ export type GuestRequest = {
   booking_id?: string
   guest_id?: string
   room_number?: string | null
+  parent_request_id?: string | null
   hotel_id?: string
   property_id?: string
   title: string
@@ -49,6 +50,9 @@ export type GuestRequest = {
   charge_amount?: number | string | null
   charge_currency?: string
   charge_posted_to_folio?: boolean
+  board_name?: string | null
+  guest_routing_message?: string | null
+  approval_required?: boolean
 }
 
 type GuestNotification = { id: string; title: string; body: string; created_at: string; read_at: string | null }
@@ -316,7 +320,7 @@ export function GuestModulePage({
         throw new Error(result.error || 'Your request could not be sent.')
       }
       onRequestsChange([result.request, ...requests])
-      setNotice('Your request has been sent to the correct hotel team.')
+      setNotice(result.request.guest_routing_message || 'Your request has been sent to the correct hotel team.')
       form.reset()
       setDoNotDisturb(false)
       setRequestItems([])
@@ -645,7 +649,9 @@ export function GuestModulePage({
       {requestsLoading && !categoryRequests.length ? <p role="status">Loading your requests…</p>
         : categoryRequests.length ? categoryRequests.map((request) => <article className="guest-module-request" key={request.id}>
         <span className={`guest-module-status status-${request.status.toLowerCase().replaceAll('_', '-')}`}>{request.status.replaceAll('_', ' ')}</span>
-        <div><strong>{request.title}</strong><small>{request.reference_number ? `Reference ${request.reference_number} · ` : ''}{reservations.find((stay) => stay.recordId === request.booking_id)?.hotelName ? `${reservations.find((stay) => stay.recordId === request.booking_id)?.hotelName} · ` : ''}{request.department.replaceAll('_', ' ')} · {request.room_number ? `Room ${request.room_number} · ` : ''}{request.created_at ? new Date(request.created_at).toLocaleString() : 'Just now'}</small>
+        <div><strong>{request.title}</strong><small>{request.reference_number ? `Reference ${request.reference_number} · ` : ''}{reservations.find((stay) => stay.recordId === request.booking_id)?.hotelName ? `${reservations.find((stay) => stay.recordId === request.booking_id)?.hotelName} · ` : ''}{request.department.replaceAll('_', ' ')} · {request.board_name ? `${request.board_name} · ` : ''}{request.room_number ? `Room ${request.room_number} · ` : ''}{request.created_at ? new Date(request.created_at).toLocaleString() : 'Just now'}</small>
+          {request.guest_routing_message && <p className="guest-request-routing-message">{request.guest_routing_message}</p>}
+          {request.approval_required && !request.guest_routing_message && <p className="guest-request-routing-message">This request needs hotel approval before it can be confirmed.</p>}
           {editingId === request.id
             ? <div className="guest-module-edit"><textarea value={editDetails} onChange={(event) => setEditDetails(event.currentTarget.value)} maxLength={2000} /><button type="button" onClick={() => void updateRequest(request, 'edit')}>Save</button><button type="button" onClick={() => setEditingId('')}>Discard</button></div>
             : request.details && <p>{request.details}</p>}

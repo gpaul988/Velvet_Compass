@@ -24,6 +24,7 @@ import { fallbackRoomGallery, roomPhotoGalleries } from './data/roomGalleries'
 import { HotelLocationsMap, type HotelLocation } from './components/HotelLocationsMap'
 import { GuestChat } from './components/GuestChat'
 import { GuestModulePage, guestPortalModules, type GuestPortalPage, type GuestRequest } from './components/GuestPortalModules'
+import { RequestRoutingSettings } from './components/RequestRoutingSettings'
 
 type IconName = typeof navigation[number]['icon']
 type Modal = 'reservation' | 'help' | null
@@ -49,7 +50,7 @@ type HotelDepartmentSection = { department_code: string; code: string; name: str
 type ManagedMember = { user_id: string; department: string | null; subsection: string | null; access_level: DepartmentAccess['access_level']; permissions: string[]; display_name: string }
 type RoomCategory = { id: string; name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; imagePaths: string[]; checkInDetails: string; checkOutDetails: string; arrivalInstructions: string; petPolicy: string; childrenPolicy: string; active: boolean; units: number; available: number; occupied: number }
 type NewRoomInventory = { name: string; description: string; maxGuests: number; baseRate: number; currency: string; amenities: string[]; imagePaths: string[]; checkInDetails: string; checkOutDetails: string; arrivalInstructions: string; petPolicy: string; childrenPolicy: string; roomNumbers?: string[] }
-type HotelServiceRequest = { id: string; title: string; details: string; status: 'new' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'; department: string; createdAt: string }
+type HotelServiceRequest = { id: string; title: string; details: string; status: 'new' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'; department: string; createdAt: string; boardName?: string | null; priority?: string; slaDueAt?: string | null; approvalRequired?: boolean; parentRequestId?: string | null }
 type GuestReviewReceipt = { id: string; reservation_id: string; status: 'pending' | 'published' | 'rejected' }
 type GuestReview = GuestReviewReceipt & { rating: number; title: string | null; body: string; display_name: string | null; created_at: string }
 type PublicTestimonial = Pick<GuestReview, 'id' | 'rating' | 'title' | 'body' | 'display_name' | 'created_at'>
@@ -655,7 +656,7 @@ function App() {
             supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true }),
             supabase!.from('rooms').select('id, room_number, room_type_id, status').eq('hotel_id', membership.hotel_id),
             supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities, image_paths, check_in_details, check_out_details, arrival_instructions, pet_policy, children_policy, active').eq('hotel_id', membership.hotel_id).order('base_rate'),
-            supabase!.from('service_requests').select('id, title, details, status, department, created_at').eq('hotel_id', membership.hotel_id).order('created_at', { ascending: false }),
+            supabase!.from('service_requests').select('id, title, details, status, department, created_at, parent_request_id, board_name, priority, sla_due_at, approval_required').eq('hotel_id', membership.hotel_id).order('created_at', { ascending: false }),
           ])
           if (bookingError) throw bookingError
           if (roomError) throw roomError
@@ -711,6 +712,11 @@ function App() {
             status: request.status,
             department: request.department,
             createdAt: request.created_at,
+            parentRequestId: request.parent_request_id,
+            boardName: request.board_name,
+            priority: request.priority,
+            slaDueAt: request.sla_due_at,
+            approvalRequired: request.approval_required,
           }))
         } else if (isSpaDepartment) {
           if (membership.access_level === 'department_manager' || (membership.permissions ?? []).includes('spa.dashboard.view')) {
@@ -725,6 +731,29 @@ function App() {
             if (appointmentsError) throw appointmentsError
             liveSpaTreatments = treatments ?? []
             liveSpaAppointments = appointments ?? []
+          }
+          const spaPermissions = membership.permissions ?? []
+          if (membership.access_level === 'department_manager' || spaPermissions.includes('requests.view') || spaPermissions.includes('requests.manage')) {
+            const { data: requests, error: requestsError } = await supabase!
+              .from('service_requests')
+              .select('id, title, details, status, department, created_at, parent_request_id, board_name, priority, sla_due_at, approval_required')
+              .eq('hotel_id', membership.hotel_id)
+              .eq('department', 'spa_wellness')
+              .order('created_at', { ascending: false })
+            if (requestsError) throw requestsError
+            liveServiceRequests = (requests ?? []).map((request) => ({
+              id: request.id,
+              title: request.title,
+              details: request.details,
+              status: request.status,
+              department: request.department,
+              createdAt: request.created_at,
+              parentRequestId: request.parent_request_id,
+              boardName: request.board_name,
+              priority: request.priority,
+              slaDueAt: request.sla_due_at,
+              approvalRequired: request.approval_required,
+            }))
           }
         } else if (membership.department) {
           const permissions = membership.permissions ?? []
@@ -800,7 +829,7 @@ function App() {
           if (canViewRequests) {
             const { data: requests, error: requestsError } = await supabase!
               .from('service_requests')
-              .select('id, title, details, status, department, created_at')
+              .select('id, title, details, status, department, created_at, parent_request_id, board_name, priority, sla_due_at, approval_required')
               .eq('hotel_id', membership.hotel_id)
               .eq('department', membership.department)
               .order('created_at', { ascending: false })
@@ -812,6 +841,11 @@ function App() {
               status: request.status,
               department: request.department,
               createdAt: request.created_at,
+              parentRequestId: request.parent_request_id,
+              boardName: request.board_name,
+              priority: request.priority,
+              slaDueAt: request.sla_due_at,
+              approvalRequired: request.approval_required,
             }))
           }
         }
@@ -902,6 +936,7 @@ function App() {
       if (isGeneralManager) return ['Overview', 'Reservations', 'Settings', 'Guest messages'].includes(label)
       if (isManagingDirector) return ['Overview', 'Tasks', 'Guest messages'].includes(label)
       if (label === 'Guest messages') return Boolean(departmentAccess?.department)
+      if (departmentAccess?.department === 'spa_wellness' && label === 'Guest experience') return departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('requests.view') || departmentAccess.permissions.includes('requests.manage')
       if (departmentAccess?.department === 'guest_services' && label === 'Reservations') return true
       return Boolean(departmentAccess && ['Department dashboard', 'Tasks'].includes(label))
     }
@@ -916,10 +951,11 @@ function App() {
     if (label === 'Guest messages') return Boolean(department && guestChatDepartments.includes(department))
     if (label === 'Tasks') return Boolean(departmentAccess)
     if (label === 'Settings' || label === 'Departments' || label === 'Overview') return false
+    if (department === 'spa_wellness' && label === 'Guest experience') return departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage')
     if (department === 'spa_wellness') return false
     if (label === 'Reservations') return department === 'guest_services' && (departmentManager || permissions.includes('reservations.view') || permissions.includes('reservations.manage'))
     if (label === 'Rooms & rates') return isHotelItStaff || (['guest_services', 'housekeeping', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('rooms.view')))
-    if (label === 'Guest experience') return (['guest_services', 'housekeeping', 'food_preparation', 'food_beverage', 'maintenance'].includes(department ?? '') && (departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage')))
+    if (label === 'Guest experience') return (['guest_services', 'housekeeping', 'food_preparation', 'food_beverage', 'maintenance', 'spa_wellness', 'accounts', 'security', 'information_technology', 'event_planning'].includes(department ?? '') && (departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage')))
       || (department === 'guest_services' && (permissions.includes('reviews.view') || permissions.includes('reviews.manage')))
     if (label === 'CRM & pipeline') return department === 'sales_marketing' && (departmentManager || permissions.includes('leads.view') || permissions.includes('leads.manage'))
     if (label === 'People & HR') return department === 'human_resources' && (departmentManager || permissions.includes('hr.records.view') || permissions.includes('hr.records.manage') || permissions.includes('hr.accounts.create'))
@@ -3687,6 +3723,7 @@ const previewServiceRequests: HotelServiceRequest[] = [
 
 const departmentLabels: Record<string, string> = {
   housekeeping: 'Housekeeping',
+  spa_wellness: 'Spa & Wellness',
   guest_services: 'Guest Services',
   event_planning: 'Event Planning',
   sales_marketing: 'Sales & Marketing',
@@ -4085,6 +4122,7 @@ function GuestExperiencePage({ requests, canManage, onUpdate, hotelId, session, 
   const [updatingId, setUpdatingId] = useState('')
   const [updateError, setUpdateError] = useState('')
   const [reviewQueueOpen, setReviewQueueOpen] = useState(false)
+  const [clock, setClock] = useState(Date.now())
   const liveMode = Boolean(requests)
   const requestRows = requests ?? previewServiceRequests
   const openCount = requestRows.filter((request) => ['new', 'accepted', 'in_progress'].includes(request.status)).length
@@ -4111,7 +4149,31 @@ function GuestExperiencePage({ requests, canManage, onUpdate, hotelId, session, 
     {requestRows.length === 0 ? <div className="empty-state"><MessageCircle size={22} /><strong>No service requests in your department</strong><span>New guest requests routed to your department will appear here.</span></div> : <div className="request-list">{requestRows.map((request) => {
       const stateLabel = request.status.replaceAll('_', ' ')
       const initials = (departmentLabels[request.department] ?? request.department).split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')
-      return <article className="request-card" key={request.id}><span className="guest-avatar avatar-green">{initials}</span><div className="request-main"><div className="request-title"><strong>{request.title}</strong><span className={`request-state ${request.status === 'new' ? 'request-new' : ''}`}>{stateLabel}</span></div><div className="request-meta">{request.details || 'No additional guest details'}<span>·</span>{departmentLabels[request.department] ?? request.department}</div></div><span className="request-age">{new Date(request.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>{liveMode && canManage && !['completed', 'cancelled'].includes(request.status) && <button className="button button-outline request-action" onClick={() => void updateRequest(request)} disabled={updatingId === request.id}>{updatingId === request.id ? 'Updating…' : request.status === 'new' ? 'Accept request' : 'Complete request'} <ArrowRight size={14} /></button>}</article>
+      const slaDue = request.slaDueAt ? Date.parse(request.slaDueAt) : Number.NaN
+      const requestCreated = Date.parse(request.createdAt)
+      const slaWarningAt = Number.isFinite(slaDue) && Number.isFinite(requestCreated)
+        ? requestCreated + (slaDue - requestCreated) * 0.75
+        : Number.NaN
+      const slaState = !['completed', 'cancelled'].includes(request.status) && Number.isFinite(slaDue)
+        ? clock >= slaDue ? 'SLA target passed' : clock >= slaWarningAt ? 'SLA warning' : ''
+        : ''
+      return <article className="request-card" key={request.id}>
+        <span className="guest-avatar avatar-green">{initials}</span>
+        <div className="request-main">
+          <div className="request-title"><strong>{request.title}</strong><span className={`request-state ${request.status === 'new' ? 'request-new' : ''}`}>{stateLabel}</span></div>
+          <div className="request-meta">{request.details || 'No additional guest details'}<span>·</span>{departmentLabels[request.department] ?? request.department}</div>
+          <div className="request-routing-badges">
+            {request.boardName && <span>{request.boardName}</span>}
+            {request.priority && <span className={`request-priority priority-${request.priority}`}>{request.priority} priority</span>}
+            {request.parentRequestId && <span>Linked department task</span>}
+            {request.approvalRequired && <span className="request-approval-required">Approval required</span>}
+            {request.slaDueAt && <span>Response target {new Date(request.slaDueAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>}
+            {slaState && <span className={slaState === 'SLA target passed' ? 'request-sla-breached' : 'request-sla-warning'}>{slaState}</span>}
+          </div>
+        </div>
+        <span className="request-age">{new Date(request.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+        {liveMode && canManage && !['completed', 'cancelled'].includes(request.status) && <button className="button button-outline request-action" onClick={() => void updateRequest(request)} disabled={updatingId === request.id}>{updatingId === request.id ? 'Updating…' : request.status === 'new' ? 'Accept request' : 'Complete request'} <ArrowRight size={14} /></button>}
+      </article>
     })}</div>}
     {canViewReviews && hotelId && session && <div className="section-title-row guest-review-queue-launch"><div><h2>Guest stories</h2><p>Read and moderate verified reviews from completed stays before publication.</p></div><button className="button button-outline" onClick={() => setReviewQueueOpen(true)}><Star size={15} /> Review submissions</button></div>}
     <div className="access-note"><ShieldCheck size={17} /><p><strong>Department-scoped access.</strong> Your team can access requests only for its department. Guest access to stay services expires automatically at checkout.</p></div>
