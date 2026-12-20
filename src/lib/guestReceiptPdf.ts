@@ -8,6 +8,8 @@ export type GuestReceiptDetails = {
   status: string
 }
 
+const encoder = new TextEncoder()
+
 function pdfText(value: string) {
   return value
     .replace(/[^\x20-\x7E]/g, ' ')
@@ -34,7 +36,7 @@ function wrapText(value: string, limit: number) {
   return lines
 }
 
-export function createGuestReceiptPdf(details: GuestReceiptDetails) {
+export function createGuestReceiptPdf(details: GuestReceiptDetails, logoJpeg: Uint8Array) {
   const amount = new Intl.NumberFormat('en', {
     style: 'currency',
     currency: details.currency || 'NGN',
@@ -44,9 +46,9 @@ export function createGuestReceiptPdf(details: GuestReceiptDetails) {
 
   const commands = [
     'q 0.09 0.22 0.16 rg 0 640 612 202 re f Q',
-    `BT /F1 10 Tf 48 790 Td (${pdfText('VELVET COMPASS  |  GUEST SERVICES')}) Tj ET`,
-    `BT /F1 24 Tf 48 748 Td (${pdfText('Reservation receipt')}) Tj ET`,
-    `BT /F1 11 Tf 48 720 Td (${pdfText(details.hotelName || 'Hotel')}) Tj ET`,
+    'q 190 0 0 48 48 770 cm /Logo Do Q',
+    `BT /F1 23 Tf 48 724 Td (${pdfText('Reservation receipt')}) Tj ET`,
+    `BT /F1 11 Tf 48 700 Td (${pdfText(details.hotelName || 'Hotel')}) Tj ET`,
     '0.82 0.77 0.62 RG 48 688 m 564 688 l S',
     `BT /F1 10 Tf 48 652 Td (${pdfText('RESERVATION DETAILS')}) Tj ET`,
     `BT /F1 10 Tf 48 618 Td (${pdfText('Confirmation')}) Tj ET`,
@@ -66,26 +68,40 @@ export function createGuestReceiptPdf(details: GuestReceiptDetails) {
       .flatMap((line, index) => [`BT /F1 10 Tf 48 ${350 - index * 16} Td (${pdfText(line)}) Tj ET`]),
     `BT /F1 9 Tf 48 48 Td (${pdfText('Please contact the hotel directly if you need an itemized folio or tax invoice.')}) Tj ET`,
   ]
-  const stream = commands.join('\n')
+  const contentStream = encoder.encode(commands.join('\n'))
   const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    encoder.encode('<< /Type /Catalog /Pages 2 0 R >>'),
+    encoder.encode('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+    encoder.encode('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 5 0 R >> /XObject << /Logo 6 0 R >> >> /Contents 4 0 R >>'),
+    encoder.encode(`<< /Length ${contentStream.length} >>\nstream\n${commands.join('\n')}\nendstream`),
+    encoder.encode('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),
+    [
+      encoder.encode(`<< /Type /XObject /Subtype /Image /Width 1280 /Height 323 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${logoJpeg.length} >>\nstream\n`),
+      logoJpeg,
+      encoder.encode('\nendstream'),
+    ],
   ]
 
-  let pdf = '%PDF-1.4\n'
-  const offsets = [0]
+  const chunks: Uint8Array[] = [encoder.encode('%PDF-1.4\n')]
+  let length = chunks[0].length
+  const offsets: number[] = []
   for (const [index, object] of objects.entries()) {
-    offsets.push(pdf.length)
-    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`
+    offsets.push(length)
+    const body = Array.isArray(object) ? object : [object]
+    const start = encoder.encode(`${index + 1} 0 obj\n`)
+    const end = encoder.encode('\nendobj\n')
+    chunks.push(start, ...body, end)
+    length += start.length + body.reduce((sum, part) => sum + part.length, 0) + end.length
   }
-  const xrefOffset = pdf.length
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
-  for (const offset of offsets.slice(1)) {
-    pdf += `${String(offset).padStart(10, '0')} 00000 n \n`
+  const xrefOffset = length
+  const xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`
+  chunks.push(encoder.encode(xref))
+
+  const pdf = new Uint8Array(length + encoder.encode(xref).length)
+  let position = 0
+  for (const chunk of chunks) {
+    pdf.set(chunk, position)
+    position += chunk.length
   }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`
   return pdf
 }

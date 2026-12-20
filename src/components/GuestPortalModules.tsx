@@ -335,23 +335,46 @@ export function GuestModulePage({
     }
   }
 
-  function downloadReceipt(stay: Reservation) {
-    const contents = createGuestReceiptPdf({
-      hotelName: stay.hotelName || 'Hotel',
-      confirmation: stay.id,
-      room: stay.room,
-      stay: stay.dates,
-      amount: stay.amount,
-      currency: stay.currency || 'NGN',
-      status: stay.status,
-    })
-    const blob = new Blob([contents], { type: 'application/pdf' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `velvet-compass-receipt-${stay.id.replace(/[^a-z0-9-]/gi, '-')}.pdf`
-    link.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  async function downloadReceipt(stay: Reservation) {
+    let logoUrl = ''
+    let pdfUrl = ''
+    try {
+      const response = await fetch('/brand/velvet-compass-dark.svg')
+      if (!response.ok) throw new Error('The hotel logo could not be loaded.')
+      const logoImage = new Image()
+      logoUrl = URL.createObjectURL(await response.blob())
+      logoImage.src = logoUrl
+      await logoImage.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = 1280
+      canvas.height = 323
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Your browser could not prepare the receipt logo.')
+      context.fillStyle = '#173b2f'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.drawImage(logoImage, 0, 0, canvas.width, canvas.height)
+      const encodedLogo = canvas.toDataURL('image/jpeg', 0.94).split(',')[1]
+      const logoJpeg = Uint8Array.from(window.atob(encodedLogo), (character) => character.charCodeAt(0))
+      const contents = createGuestReceiptPdf({
+        hotelName: stay.hotelName || 'Hotel',
+        confirmation: stay.id,
+        room: stay.room,
+        stay: stay.dates,
+        amount: stay.amount,
+        currency: stay.currency || 'NGN',
+        status: stay.status,
+      }, logoJpeg)
+      pdfUrl = URL.createObjectURL(new Blob([contents], { type: 'application/pdf' }))
+      const link = document.createElement('a')
+      link.href = pdfUrl
+      link.download = `velvet-compass-receipt-${stay.id.replace(/[^a-z0-9-]/gi, '-')}.pdf`
+      link.click()
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : 'Your receipt could not be downloaded.')
+    } finally {
+      if (logoUrl) URL.revokeObjectURL(logoUrl)
+      if (pdfUrl) window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 1000)
+    }
   }
 
   const openCount = requests.filter(isOpen).length
