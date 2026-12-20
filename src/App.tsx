@@ -59,6 +59,8 @@ type AddressField = 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'cou
 type AddressFields<Prefix extends string> = { [Field in AddressField as `${Prefix}_${Field}`]: string | null }
 type BookingPreferences = { guest_nationality: string | null; preferred_language: string | null; arrival_time: string | null; accessibility_needs: string | null; dietary_requirements: string | null }
 type BookingEnquiry = { id: string; guest_name: string; guest_email: string; guest_phone: string | null; requested_room_type: string | null; check_in: string; check_out: string; adults: number; children: number; requested_rooms: number; message: string; status: string; created_at: string; identity_document_type: string | null; identity_document_number_masked: string; identity_document_country: string | null; identity_document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null } & BookingPreferences & AddressFields<'guest_address'> & AddressFields<'next_of_kin_address'>
+type GeneralContactEnquiry = { id: string; guest_name: string; guest_email: string; guest_phone: string | null; message: string; status: string; created_at: string }
+type DepartmentPublicEnquiry = GeneralContactEnquiry & { category: string }
 type GuestIdentitySummary = { reservation_id: string; document_type: string | null; document_number_masked: string; document_country: string | null; document_expiry: string | null; next_of_kin_name: string | null; next_of_kin_relationship: string | null; next_of_kin_phone: string | null; next_of_kin_email: string | null } & BookingPreferences & AddressFields<'guest_address'> & AddressFields<'next_of_kin_address'>
 type StaffAccountRequest = { id: string; display_name: string; email: string; phone: string; requested_department: string; preferred_position: string; experience_summary: string; status: string; notification_status: string; created_at: string }
 type CareerOpening = { id: string; title: string; location: string; employment_type: string; description: string; required_skills?: string[]; minimum_experience_years?: number; active: boolean }
@@ -360,9 +362,9 @@ function App() {
   const [notificationOpen, setNotificationOpen] = useState(false)
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
+  const [authTransition, setAuthTransition] = useState(false)
   const [workspaceLoading, setWorkspaceLoading] = useState(isSupabaseConfigured)
   const [staffOnboardingStatus, setStaffOnboardingStatus] = useState<'required' | 'awaiting_referee' | 'complete' | null>(null)
-  const [authTransition, setAuthTransition] = useState(false)
   const [activeHotelId, setActiveHotelId] = useState<string | null>(null)
   const [hotelName, setHotelName] = useState('The Velvet House')
   const [hotelTimezone, setHotelTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone)
@@ -370,6 +372,8 @@ function App() {
   const [roomCategories, setRoomCategories] = useState<RoomCategory[]>([])
   const [departmentAccess, setDepartmentAccess] = useState<DepartmentAccess | null>(null)
   const [bookingEnquiries, setBookingEnquiries] = useState<BookingEnquiry[]>([])
+  const [contactEnquiries, setContactEnquiries] = useState<GeneralContactEnquiry[]>([])
+  const [departmentEnquiries, setDepartmentEnquiries] = useState<DepartmentPublicEnquiry[]>([])
   const [guestIdentitySummaries, setGuestIdentitySummaries] = useState<GuestIdentitySummary[]>([])
   const [spaTreatments, setSpaTreatments] = useState<SpaTreatment[]>([])
   const [spaAppointments, setSpaAppointments] = useState<SpaAppointment[]>([])
@@ -468,12 +472,12 @@ function App() {
   useEffect(() => {
     if (!supabase) return
     let active = true
+    let authTransitionTimeout: number | undefined
     supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return
       if (error) setDataError(`Could not restore your session: ${error.message}`)
       setSession(data.session)
       setAuthReady(true)
-    let authTransitionTimeout: number | undefined
     }).catch((error: unknown) => {
       if (!active) return
       setDataError(`Could not restore your session: ${error instanceof Error ? error.message : 'Unexpected error'}`)
@@ -505,6 +509,8 @@ function App() {
         setDepartmentAccess(null)
         setStaffOnboardingStatus(null)
         setBookingEnquiries([])
+        setContactEnquiries([])
+        setDepartmentEnquiries([])
         setGuestIdentitySummaries([])
         setSpaTreatments([])
         setSpaAppointments([])
@@ -513,6 +519,7 @@ function App() {
     })
     return () => {
       active = false
+      if (authTransitionTimeout !== undefined) window.clearTimeout(authTransitionTimeout)
       subscription.unsubscribe()
     }
   }, [])
@@ -537,7 +544,6 @@ function App() {
             hotelId: string
             hotelName: string
             hotelCity: string | null
-      if (authTransitionTimeout !== undefined) window.clearTimeout(authTransitionTimeout)
             hotelCountry: string | null
             hotelTimezone: string
             checkoutTime: string
@@ -622,6 +628,8 @@ function App() {
         let liveRoomOptions: RoomOption[] = []
         let liveRoomCategories: RoomCategory[] = []
         let liveBookingEnquiries: BookingEnquiry[] = []
+        let liveContactEnquiries: GeneralContactEnquiry[] = []
+        let liveDepartmentEnquiries: DepartmentPublicEnquiry[] = []
         let liveGuestIdentitySummaries: GuestIdentitySummary[] = []
         let liveSpaTreatments: SpaTreatment[] = []
         let liveSpaAppointments: SpaAppointment[] = []
@@ -633,13 +641,28 @@ function App() {
             || (membership.permissions ?? []).includes('reservations.view')
             || (membership.permissions ?? []).includes('reservations.manage')
           ))
+        const canViewDepartmentEnquiries = membership.access_level === 'department_manager'
+          || (membership.permissions ?? []).includes('enquiries.view')
+          || (membership.department === 'guest_services' && (
+            (membership.permissions ?? []).includes('reservations.view')
+            || (membership.permissions ?? []).includes('reservations.manage')
+          ))
+        if (membership.department && canViewDepartmentEnquiries) {
+          const departmentEnquiryResponse = await fetch(`/api/staff/department-enquiries?hotelId=${encodeURIComponent(membership.hotel_id)}`, {
+            headers: { Authorization: `Bearer ${session!.access_token}` },
+          })
+          const departmentEnquiryResult = await departmentEnquiryResponse.json() as { enquiries?: DepartmentPublicEnquiry[]; error?: string }
+          if (!departmentEnquiryResponse.ok) throw new Error(departmentEnquiryResult.error || 'Could not load department enquiries.')
+          liveDepartmentEnquiries = departmentEnquiryResult.enquiries ?? []
+        }
         if (canViewBookingEnquiries) {
           const enquiryResponse = await fetch(`/api/staff/enquiries?hotelId=${encodeURIComponent(membership.hotel_id)}`, {
             headers: { Authorization: `Bearer ${session!.access_token}` },
           })
-          const enquiryResult = await enquiryResponse.json() as { enquiries?: BookingEnquiry[]; error?: string }
+          const enquiryResult = await enquiryResponse.json() as { enquiries?: BookingEnquiry[]; contactEnquiries?: GeneralContactEnquiry[]; error?: string }
           if (!enquiryResponse.ok) throw new Error(enquiryResult.error || 'Could not load booking enquiries.')
           liveBookingEnquiries = enquiryResult.enquiries ?? []
+          liveContactEnquiries = enquiryResult.contactEnquiries ?? []
           const identityResponse = await fetch(`/api/staff/guest-identities?hotelId=${encodeURIComponent(membership.hotel_id)}`, {
             headers: { Authorization: `Bearer ${session!.access_token}` },
           })
@@ -653,7 +676,6 @@ function App() {
             supabase!.from('reservations').select('*').eq('hotel_id', membership.hotel_id).order('check_in', { ascending: true }),
             supabase!.from('rooms').select('id, room_number, room_type_id, status').eq('hotel_id', membership.hotel_id),
             supabase!.from('room_types').select('id, name, description, max_guests, base_rate, currency, amenities, image_paths, check_in_details, check_out_details, arrival_instructions, pet_policy, children_policy, active').eq('hotel_id', membership.hotel_id).order('base_rate'),
-            supabase!.from('service_requests').select('id, title, details, status, department, created_at, parent_request_id, board_name, priority, sla_due_at, approval_required').eq('hotel_id', membership.hotel_id).order('created_at', { ascending: false }),
           ])
           if (bookingError) throw bookingError
           if (roomError) throw roomError
@@ -726,7 +748,6 @@ function App() {
                 || permissions.includes('rooms.view')
                 || (membership.department === 'guest_services'
                   && (permissions.includes('reservations.view') || permissions.includes('reservations.manage')))))
-          const canViewRequests = departmentManager || permissions.includes('requests.view') || permissions.includes('requests.manage')
 
           if (canViewRooms) {
             const [{ data: roomRows, error: roomError }, { data: typeRows, error: typeError }] = await Promise.all([
@@ -805,6 +826,8 @@ function App() {
           setRoomOptions(liveRoomOptions)
           setRoomCategories(liveRoomCategories)
           setBookingEnquiries(liveBookingEnquiries)
+          setContactEnquiries(liveContactEnquiries)
+          setDepartmentEnquiries(liveDepartmentEnquiries)
           setGuestIdentitySummaries(liveGuestIdentitySummaries)
           setSpaTreatments(liveSpaTreatments)
           setSpaAppointments(liveSpaAppointments)
@@ -840,12 +863,12 @@ function App() {
     && (departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('reviews.manage')))
   const canViewGuestReviews = canModerateGuestReviews || (departmentAccess?.department === 'guest_services'
     && departmentAccess.permissions.includes('reviews.view'))
-  const canManagePublicContent = !isSupabaseConfigured || isGeneralManager || isHotelItStaff
-  const canManageHotelJournal = !isSupabaseConfigured || isGeneralManager
+  const canManagePublicContent = !demoMode && (!isSupabaseConfigured || isGeneralManager || isHotelItStaff)
+  const canManageHotelJournal = !demoMode && (!isSupabaseConfigured || isGeneralManager
     || (departmentAccess?.department === 'sales_marketing'
-      && (departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('news.manage')))
+      && (departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('news.manage'))))
   const isSpaWellnessMember = departmentAccess?.department === 'spa_wellness'
-  const isWorkspaceAdmin = !isSupabaseConfigured || isGeneralManager
+  const isWorkspaceAdmin = demoMode ? isGeneralManager : !isSupabaseConfigured || isGeneralManager
   const canEditDiningRestaurant = canManagePublicContent
   const canEditDiningBar = canManagePublicContent
   const canManageDining = canEditDiningRestaurant || canEditDiningBar
@@ -865,9 +888,17 @@ function App() {
   const activeDepartmentName = isManagingDirector ? 'Hotel leadership' : isSpaWellnessMember
     ? 'Spa & Wellness'
     : departmentDashboardProfiles[departmentAccess?.department ?? '']?.department ?? 'Department'
-  const staffInitials = (session?.user.email?.split('@')[0] ?? 'VC').slice(0, 2).toUpperCase()
-  const canManageReservations = isGeneralManager || Boolean(departmentAccess && departmentAccess.department === 'guest_services'
+  const canViewDepartmentEnquiryQueue = Boolean(departmentAccess && (
+    departmentAccess.access_level === 'department_manager'
+    || departmentAccess.permissions.includes('enquiries.view')
+    || (departmentAccess.department === 'guest_services'
+      && (departmentAccess.permissions.includes('reservations.view')
+        || departmentAccess.permissions.includes('reservations.manage')))
+  ))
+  const canCreateFrontDeskReservation = Boolean(departmentAccess && departmentAccess.department === 'guest_services'
     && (departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('reservations.manage')))
+  const canManageReservations = isGeneralManager || canCreateFrontDeskReservation
+  const staffInitials = (session?.user.email?.split('@')[0] ?? 'VC').slice(0, 2).toUpperCase()
   function canAccessPage(label: string) {
     if (demoMode) {
       if (isGeneralManager) return ['Overview', 'Reservations', 'Settings', 'Guest messages'].includes(label)
@@ -1277,12 +1308,38 @@ function App() {
     }
   }
 
+  async function updateReservationStayStatus(reservation: Reservation, action: 'check-in' | 'check-out') {
+    if (!supabase || !session || !reservation.recordId || !canAccessPage('Reservations')) {
+      throw new Error('You do not have permission to update this reservation stay.')
+    }
+    setReservationActionId(reservation.recordId)
+    setReservationActionError('')
+    try {
+      const response = await fetch(`/api/staff/reservations/${encodeURIComponent(reservation.recordId)}/${action}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+      const result = await response.json() as { reservationId?: string; status?: string; error?: string }
+      if (!response.ok || result.reservationId !== reservation.recordId) {
+        throw new Error(result.error || `The guest could not be checked ${action === 'check-in' ? 'in' : 'out'}.`)
+      }
+      setReservations((current) => current.map((item) => item.recordId === reservation.recordId
+        ? { ...item, status: action === 'check-in' ? 'Checked in' : 'Checked out' }
+        : item))
+    } catch (error) {
+      setReservationActionError(error instanceof Error ? error.message : 'The reservation status could not be updated.')
+    } finally {
+      setReservationActionId('')
+    }
+  }
+
   if (publicSite) {
     return <PublicSite
       onStaffLogin={() => { setAuthPortal('staff'); setPublicSite(false) }}
       onGuestLogin={() => { setAuthPortal('guest'); setPublicSite(false) }}
     />
   }
+  if (authTransition) return <AuthSuccessScreen audience={authPortal === 'guest' ? 'guest' : 'employee'} />
   if (isSupabaseConfigured && !authReady) return <LoadingScreen label="Restoring your secure session…" />
   if (demoMode && authPortal === 'guest') return <GuestPortal reservations={guestReservations} session={null} demoMode onBack={() => { window.history.pushState({}, '', '/'); setDemoProfile(null); setGuestMode(false); setAuthPortal(null); setPublicSite(true) }} />
   if (!session && !demoMode) return <AuthScreen portal={authPortal ?? 'staff'} onSignedIn={setSession} onDemoAccess={enterDemoProfile} onBack={() => { window.history.pushState({}, '', '/'); setAuthPortal(null); setPublicSite(true) }} />
@@ -1310,31 +1367,6 @@ function App() {
           {visibleNavigation.map((item) => {
             const Icon = iconMap[item.icon as keyof typeof iconMap]
             return (
-  async function updateReservationStayStatus(reservation: Reservation, action: 'check-in' | 'check-out') {
-    if (!supabase || !session || !reservation.recordId || !canAccessPage('Reservations')) {
-      throw new Error('You do not have permission to update this reservation stay.')
-    }
-    setReservationActionId(reservation.recordId)
-    setReservationActionError('')
-    try {
-      const response = await fetch(`/api/staff/reservations/${encodeURIComponent(reservation.recordId)}/${action}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${session.access_token}` },
-      })
-      const result = await response.json() as { reservationId?: string; status?: string; error?: string }
-      if (!response.ok || result.reservationId !== reservation.recordId) {
-        throw new Error(result.error || `The guest could not be checked ${action === 'check-in' ? 'in' : 'out'}.`)
-      }
-      setReservations((current) => current.map((item) => item.recordId === reservation.recordId
-        ? { ...item, status: action === 'check-in' ? 'Checked in' : 'Checked out' }
-        : item))
-    } catch (error) {
-      setReservationActionError(error instanceof Error ? error.message : 'The reservation status could not be updated.')
-    } finally {
-      setReservationActionId('')
-    }
-  }
-
               <button
                 className={`nav-item ${activePage === item.label ? 'nav-item-active' : ''}`}
                 key={item.label}
@@ -1360,7 +1392,6 @@ function App() {
               <button className="nav-item" onClick={() => { setGallerySetupSection('image'); setGallerySetupOpen(true) }}><Images size={17} /><span>Gallery images</span></button>
               <button className="nav-item" onClick={() => { setGallerySetupSection('video'); setGallerySetupOpen(true) }}><Play size={17} /><span>Gallery videos</span></button>
             </>}
-  if (authTransition) return <AuthSuccessScreen audience={authPortal === 'guest' ? 'guest' : 'employee'} />
             <button className="nav-item" onClick={() => setModal('help')}><CircleHelp size={17} /><span>Help & support</span></button>
           </nav>
         </>}
@@ -1398,8 +1429,8 @@ function App() {
           </div>
         </header>
         {isWorkspaceAdmin
-          ? <div className="demo-banner"><ShieldCheck size={15} /><span>{session ? 'Live reservations' : 'Preview mode'}</span><span className="banner-divider">·</span><span>{session ? 'Reservation records are securely loaded from your hotel database; other dashboard insights are illustrative.' : 'Sample hotel data stays in this browser. Add Supabase keys to enable secure sign-in and live reservations.'}</span></div>
-          : <div className={`demo-banner ${isSpaWellnessMember ? 'spa-private-banner' : ''}`}><ShieldCheck size={15} /><span>{isSpaWellnessMember ? 'Spa & Wellness private workspace' : 'Department-only workspace'}</span><span className="banner-divider">·</span><span>{isSpaWellnessMember ? 'Only Spa & Wellness treatments and appointments are loaded for this account.' : 'Operational access and displayed records are limited to your assigned department.'}</span></div>}
+          ? <div className="demo-banner"><ShieldCheck size={15} /><span>{demoMode ? 'Local demo profile' : session ? 'Live reservations' : 'Preview mode'}</span><span className="banner-divider">·</span><span>{demoMode ? `${demoProfile.name} · Preview only; changes are not sent to hotel systems.` : session ? 'Reservation records are securely loaded from your hotel database; other dashboard insights are illustrative.' : 'Sample hotel data stays in this browser. Add Supabase keys to enable secure sign-in and live reservations.'}</span></div>
+          : <div className={`demo-banner ${isSpaWellnessMember ? 'spa-private-banner' : ''}`}><ShieldCheck size={15} /><span>{demoMode ? 'Local demo profile' : isSpaWellnessMember ? 'Spa & Wellness private workspace' : 'Department-only workspace'}</span><span className="banner-divider">·</span><span>{demoMode ? `${demoProfile.name} · Preview only; changes are not sent to hotel systems.` : isSpaWellnessMember ? 'Only Spa & Wellness treatments and appointments are loaded for this account.' : 'Operational access and displayed records are limited to your assigned department.'}</span></div>}
         {dataError && !isSpaWellnessMember && <div className="inline-error" role="alert">{dataError}<button onClick={() => setDataError('')} aria-label="Dismiss error"><X size={14} /></button></div>}
         <div className="page-content">
           {activePage === 'Overview' && canAccessPage('Overview') && <Overview reservations={filteredReservations} onCreate={() => setModal('reservation')} onViewAll={() => setActivePage('Reservations')} />}
@@ -1407,12 +1438,13 @@ function App() {
             {isSpaWellnessMember
               ? <SpaWellnessDashboard treatments={spaTreatments} appointments={spaAppointments} loading={spaDashboardLoading} canView={departmentAccess.access_level === 'department_manager' || departmentAccess.permissions.includes('spa.dashboard.view')} error={spaDashboardError} />
               : departmentAccess.department === 'guest_services' && canAccessPage('Reservations')
-                ? <FrontDeskDashboard reservations={reservations} pendingBookings={bookingEnquiries.length + reservations.filter((reservation) => reservation.status === 'Pending' && !reservation.publicEnquiryId).length} canCreateReservation={canManageReservations} onOpenReservations={() => setActivePage('Reservations')} onNewReservation={() => setModal('reservation')} />
-                : <DepartmentDashboard department={departmentAccess.department} />}
+                ? <FrontDeskDashboard reservations={reservations} pendingBookings={bookingEnquiries.length + reservations.filter((reservation) => reservation.status === 'Pending' && !reservation.publicEnquiryId).length} canCreateReservation={canCreateFrontDeskReservation} onOpenReservations={() => setActivePage('Reservations')} onNewReservation={() => setModal('reservation')} />
+              : <DepartmentDashboard department={departmentAccess.department} />}
+            {canViewDepartmentEnquiryQueue && <DepartmentEnquiriesPanel enquiries={departmentEnquiries} departmentName={activeDepartmentName} />}
           </>}
-          {activePage === 'Tasks' && canAccessPage('Tasks') && activeHotelId && departmentAccess && <TasksPage hotelId={activeHotelId} access={departmentAccess} session={session} />}
+          {activePage === 'Tasks' && !demoMode && canAccessPage('Tasks') && activeHotelId && departmentAccess && <TasksPage hotelId={activeHotelId} access={departmentAccess} session={session} />}
           {activePage === 'Departments' && canAccessPage('Departments') && activeHotelId && departmentAccess && <DepartmentsPage hotelId={activeHotelId} access={departmentAccess} />}
-          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} onUpdate={updateReservations} onEnquiryRejected={(enquiryId) => setReservations((current) => current.map((reservation) => reservation.publicEnquiryId === enquiryId ? { ...reservation, status: 'Cancelled' } : reservation))} liveMode={Boolean(session)} enquiries={bookingEnquiries} guestIdentitySummaries={guestIdentitySummaries} rooms={roomOptions} hotelName={hotelName} hotelTimezone={hotelTimezone} canCreate={canManageReservations} canAccept={Boolean(session && canManageReservations)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} onCheckIn={(booking) => void updateReservationStayStatus(booking, 'check-in')} onCheckOut={(booking) => void updateReservationStayStatus(booking, 'check-out')} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
+          {activePage === 'Reservations' && canAccessPage('Reservations') && <ReservationsPage reservations={filteredReservations} query={query} setQuery={setQuery} onCreate={() => setModal('reservation')} canCreate={canManageReservations} onUpdate={updateReservations} onEnquiryRejected={(enquiryId) => setReservations((current) => current.map((reservation) => reservation.publicEnquiryId === enquiryId ? { ...reservation, status: 'Cancelled' } : reservation))} liveMode={Boolean(session)} enquiries={bookingEnquiries} contactEnquiries={contactEnquiries} guestIdentitySummaries={guestIdentitySummaries} rooms={roomOptions} hotelName={hotelName} hotelTimezone={hotelTimezone} canAccept={Boolean(session && canManageReservations)} onAcceptReservation={(booking) => void acceptReservation(booking)} onAcceptEnquiry={(enquiry) => void acceptBookingEnquiry(enquiry)} onRetryConfirmation={(booking) => void retryBookingConfirmation(booking)} onCheckIn={(booking) => void updateReservationStayStatus(booking, 'check-in')} onCheckOut={(booking) => void updateReservationStayStatus(booking, 'check-out')} emailStatuses={confirmationEmailStatuses} actionId={reservationActionId} actionError={reservationActionError} />}
           {activePage === 'Rooms & rates' && canAccessPage('Rooms & rates') && <RoomsPage roomCategories={roomCategories} canCreate={canManagePublicContent} onCreateRoom={createRoomInventory} onUpdateRoom={updateRoomListing} onPublishRoom={publishRoomListing} saving={savingRoomInventory} error={roomInventoryError} />}
           {activePage === 'Guest experience' && canAccessPage('Guest experience') && <GuestExperiencePage canManage={isGeneralManager || isManagingDirector || departmentAccess?.access_level === 'department_manager' || (departmentAccess?.permissions ?? []).includes('requests.manage') || (departmentAccess?.permissions ?? []).includes('requests.manage_all')} hotelId={activeHotelId} session={session} department={departmentAccess?.department ?? null} canOverseeAll={isGeneralManager || isManagingDirector || (departmentAccess?.permissions ?? []).includes('requests.view_all') || (departmentAccess?.permissions ?? []).includes('requests.manage_all')} canViewReviews={canViewGuestReviews} canModerateReviews={canModerateGuestReviews} />}
           {activePage === 'Guest messages' && canAccessPage('Guest messages') && <GuestChat audience="staff" session={session} demoMode={demoMode} hotelId={activeHotelId} departmentName={activeDepartmentName} />}
@@ -1957,8 +1989,9 @@ function GuestReviewFormModal({ stay, demoMode, rating, setRating, submitting, e
   </div>
 }
 
-function GuestTestimonialsPage({ routeLink }: {
+function GuestTestimonialsPage({ routeLink, propertySlug }: {
   routeLink: (path: string, label: ReactNode, className?: string) => ReactNode
+  propertySlug: string
 }) {
   const [testimonials, setTestimonials] = useState<PublicTestimonial[]>([])
   const [loading, setLoading] = useState(true)
@@ -1971,7 +2004,9 @@ function GuestTestimonialsPage({ routeLink }: {
       setLoading(true)
       setError('')
       try {
-        const response = await fetch('/api/public/testimonials')
+        const response = await fetch(propertySlug
+          ? `/api/public/testimonials?property=${encodeURIComponent(propertySlug)}`
+          : '/api/public/testimonials')
         const result = await response.json() as { testimonials?: PublicTestimonial[]; error?: string }
         if (!response.ok) throw new Error(result.error || 'Guest stories could not be loaded.')
         if (active) setTestimonials(result.testimonials ?? [])
@@ -1983,7 +2018,7 @@ function GuestTestimonialsPage({ routeLink }: {
     }
     void loadTestimonials()
     return () => { active = false }
-  }, [retry])
+  }, [propertySlug, retry])
 
   return <main className="public-page editorial-page guest-stories-page">
     <div className="public-page-heading"><span className="public-eyebrow"><i /> GUEST STORIES</span><h1>Every stay has<br /><em>a story.</em></h1><p>Thoughtful words from guests who have stayed with us. Every story is reviewed by our Guest Services team and published only with the guest’s consent.</p></div>
@@ -2813,7 +2848,6 @@ function EmployeeAuthScreen({ onSignedIn, onDemoAccess, onBack }: { onSignedIn: 
     const values = new FormData(form)
     setBusy(true)
     setError('')
-    setFeedback('idle')
     setNotice('')
     try {
       const response = await fetch('/api/public/staff-account-requests', {
@@ -2828,13 +2862,18 @@ function EmployeeAuthScreen({ onSignedIn, onDemoAccess, onBack }: { onSignedIn: 
           experienceSummary: String(values.get('experienceSummary') ?? '').trim(),
         }),
       })
-      const result = await response.json() as { notification?: string; message?: string; error?: string }
+      const result = await response.json() as { notification?: string; acknowledgement?: 'sent' | 'failed' | 'unknown'; message?: string; error?: string }
       if (!response.ok && response.status !== 202) throw new Error(result.error || 'Your application could not be submitted.')
       form.reset()
       setApplicationOpen(false)
-      setNotice(result.notification === 'sent'
+      const receiptMessage = result.acknowledgement === 'sent'
+        ? ' An acknowledgement email was sent to you.'
+        : result.acknowledgement === 'failed'
+          ? ' We could not deliver your acknowledgement email; please keep this on-screen confirmation.'
+          : ' Acknowledgement email delivery could not be confirmed; please keep this on-screen confirmation.'
+      setNotice(`${result.notification === 'sent'
         ? 'Your request was securely sent to the General Manager and Human Resources for review. No employee account exists until they approve it.'
-        : result.message || 'Your request was saved, but the hotel could not confirm that its approvers were notified. Please contact the hotel.')
+        : result.message || 'Your request was saved, but the hotel could not confirm that its approvers were notified. Please contact the hotel.'}${receiptMessage}`)
     } catch (applicationError) {
       setError(applicationError instanceof Error ? applicationError.message : 'Your application could not be submitted.')
     } finally {
@@ -2882,7 +2921,6 @@ function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, on
   const [saving, setSaving] = useState(false)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
-  const [feedback, setFeedback] = useState<'idle' | 'verifying' | 'error' | 'success'>('idle')
   const [notice, setNotice] = useState('')
 
   async function checkRefereeStatus() {
@@ -2892,7 +2930,6 @@ function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, on
     try {
       const { data, error: statusError } = await supabase.from('employee_onboarding')
         .select('status')
-    setFeedback(mode === 'reset' ? 'idle' : 'verifying')
         .eq('hotel_id', hotelId)
         .eq('employee_id', session.user.id)
         .maybeSingle()
@@ -2909,14 +2946,10 @@ function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, on
   async function submitOnboarding(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase) return
-          setFeedback('idle')
     const form = event.currentTarget
     const values = new FormData(form)
     const photo = values.get('profilePhoto')
     const password = String(values.get('newPassword') ?? '')
-        setOtp('')
-        setFeedback('success')
-        await waitForAuthSuccessAnimation()
     const passwordConfirmation = String(values.get('passwordConfirmation') ?? '')
     if (!(photo instanceof File) || !photo.size) {
       setError('Choose a recent profile photo to continue.')
@@ -2925,14 +2958,10 @@ function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, on
     if (photo.size > 5 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(photo.type)) {
       setError('Upload a JPEG, PNG, or WebP profile photo no larger than 5 MB.')
       return
-          setFeedback('idle')
     }
     if (password.length < 10 || password !== passwordConfirmation) {
       setError('Choose a password with at least 10 characters and enter it the same way twice.')
       return
-        setPassword('')
-        setFeedback('success')
-        await waitForAuthSuccessAnimation()
     }
     setSaving(true)
     setError('')
@@ -2941,7 +2970,6 @@ function EmployeeOnboardingScreen({ hotelId, session, status, onStatusChange, on
     try {
       const extension = photo.type === 'image/jpeg' ? 'jpg' : photo.type === 'image/png' ? 'png' : 'webp'
       uploadedPath = `${hotelId}/${session.user.id}/${crypto.randomUUID()}.${extension}`
-      if (mode !== 'reset') setFeedback('error')
       const { error: uploadError } = await supabase.storage.from('staff-onboarding')
         .upload(uploadedPath, photo, { contentType: photo.type, upsert: false })
       if (uploadError) throw uploadError
@@ -3067,6 +3095,8 @@ function ReservationTable({ reservations, onAccept, onRetryConfirmation, onCheck
   reservations: Reservation[]
   onAccept?: (reservation: Reservation) => void
   onRetryConfirmation?: (reservation: Reservation) => void
+  onCheckIn?: (reservation: Reservation) => void
+  onCheckOut?: (reservation: Reservation) => void
   emailStatuses?: Record<string, 'sent' | 'failed' | 'pending'>
   guestIdentitySummaries?: GuestIdentitySummary[]
   actionId?: string
@@ -3087,7 +3117,19 @@ function ReservationTable({ reservations, onAccept, onRetryConfirmation, onCheck
   }) : <tr><td colSpan={hasActions ? 7 : 6} className="empty-table">No reservations match your search.</td></tr>}</tbody></table></div>
 }
 
-function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, onUpdate, onEnquiryRejected, liveMode, enquiries, guestIdentitySummaries, rooms, hotelName, hotelTimezone, canAccept, onAcceptReservation, onAcceptEnquiry, onRetryConfirmation, onCheckIn, onCheckOut, emailStatuses, actionId, actionError }: {
+function DepartmentEnquiriesPanel({ enquiries, departmentName }: { enquiries: DepartmentPublicEnquiry[]; departmentName: string }) {
+  return <section className="panel department-public-enquiries">
+    <div className="section-title-row"><div><span className="eyebrow">{departmentName.toUpperCase()} · PUBLIC INBOX</span><h2>Website enquiries for your team</h2><p>Messages selected for your department. Contact the guest directly to follow up.</p></div><span className="soft-count">{enquiries.length} to review</span></div>
+    {enquiries.length
+      ? <div className="department-public-enquiry-list">{enquiries.map((enquiry) => <article className="department-public-enquiry-card" key={enquiry.id}>
+        <div className="department-public-enquiry-heading"><span className="department-public-enquiry-category">{enquiry.category}</span><span className="public-contact-enquiry-status">{enquiry.status === 'new' ? 'New' : 'In review'}</span><time dateTime={enquiry.created_at}>{new Date(enquiry.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></div>
+        <div className="department-public-enquiry-body"><strong>{enquiry.guest_name}</strong><p>{enquiry.message}</p><div className="department-public-enquiry-actions"><a href={`mailto:${encodeURIComponent(enquiry.guest_email)}?subject=${encodeURIComponent(`Re: ${enquiry.category} · Velvet House enquiry ${enquiry.id}`)}`}><Mail size={14} />Reply by email</a>{enquiry.guest_phone && <a href={`tel:${encodeURIComponent(enquiry.guest_phone)}`}><PhoneCall size={14} />{enquiry.guest_phone}</a>}</div></div>
+      </article>)}</div>
+      : <div className="department-public-enquiry-empty"><Mail size={19} /><strong>No website enquiries need a reply</strong><span>New messages routed to {departmentName} will appear here.</span></div>}
+  </section>
+}
+
+function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, onUpdate, onEnquiryRejected, liveMode, enquiries, contactEnquiries, guestIdentitySummaries, rooms, hotelName, hotelTimezone, canAccept, onAcceptReservation, onAcceptEnquiry, onRetryConfirmation, onCheckIn, onCheckOut, emailStatuses, actionId, actionError }: {
   reservations: Reservation[]
   query: string
   setQuery: (value: string) => void
@@ -3097,6 +3139,7 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
   onEnquiryRejected: (enquiryId: string) => void
   liveMode: boolean
   enquiries: BookingEnquiry[]
+  contactEnquiries: GeneralContactEnquiry[]
   guestIdentitySummaries: GuestIdentitySummary[]
   rooms: RoomOption[]
   hotelName: string
@@ -3105,6 +3148,8 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
   onAcceptReservation: (booking: Reservation) => void
   onAcceptEnquiry: (enquiry: BookingEnquiry) => void
   onRetryConfirmation: (booking: Reservation) => void
+  onCheckIn: (booking: Reservation) => void
+  onCheckOut: (booking: Reservation) => void
   emailStatuses: Record<string, 'sent' | 'failed' | 'pending'>
   actionId: string
   actionError: string
@@ -3122,8 +3167,6 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
     setRejectingEnquiryId(enquiry.id)
     setRejectError('')
     try {
-  onCheckIn?: (reservation: Reservation) => void
-  onCheckOut?: (reservation: Reservation) => void
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
       if (sessionError || !sessionData.session) throw new Error('Your staff session has expired. Sign in again to continue.')
       const response = await fetch(`/api/staff/enquiries/${encodeURIComponent(enquiry.id)}/reject`, {
@@ -3149,7 +3192,7 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
   }
   const activeEnquiries = enquiries.filter((enquiry) => !rejectedEnquiryIds.includes(enquiry.id))
   const listedReservations = reservations.filter((reservation) => !reservation.publicEnquiryId)
-  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Review online booking requests, accept hotel reservations, and send each guest a secure confirmation." action={canCreate ? <button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button> : undefined} /><div className="summary-strip"><span><strong>{listedReservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{listedReservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{listedReservations.filter((item) => item.status === 'Pending').length + activeEnquiries.length} need attention</span></div>
+  return <><PageHeading eyebrow="THE FRONT DESK" title="Reservations" description="Review online booking requests, accept hotel reservations, and send each guest a secure confirmation." action={canCreate ? <button className="button button-primary" onClick={onCreate}><Plus size={16} /> New reservation</button> : undefined} /><div className="summary-strip"><span><strong>{listedReservations.length}</strong> visible bookings</span><span><i className="summary-dot green-dot" />{listedReservations.filter((item) => item.status === 'Confirmed').length} confirmed</span><span><i className="summary-dot amber-dot" />{listedReservations.filter((item) => item.status === 'Pending').length + activeEnquiries.length + contactEnquiries.length} need attention</span></div>
     {(actionError || rejectError) && <div className="inline-error" role="alert">{actionError || rejectError}</div>}
     {activeEnquiries.length > 0 && <section className="panel booking-enquiries-panel">
       <div className="section-title-row"><div><h2>Online booking enquiries</h2><p>Rooms are held for the requested dates until this request is accepted or declined.</p></div><span className="soft-count">{activeEnquiries.length} awaiting review</span></div>
@@ -3168,8 +3211,6 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
           <div><dt>Document type</dt><dd>{enquiry.identity_document_type?.replaceAll('_', ' ') || 'Not provided'}</dd></div>
           <div><dt>Document number</dt><dd>{enquiry.identity_document_number_masked || 'Not provided'}</dd></div>
           <div><dt>Issuing country</dt><dd>{countryNameForCode(enquiry.identity_document_country) || 'Not provided'}</dd></div>
-  onCheckIn: (booking: Reservation) => void
-  onCheckOut: (booking: Reservation) => void
           <div><dt>Expiry date</dt><dd>{enquiry.identity_document_expiry || 'Not provided'}</dd></div>
           <div><dt>Next of kin</dt><dd>{enquiry.next_of_kin_name || 'Not provided'}{enquiry.next_of_kin_relationship ? ` · ${enquiry.next_of_kin_relationship}` : ''}</dd></div>
           <div><dt>Emergency contact</dt><dd>{enquiry.next_of_kin_phone || 'Not provided'}{enquiry.next_of_kin_email ? ` · ${enquiry.next_of_kin_email}` : ''}</dd></div>
@@ -3177,6 +3218,8 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
         </dl></details>
       </article>)}</div>
     </section>}
+
+    {contactEnquiries.length > 0 && <section className="panel public-contact-enquiries-panel"><div className="section-title-row"><div><h2>Website contact enquiries</h2><p>General messages from the public Contact page, routed to Guest Services and hotel leadership.</p></div><span className="soft-count">{contactEnquiries.length} to review</span></div><div className="public-contact-enquiry-list">{contactEnquiries.map((enquiry) => <article className="public-contact-enquiry-card" key={enquiry.id}><div><span className="public-contact-enquiry-status">{enquiry.status === 'new' ? 'New' : 'In review'}</span><h3>{enquiry.guest_name}</h3><time dateTime={enquiry.created_at}>{new Date(enquiry.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></div><div className="public-contact-enquiry-details"><a href={`mailto:${encodeURIComponent(enquiry.guest_email)}?subject=${encodeURIComponent(`Re: Velvet House enquiry ${enquiry.id}`)}`}><Mail size={14} />{enquiry.guest_email}</a>{enquiry.guest_phone && <a href={`tel:${encodeURIComponent(enquiry.guest_phone)}`}><PhoneCall size={14} />{enquiry.guest_phone}</a>}<p>{enquiry.message.replace(/^General hotel enquiry\s*/i, '')}</p></div></article>)}</div></section>}
     <section className="panel bookings-panel full-panel">
       <div className="toolbar">
         <div className="search-field"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guests, rooms or booking ID" aria-label="Search reservations" />{query && <button onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</div>
@@ -3188,8 +3231,9 @@ function ReservationsPage({ reservations, query, setQuery, onCreate, canCreate, 
       </div>
       {reservationView === 'calendar'
         ? <ReservationCalendar reservations={reservations} rooms={rooms} hotelName={hotelName} hotelTimezone={hotelTimezone} />
-        : <><ReservationTable reservations={listedReservations} onAccept={liveMode && canAccept ? onAcceptReservation : undefined} onRetryConfirmation={liveMode && canAccept ? onRetryConfirmation : undefined} onCheckIn={liveMode && canAccept ? onCheckIn : undefined} onCheckOut={liveMode && canAccept ? onCheckOut : undefined} emailStatuses={emailStatuses} guestIdentitySummaries={guestIdentitySummaries} actionId={actionId} />{!liveMode && <div className="reservation-actions"><span>Demo actions update this browser?s sample records.</span>{listedReservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</>}
+        : <><ReservationTable reservations={listedReservations} onAccept={liveMode && canAccept ? onAcceptReservation : undefined} onRetryConfirmation={liveMode && canAccept ? onRetryConfirmation : undefined} onCheckIn={liveMode && canAccept ? onCheckIn : undefined} onCheckOut={liveMode && canAccept ? onCheckOut : undefined} emailStatuses={emailStatuses} guestIdentitySummaries={guestIdentitySummaries} actionId={actionId} />{!liveMode && <div className="reservation-actions"><span>Demo actions update this browser’s sample records.</span>{listedReservations.slice(0, 3).map((booking) => <button key={booking.id} className="text-link" onClick={() => onUpdate(reservations.map((item) => item.id === booking.id ? { ...item, status: nextStatus(item.status) } : item))}>Advance {booking.id} <ArrowRight size={13} /></button>)}</div>}</>}
     </section>
+  </>
 }
 
 function RoomsPage({ roomCategories, canCreate, onCreateRoom, onUpdateRoom, onPublishRoom, saving, error }: {
@@ -3999,8 +4043,6 @@ function SpaSetupModal({ hotelId, session, access, onClose }: {
           <label>Opening hours <small>Enter one confirmed schedule per line.</small><textarea value={profile.wellnessHours} onChange={(event) => updateField('wellnessHours', event.target.value)} rows={2} placeholder="Enter confirmed hours." /></label>
         </fieldset>
         <fieldset disabled={locked || saving || publishing || !access.fitness}>
-  department: string | null
-  canOverseeAll: boolean
           <legend>Health club & pool</legend>
           <label>Facility description<textarea value={profile.poolDescription} onChange={(event) => updateField('poolDescription', event.target.value)} rows={3} maxLength={3000} placeholder="Describe confirmed health club or pool access and safety details." /></label>
           <label>Opening hours <small>Enter one confirmed schedule per line.</small><textarea value={profile.poolHours} onChange={(event) => updateField('poolHours', event.target.value)} rows={2} placeholder="Enter confirmed hours." /></label>
@@ -4018,6 +4060,8 @@ function GuestExperiencePage({ canManage, hotelId, session, department, canOvers
   canManage: boolean
   hotelId: string | null
   session: Session | null
+  department: string | null
+  canOverseeAll: boolean
   canViewReviews: boolean
   canModerateReviews: boolean
 }) {
@@ -4467,7 +4511,14 @@ function SettingsPage({ onSignOut, hotelId, session }: { onSignOut?: () => void;
     }
     requestAction(name, `${name} controls are not yet connected in this preview.`, 'Configure the corresponding hotel settings in a secure, connected workspace before using this feature.')
   }
-  return <><PageHeading eyebrow="YOUR HOTEL, YOUR WAY" title="Settings & integrations" description="Keep the right details, people and connections in good order." action={onSignOut && <button className="button button-outline" onClick={onSignOut}><X size={14} /> Sign out</button>} /><div className="settings-grid">{settings.map((setting) => <button className="setting-card" key={setting.name} onClick={() => openSetting(setting.name)}><span className="setting-icon">{setting.icon}</span><span><strong>{setting.name}</strong><small>{setting.desc}</small></span><ArrowRight size={16} /></button>)}</div><div className="connection-card"><div><div className="panel-kicker">BACKEND CONNECTION</div><h2>{isSupabaseConfigured ? 'Supabase environment detected' : 'Your operations are ready to connect.'}</h2><p>{isSupabaseConfigured ? 'Environment keys are present. Deploy the migration before using production data. Reservation listing and front-desk creation are connected; dashboard analytics remain illustrative.' : 'Add Supabase project keys to your local environment to enable secure sign-in and live reservation management.'}</p></div><div className={`connection-indicator ${isSupabaseConfigured ? 'connection-ready' : ''}`}><span />{isSupabaseConfigured ? 'Configured' : 'Not connected'}</div></div><div className="settings-tip"><ShieldCheck size={17} /><p><strong>Stay access and team roles are server-enforced.</strong> Configure and deploy the database policies before using real guest or employee information.</p></div>{profileEditorOpen && hotelId && session && <HotelProfileEditor hotelId={hotelId} onClose={() => setProfileEditorOpen(false)} />}</>
+  return <>
+    <PageHeading eyebrow="YOUR HOTEL, YOUR WAY" title="Settings & integrations" description="Keep the right details, people and connections in good order." action={onSignOut && <button className="button button-outline" onClick={onSignOut}><X size={14} /> Sign out</button>} />
+    <div className="settings-grid">{settings.map((setting) => <button className="setting-card" key={setting.name} onClick={() => openSetting(setting.name)}><span className="setting-icon">{setting.icon}</span><span><strong>{setting.name}</strong><small>{setting.desc}</small></span><ArrowRight size={16} /></button>)}</div>
+    {hotelId && session && <RequestRoutingSettings hotelId={hotelId} session={session} />}
+    <div className="connection-card"><div><div className="panel-kicker">BACKEND CONNECTION</div><h2>{isSupabaseConfigured ? 'Supabase environment detected' : 'Your operations are ready to connect.'}</h2><p>{isSupabaseConfigured ? 'Environment keys are present. Deploy the migration before using production data. Reservation listing and front-desk creation are connected; dashboard analytics remain illustrative.' : 'Add Supabase project keys to your local environment to enable secure sign-in and live reservation management.'}</p></div><div className={`connection-indicator ${isSupabaseConfigured ? 'connection-ready' : ''}`}><span />{isSupabaseConfigured ? 'Configured' : 'Not connected'}</div></div>
+    <div className="settings-tip"><ShieldCheck size={17} /><p><strong>Stay access and team roles are server-enforced.</strong> Configure and deploy the database policies before using real guest or employee information.</p></div>
+    {profileEditorOpen && hotelId && session && <HotelProfileEditor hotelId={hotelId} onClose={() => setProfileEditorOpen(false)} />}
+  </>
 }
 
 function HotelProfileEditor({ hotelId, onClose }: { hotelId: string; onClose: () => void }) {
@@ -5441,7 +5492,7 @@ function ActionModal({ action, onClose }: { action: ActionRequest; onClose: () =
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="modal-card info-modal" role="dialog" aria-modal="true" aria-labelledby="action-title"><div className="modal-header"><div><span className="eyebrow">ACTION STATUS</span><h2 id="action-title">{action.title}</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18} /></button></div><p className="info-copy">{action.detail}</p><div className="modal-note"><ShieldCheck size={15} /> {action.nextStep}</div><button className="button button-primary info-button" onClick={onClose}>Done</button></section></div>
 }
 
-function SpaWellnessPage({ profile, photos, activePhotoIndex, onPhotoChange, loading, error, onRetry, hotelName, routeLink }: {
+function SpaWellnessPage({ profile, photos, activePhotoIndex, onPhotoChange, loading, error, onRetry, hotelName, hotelLocationLabel, routeLink }: {
   profile: SpaProfile
   photos: string[]
   activePhotoIndex: number
@@ -5450,6 +5501,7 @@ function SpaWellnessPage({ profile, photos, activePhotoIndex, onPhotoChange, loa
   error: string
   onRetry: () => void
   hotelName: string
+  hotelLocationLabel: string
   routeLink: (path: string, label: ReactNode, className?: string) => ReactNode
 }) {
   const experiences = [
@@ -5477,7 +5529,7 @@ function SpaWellnessPage({ profile, photos, activePhotoIndex, onPhotoChange, loa
       <img key={photos[activePhotoIndex % photos.length]} src={photos[activePhotoIndex % photos.length]} alt={profile.published ? 'Spa and wellness facilities at the hotel' : 'Representative spa and wellness photography'} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
       <div className="spa-public-hero-shade" />
       <div className="spa-public-hero-copy"><span className="public-eyebrow"><i /> SO MANY WAYS TO UNWIND</span><h1>Spa &<br /><em>Wellness.</em></h1><p>A little space to restore, move, and feel more like yourself.</p></div>
-      <div className="spa-public-hero-caption"><span>{hotelName.toUpperCase()} <i /> LAGOS, NIGERIA</span><span>{profile.published ? `EXPERIENCE ${String(activePhotoIndex + 1).padStart(2, '0')}` : 'REPRESENTATIVE PREVIEW PHOTOGRAPHY'}</span></div>
+      <div className="spa-public-hero-caption"><span>{hotelName.toUpperCase()}{hotelLocationLabel && <> <i /> {hotelLocationLabel.toUpperCase()}</>}</span><span>{profile.published ? `EXPERIENCE ${String(activePhotoIndex + 1).padStart(2, '0')}` : 'REPRESENTATIVE PREVIEW PHOTOGRAPHY'}</span></div>
       <div className="spa-public-hero-controls" aria-label="Spa photo slideshow">
         <button type="button" aria-label="Previous spa photo" onClick={() => onPhotoChange((activePhotoIndex - 1 + photos.length) % photos.length)}><ChevronLeft size={18} /></button>
         <span>{String(activePhotoIndex + 1).padStart(2, '0')} <i /> {String(photos.length).padStart(2, '0')}</span>
@@ -5543,6 +5595,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   const [availability, setAvailability] = useState<PublicAvailability | null>(null)
   const [searching, setSearching] = useState(false)
   const [submittingEnquiry, setSubmittingEnquiry] = useState(false)
+  const [preferredContactMethod, setPreferredContactMethod] = useState<'email' | 'phone'>('email')
   const [careerIntroductionOpen, setCareerIntroductionOpen] = useState(false)
   const [careerIntroductionError, setCareerIntroductionError] = useState('')
   const [roomSliderPaused, setRoomSliderPaused] = useState(false)
@@ -6133,6 +6186,9 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           name: String(formData.get('name') ?? ''),
           email: String(formData.get('email') ?? ''),
           phone: String(formData.get('phone') ?? ''),
+          subject: String(formData.get('subject') ?? ''),
+          bookingReference: String(formData.get('bookingReference') ?? ''),
+          preferredContactMethod: formData.has('preferredContactMethod') ? String(formData.get('preferredContactMethod')) : undefined,
           roomSlug: String(formData.get('roomSlug') ?? ''),
           roomName: String((form.querySelector('[name="roomSlug"]') as HTMLSelectElement | null)?.selectedOptions[0]?.textContent ?? ''),
           checkIn,
@@ -6177,34 +6233,42 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           },
         }),
       })
-      const result = await response.json() as { received?: boolean; enquiryId?: string; notificationStatus?: 'sent' | 'failed'; error?: string }
+      const result = await response.json() as { received?: boolean; enquiryId?: string; notificationStatus?: 'sent' | 'failed' | 'unknown'; acknowledgementStatus?: 'sent' | 'failed' | 'unknown'; error?: string }
       if (!response.ok) throw new Error(result.error || 'The hotel could not receive your enquiry.')
       const isRoomEnquiry = type === 'contact' && Boolean(String(formData.get('roomSlug') ?? ''))
       const enquiryReceiptTitles: Record<string, string> = {
+        general: 'General hotel enquiry received',
+        room: 'Reservations & rooms enquiry received',
+        restaurant: 'Restaurant & dining enquiry received',
+        housekeeping: 'Housekeeping enquiry received',
+        facilities: 'Facilities & maintenance enquiry received',
+        services: 'Hotel services enquiry received',
+        careers: 'People & Culture enquiry received',
         spa: 'Spa Center enquiry received',
         fitness: 'Fitness & Movement enquiry received',
         wellness: 'Wellness Experiences enquiry received',
         pool: 'Health Club & Pool enquiry received',
         beauty: 'Beauty Treatments enquiry received',
       }
+      const acknowledgementMessage = result.acknowledgementStatus === 'sent'
+        ? ' An acknowledgement email has been sent to your address.'
+        : result.acknowledgementStatus === 'failed'
+          ? ' We could not deliver the acknowledgement email, so please keep this on-screen confirmation.'
+          : ' Acknowledgement email delivery could not be confirmed, so please keep this on-screen confirmation.'
+      const staffDeliveryMessage = result.notificationStatus === 'sent'
+        ? 'Your enquiry was routed to the appropriate hotel team.'
+        : result.notificationStatus === 'failed'
+          ? 'Your enquiry was saved, but the appropriate hotel team could not be notified automatically. Please contact the hotel directly to ensure a timely response.'
+          : 'Your enquiry was saved, but delivery to the appropriate hotel team could not be confirmed. Please contact the hotel directly to ensure a timely response.'
       setActionRequest({
         title: type === 'booking' ? 'Enquiry received' : isRoomEnquiry ? 'Room enquiry received' : enquiryReceiptTitles[enquiryCategory] || 'Message received',
         detail: type === 'booking'
-          ? 'Your booking enquiry has been sent to the hotel team. This is a request only; your stay is not confirmed until the hotel responds.'
-          : isRoomEnquiry && result.notificationStatus === 'failed'
-            ? 'Your room enquiry was saved, but the hotel team could not be notified automatically. Please contact the hotel directly to ensure a timely response.'
-            : isRoomEnquiry && result.notificationStatus === 'sent'
-              ? 'Your room enquiry was sent to the Front Desk, Reservations, and hotel leadership.'
-              : isRoomEnquiry
-                ? 'Your room enquiry was saved, but delivery to the hotel team could not be confirmed. Please contact the hotel directly to ensure a timely response.'
-              : result.notificationStatus === 'sent'
-                ? 'Your enquiry was sent to the team responsible for this service. They will follow up using your email address.'
-                : result.notificationStatus === 'failed'
-                  ? 'Your enquiry was saved, but the appropriate hotel team could not be notified automatically. Please contact the hotel directly to ensure a timely response.'
-              : 'Your message has been sent to the hotel team.',
+          ? `${staffDeliveryMessage} This is a request only; your stay is not confirmed until the hotel responds.${acknowledgementMessage}`
+          : `${staffDeliveryMessage}${acknowledgementMessage}`,
         nextStep: result.enquiryId ? `Reference: ${result.enquiryId}` : 'The hotel team will follow up using the email address you provided.',
       })
       form.reset()
+      setPreferredContactMethod('email')
     } catch (error) {
       setActionRequest({
         title: enquiryCategory === 'careers' && careerOpeningId ? 'Application could not be submitted' : 'Enquiry could not be sent',
@@ -6346,7 +6410,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
   }
 
   return <div className="public-site" data-theme={theme}>
-    <div className="hotel-utility-bar"><span>{hotelProfile.name.toUpperCase()} <i /> {hotelProfile.city.toUpperCase()}, {hotelProfile.country.toUpperCase()}</span><span>A quieter kind of luxury <i /> Thoughtful stays, beautifully run</span>{siteContentUnavailable && <span className="hotel-api-warning">Hotel profile unavailable · preview details shown</span>}</div>
+    <div className="hotel-utility-bar"><span>{hotelProfile.name.toUpperCase()}{hotelLocationLabel && <> <i /> {hotelLocationLabel.toUpperCase()}</>}</span><span>A quieter kind of luxury <i /> Thoughtful stays, beautifully run</span>{siteContentUnavailable && <span className="hotel-api-warning">Hotel profile unavailable · preview details shown</span>}</div>
     <header className="public-header">
       <a className="public-brand" href="/" onClick={handleRouteLink} aria-label="The Velvet House home">
         <img src={theme === 'night' ? '/brand/velvet-compass-dark.svg' : '/brand/velvet-compass-light.svg'} alt="Velvet Compass" />
@@ -6376,7 +6440,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       </nav>}
     </header>
     {pathname === '/' && <>
-      <section className="public-hero"><div className="hero-grain" /><div className="public-hero-copy"><span className="public-eyebrow"><i /> A QUIETER KIND OF LUXURY · LAGOS, NIGERIA</span><h1>Make room<br />for <em>yourself.</em></h1><p>A considered stay in Lagos. Thoughtful details, warm welcomes, and a little more room to breathe.</p>{routeLink('/rooms', <>Discover the rooms <ArrowDownLeft size={16} /></>, 'hero-discover')}</div><div className="hero-caption"><span>THE VELVET HOUSE · LAGOS, NIGERIA</span><span>THOUGHTFUL STAYS, BEAUTIFULLY RUN</span></div><div className="hero-number">01<span> / 03</span></div><a className="hero-scroll-cue" href="#home-welcome" aria-label="Scroll to discover the hotel"><span /> SCROLL TO DISCOVER</a></section>
+      <section className="public-hero"><div className="hero-grain" /><div className="public-hero-copy"><span className="public-eyebrow"><i /> A QUIETER KIND OF LUXURY{hotelLocationLabel && ` · ${hotelLocationLabel.toUpperCase()}`}</span><h1>Make room<br />for <em>yourself.</em></h1><p>A considered stay{hotelProfile.city ? ` in ${hotelProfile.city}` : ''}. Thoughtful details, warm welcomes, and a little more room to breathe.</p>{routeLink('/rooms', <>Discover the rooms <ArrowDownLeft size={16} /></>, 'hero-discover')}</div><div className="hero-caption"><span>{hotelProfile.name.toUpperCase()}{hotelLocationLabel && ` · ${hotelLocationLabel.toUpperCase()}`}</span><span>THOUGHTFUL STAYS, BEAUTIFULLY RUN</span></div><div className="hero-number">01<span> / 03</span></div><a className="hero-scroll-cue" href="#home-welcome" aria-label="Scroll to discover the hotel"><span /> SCROLL TO DISCOVER</a></section>
       <section className="booking-search"><form onSubmit={search}><label><span>CHECK IN</span><input type="date" name="arrival" defaultValue={dateInputValue(1)} min={dateInputValue()} aria-label="Check-in date" required /></label><label><span>CHECK OUT</span><input type="date" name="departure" defaultValue={dateInputValue(4)} min={dateInputValue(1)} aria-label="Check-out date" required /></label><label><span>ADULTS</span><select name="adults" defaultValue="2" aria-label="Number of adults">{Array.from({ length: 10 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'adult' : 'adults'}</option>)}</select></label><label><span>CHILDREN</span><select name="children" defaultValue="0" aria-label="Number of children">{Array.from({ length: 6 }, (_, index) => <option value={index} key={index}>{index} {index === 1 ? 'child' : 'children'}</option>)}</select></label><label><span>ROOMS</span><select name="rooms" defaultValue="1" aria-label="Number of rooms">{Array.from({ length: 5 }, (_, index) => <option value={index + 1} key={index}>{index + 1} {index === 0 ? 'room' : 'rooms'}</option>)}</select></label><button className="button button-primary" type="submit" disabled={searching}>{searching ? 'Checking…' : <>Check availability <ArrowRight size={16} /></>}</button></form></section>
       <section className="home-welcome" id="home-welcome"><div className="home-welcome-visual"><div className="home-welcome-photo" role="img" aria-label="A softly lit, thoughtfully prepared hotel room" /><div className="home-welcome-note"><Sparkles size={16} /><span>MADE FOR THE MOMENTS IN BETWEEN</span></div></div><div className="home-welcome-copy"><span className="public-eyebrow"><i /> THE ART OF BEING HERE</span><h2>Good hospitality<br />is a <em>feeling.</em></h2><p>It is the welcome that makes a long journey feel shorter. The quiet confidence that everything has been thought of. And the sense that, for a little while, you belong exactly where you are.</p><p>At The Velvet House, every detail is an invitation to slow down and settle in.</p><span className="signature">Welcome to The Velvet House</span><div>{routeLink('/experience', <>Discover our story <ArrowRight size={15} /></>, 'home-text-link')}</div></div></section>
       <section className="home-values" aria-label="The Velvet House experience"><div><BedDouble size={22} /><span><strong>Thoughtful rooms</strong><small>Considered spaces to settle in</small></span></div><div><Sparkles size={22} /><span><strong>Personal touches</strong><small>Warm, attentive hospitality</small></span></div><div><ShieldCheck size={22} /><span><strong>Guest-first service</strong><small>Support throughout your stay</small></span></div></section>
@@ -6390,7 +6454,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       </div><div className="home-facilities-foot">{routeLink('/facilities', <>View hotel facilities <ArrowRight size={15} /></>, 'public-action-button')}<span>Availability and service hours are confirmed by the hotel.</span></div></section>
       <section className="home-rooms"><div className="home-section-heading"><div><span className="public-eyebrow"><i /> YOUR ROOM TO EXHALE</span><h2>A place to feel<br /><em>like yourself.</em></h2></div><div><p>Each room has its own rhythm. Find the space that feels right for your stay.</p>{routeLink('/rooms', <>View all rooms <ArrowRight size={15} /></>, 'home-text-link')}</div></div><div className="home-room-grid">{rooms.map((room) => <article className="home-room-card" key={room.slug}><a className={`home-room-photo ${room.image}`} href={`/rooms/${room.slug}`} onClick={handleRouteLink} aria-label={`Discover ${room.name}`} /><div className="home-room-copy"><div><span>{room.detail.split(' · ').slice(1).join(' · ')}</span><strong>{room.price}</strong></div><h3>{routeLink(`/rooms/${room.slug}`, room.name)}</h3><p>{room.description}</p>{routeLink(`/rooms/${room.slug}`, <>Discover this room <ArrowRight size={14} /></>, 'home-text-link')}</div></article>)}</div></section>
       <section className="home-experience"><div className="home-experience-image" role="img" aria-label="A calm and welcoming hotel interior" /><div className="home-experience-copy"><span className="public-eyebrow"><i /> THE VELVET HOUSE EXPERIENCE</span><h2>Stay present.<br /><em>Feel at home.</em></h2><p>From the first welcome to the last slow morning, discover a more considered way to stay in Lagos.</p>{routeLink('/experience', <>Explore the experience <ArrowRight size={15} /></>, 'public-book-link')}</div></section>
-      <section className="public-quote"><span className="quote-mark">“</span><blockquote>A little more room to breathe, and a lot more thought in every detail.</blockquote><span>THE VELVET HOUSE · LAGOS, NIGERIA</span></section>
+      <section className="public-quote"><span className="quote-mark">“</span><blockquote>A little more room to breathe, and a lot more thought in every detail.</blockquote><span>{hotelProfile.name}{hotelLocationLabel && ` · ${hotelLocationLabel.toUpperCase()}`}</span></section>
     </>}
     {pathname === '/rooms' && <main className="public-page rooms-page">
       <section className="rooms-masthead">
@@ -6443,7 +6507,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
             <p>Service times and any additional costs are confirmed with you before arrangements are made.</p>
             <div className="rooms-service-contact">
               <PhoneCall size={20} />
-              <span><small>FOR INFORMATION</small><a href="tel:+2348028095571">+234 802 809 5571</a></span>
+              <span><small>FOR INFORMATION</small>{hotelProfile.phone ? <a href={`tel:${hotelProfile.phone}`}>{hotelProfile.phone}</a> : routeLink('/contact', 'Contact the hotel')}</span>
             </div>
           </div>
           <div className="rooms-extra-carousel">
@@ -6499,8 +6563,8 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
             </div>
             <span className="rooms-booking-eyebrow">THE VELVET COMPASS</span>
             <p className="rooms-booking-description">A thoughtful stay begins with the right room. Choose your dates and guest details to check what is available.</p>
-            <div className="rooms-booking-contact"><PhoneCall size={20} /><span><small>RESERVATIONS</small><a href="tel:+2348028095571">+234 802 809 5571</a></span></div>
-            <small className="rooms-booking-footnote">Call our team for assistance with your stay.</small>
+            <div className="rooms-booking-contact"><PhoneCall size={20} /><span><small>RESERVATIONS</small>{hotelProfile.phone ? <a href={`tel:${hotelProfile.phone}`}>{hotelProfile.phone}</a> : routeLink('/contact', 'Contact the hotel')}</span></div>
+            <small className="rooms-booking-footnote">{hotelProfile.phone ? 'Call our team for assistance with your stay.' : 'Contact details are provided on the hotel contact page.'}</small>
           </div>
           <div className="rooms-booking-panel">
             <div className="rooms-booking-panel-heading"><span>ROOMS & SUITES</span><h2 id="rooms-booking-heading">Hotel Booking Form</h2></div>
@@ -6532,7 +6596,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         </button>
         <div className="room-slider-shade" />
         <div className="room-slider-caption">
-          <span>THE VELVET HOUSE <i /> LAGOS, NIGERIA</span>
+          <span>{hotelProfile.name.toUpperCase()}{hotelLocationLabel && <> <i /> {hotelLocationLabel.toUpperCase()}</>}</span>
           <small>{isRoomPreview ? 'Representative preview photography · images may not depict the actual room' : 'Representative photography · confirm images and room details with the hotel'}</small>
         </div>
         <div className="room-slider-controls" aria-label="Photo slideshow controls">
@@ -6843,7 +6907,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <div className="about-masthead-image" role="img" aria-label="Warm light across a quiet hotel interior" />
         <div className="about-masthead-shade" />
         <div className="about-masthead-copy">
-          <span className="public-eyebrow"><i /> OUR STORY · LAGOS, NIGERIA</span>
+          <span className="public-eyebrow"><i /> OUR STORY{hotelLocationLabel && ` · ${hotelLocationLabel.toUpperCase()}`}</span>
           <h1>A little more<br />room to <em>be.</em></h1>
           <p>Thoughtful hospitality for the moments that make a place feel like yours.</p>
           {routeLink('/booking', <>Find your stay <ArrowRight size={15} /></>, 'public-book-link')}
@@ -6911,7 +6975,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <img key={restaurantPhotos[activeRestaurantPhotoIndex % restaurantPhotos.length]} src={restaurantPhotos[activeRestaurantPhotoIndex % restaurantPhotos.length]} alt={restaurantProfile.published ? `${restaurantProfile.restaurantName} and ${restaurantProfile.barName}` : 'Representative dining and hospitality photography'} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
         <div className="restaurant-hero-shade" />
         <div className="restaurant-hero-copy"><span className="public-eyebrow"><i /> DINING AT THE VELVET HOUSE</span><h1>Good taste.<br /><em>Good company.</em></h1><p>Restaurant & Bar</p></div>
-        <div className="restaurant-hero-caption"><span>{hotelProfile.name.toUpperCase()} <i /> LAGOS, NIGERIA</span><span>{restaurantProfile.published ? `${String(activeRestaurantPhotoIndex + 1).padStart(2, '0')} / ${String(restaurantPhotos.length).padStart(2, '0')}` : 'DINING PREVIEW'}</span></div>
+        <div className="restaurant-hero-caption"><span>{hotelProfile.name.toUpperCase()}{hotelLocationLabel && <> <i /> {hotelLocationLabel.toUpperCase()}</>}</span><span>{restaurantProfile.published ? `${String(activeRestaurantPhotoIndex + 1).padStart(2, '0')} / ${String(restaurantPhotos.length).padStart(2, '0')}` : 'DINING PREVIEW'}</span></div>
         <div className="restaurant-hero-controls" aria-label="Dining photo slideshow">
           <button type="button" aria-label="Previous dining photo" onClick={() => setActiveRestaurantPhotoIndex((index) => (index - 1 + restaurantPhotos.length) % restaurantPhotos.length)}><ChevronLeft size={18} /></button>
           <span>{String(activeRestaurantPhotoIndex + 1).padStart(2, '0')} <i /> {String(restaurantPhotos.length).padStart(2, '0')}</span>
@@ -6938,7 +7002,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       </section>
       <section className="restaurant-endnote"><span className="public-eyebrow"><i /> GOOD THINGS, TAKEN AT YOUR PACE</span><p>For menus, table reservations, dietary requests, and current availability, our team will be glad to help.</p>{routeLink('/enquiry?topic=restaurant', <>Make a dining enquiry <ArrowRight size={15} /></>, 'public-book-link')}</section>
     </main>}
-    {pathname === '/spa' && <SpaWellnessPage profile={spaProfile} photos={spaPhotos} activePhotoIndex={activeSpaPhotoIndex} onPhotoChange={setActiveSpaPhotoIndex} loading={spaProfileLoading} error={spaProfileError} onRetry={() => setPageRequestNonce((nonce) => nonce + 1)} hotelName={hotelProfile.name} routeLink={routeLink} />}
+    {pathname === '/spa' && <SpaWellnessPage profile={spaProfile} photos={spaPhotos} activePhotoIndex={activeSpaPhotoIndex} onPhotoChange={setActiveSpaPhotoIndex} loading={spaProfileLoading} error={spaProfileError} onRetry={() => setPageRequestNonce((nonce) => nonce + 1)} hotelName={hotelProfile.name} hotelLocationLabel={hotelLocationLabel} routeLink={routeLink} />}
     {pathname === '/gallery' && <main className="cappa-gallery-page">
       <section className="cappa-gallery-banner" aria-labelledby="gallery-page-title"><div className="cappa-gallery-banner-inner"><span>Images &amp; Videos</span><h1 id="gallery-page-title">Our Gallery</h1></div></section>
       <section className="cappa-gallery-image-section" aria-labelledby="gallery-images-heading">
@@ -7125,7 +7189,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
           <span className="room-enquiry-overline">A PERSONAL RESPONSE</span><h2>Consider it<br /><em>taken care of.</em></h2>
           <p>Your enquiry goes to our Guest Services team and hotel leadership, so the right person can follow up.</p>
           <ol><li><span>01</span><div><strong>We receive your note</strong><small>Your room and question go straight to the hotel team.</small></div></li><li><span>02</span><div><strong>We check the details</strong><small>Our team confirms current information with you.</small></div></li><li><span>03</span><div><strong>You hear from us</strong><small>We reply using the contact details you provided.</small></div></li></ol>
-          <div className="room-enquiry-aside-contact"><PhoneCall size={17} /><span><small>PREFER TO CALL?</small><a href="tel:+2348028095571">+234 802 809 5571</a></span></div>
+          <div className="room-enquiry-aside-contact"><PhoneCall size={17} /><span><small>PREFER TO CALL?</small>{hotelProfile.phone ? <a href={`tel:${hotelProfile.phone}`}>{hotelProfile.phone}</a> : routeLink('/contact', 'Contact the hotel')}</span></div>
           <p className="room-enquiry-disclaimer">An enquiry is not a reservation. Rates and availability are confirmed by the hotel.</p>
         </aside>
       </div>
@@ -7241,7 +7305,68 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
       </form>
       <div className="editorial-content"><p>For a general question, use our hotel contact page. Guests with an active, verified stay can also reach the hotel team through the guest dashboard.</p>{routeLink('/contact', 'General contact', 'public-inline-button')} <button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div>
     </main>}
-    {pathname === '/contact' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> WE’RE HERE TO HELP</span><h1>Contact the <em>hotel.</em></h1><p>For a service-specific question, choose the relevant team so your enquiry reaches the right people directly.</p></div><form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}><input type="hidden" name="enquiryCategory" value="general" /><label>Subject<input name="subject" data-enquiry-detail data-enquiry-label="Subject" maxLength={120} required /></label><label>Your name<input name="name" autoComplete="name" maxLength={120} required /></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required /></label><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={40} /></label><label className="booking-message-field">How can we help?<textarea name="message" rows={5} maxLength={1500} required /></label><div className="booking-form-note"><ShieldCheck size={16} /> Your message is routed to Guest Services and hotel leadership for follow-up.</div><button type="submit" className="public-book-link" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending message…' : <>Send message <ArrowRight size={16} /></>}</button></form><div className="editorial-content"><p>Guests with an active, verified stay can also contact the hotel team through the guest dashboard.</p><button className="public-inline-button" onClick={onGuestLogin}>Guest sign in</button></div></main>}
+    {pathname === '/contact' && <main className="public-page contact-page">
+      <section className="contact-masthead">
+        <div className="contact-masthead-image" role="img" aria-label="A warm, welcoming hotel interior" />
+        <div className="contact-masthead-shade" />
+        <div className="contact-masthead-copy">
+          <span className="public-eyebrow"><i /> {hotelProfile.name.toUpperCase()}{hotelLocationLabel && ` · ${hotelLocationLabel.toUpperCase()}`}</span>
+          <h1>We’d love to<br /><em>hear from you.</em></h1>
+          <p>Whether you are planning a stay or have a question for our team, we are here to help make things simple.</p>
+        </div>
+        <span className="contact-masthead-caption">THOUGHTFUL STAYS, BEAUTIFULLY RUN</span>
+      </section>
+      <section className="contact-main-section">
+        <div className="contact-main-inner">
+          <aside className="contact-information">
+            <span className="contact-section-kicker">GET IN TOUCH</span>
+            <h2>We’re always<br />happy to <em>help.</em></h2>
+            <p>Select the team you need and your message will be routed directly to its department workspace and hotel leadership.</p>
+            <div className="contact-detail-list">
+              {hotelProfile.phone ? <a className="contact-detail-item" href={`tel:${hotelProfile.phone}`}><span className="contact-detail-icon"><PhoneCall size={18} /></span><span><small>CALL THE HOTEL</small><strong>{hotelProfile.phone}</strong><em>Reservations & general enquiries</em></span><ArrowRight size={15} /></a> : <div className="contact-detail-item"><span className="contact-detail-icon"><PhoneCall size={18} /></span><span><small>CALL THE HOTEL</small><strong>Phone details are not published</strong><em>Send a message and the team will reply by email.</em></span></div>}
+              {hotelProfile.email ? <a className="contact-detail-item" href={`mailto:${hotelProfile.email}`}><span className="contact-detail-icon"><Mail size={18} /></span><span><small>EMAIL OUR TEAM</small><strong>{hotelProfile.email}</strong><em>We’ll follow up using your preferred contact</em></span><ArrowRight size={15} /></a> : <div className="contact-detail-item"><span className="contact-detail-icon"><Mail size={18} /></span><span><small>EMAIL OUR TEAM</small><strong>Email details are not published</strong><em>Use the contact form to reach the hotel.</em></span></div>}
+              <div className="contact-detail-item contact-address-item"><span className="contact-detail-icon"><MapPin size={18} /></span><span><small>HOTEL LOCATION</small><strong>{hotelProfile.address || hotelProfile.city || 'Address details are not published'}</strong><em>{hotelLocationLabel || 'See published hotel locations and directions.'}</em></span>{routeLink('/location', <ArrowRight size={15} />)}</div>
+            </div>
+            <div className="contact-guest-note"><ShieldCheck size={17} /><p>Already staying with us? Sign in to your guest account for secure, stay-related support.</p><button type="button" onClick={onGuestLogin}>Guest sign in <ArrowRight size={14} /></button></div>
+          </aside>
+          <div className="contact-form-panel">
+            <div className="contact-form-heading"><span className="contact-section-kicker">SEND A MESSAGE</span><h2>How can we help?</h2><p>Share a few details and the right team will get back to you.</p></div>
+            <form className="booking-form contact-form" onSubmit={(event) => void submitEnquiry(event, 'contact')}>
+              <label className="contact-form-team-field">Which team would you like to reach?
+                <select name="enquiryCategory" defaultValue="general">
+                  <option value="general">General enquiries · Guest Services</option>
+                  <option value="room">Reservations & rooms · Guest Services</option>
+                  <option value="restaurant">Restaurant & dining · Food & Beverage</option>
+                  <option value="spa">Spa & Wellness · Spa & Wellness</option>
+                  <option value="housekeeping">Housekeeping · Housekeeping</option>
+                  <option value="facilities">Facilities & maintenance · Guest Services & Maintenance</option>
+                  <option value="services">Hotel services & concierge · Guest Services</option>
+                  <option value="careers">Careers · People & Culture</option>
+                </select>
+              </label>
+              <label>Subject<input name="subject" autoComplete="off" data-enquiry-detail data-enquiry-label="Subject" maxLength={120} placeholder="What would you like to know?" required /></label>
+              <label>Your name<input name="name" autoComplete="name" maxLength={120} placeholder="Full name" required /></label>
+              <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} placeholder="you@example.com" required /></label>
+              <label>Phone number <span className="contact-optional">{preferredContactMethod === 'phone' ? '(required for phone follow-up)' : '(optional)'}</span><input name="phone" type="tel" autoComplete="tel" maxLength={40} placeholder="+234" required={preferredContactMethod === 'phone'} /></label>
+              <label>Preferred way to reach you
+                <select name="preferredContactMethod" data-enquiry-detail data-enquiry-label="Preferred response method" value={preferredContactMethod} onChange={(event) => setPreferredContactMethod(event.currentTarget.value === 'phone' ? 'phone' : 'email')}>
+                  <option value="email">Email</option>
+                  <option value="phone">Phone</option>
+                </select>
+              </label>
+              <label>Booking reference <span className="contact-optional">(if you have one)</span><input name="bookingReference" data-enquiry-detail data-enquiry-label="Booking reference" autoComplete="off" maxLength={80} placeholder="Optional reference" /></label>
+              <label className="booking-message-field">Your message<textarea name="message" rows={5} maxLength={1500} placeholder="Tell us how we can help…" required /></label>
+              <div className="booking-form-note"><ShieldCheck size={16} /><span>Your message and contact preference will be routed to the selected team. We’ll send a receipt to your email; this confirms delivery only and is not a reservation confirmation.</span></div>
+              <button type="submit" className="contact-send-button" disabled={submittingEnquiry}>{submittingEnquiry ? 'Sending your message…' : <>Send your message <ArrowRight size={16} /></>}</button>
+            </form>
+          </div>
+        </div>
+      </section>
+      <section className="contact-bottom-banner">
+        <div><span className="contact-section-kicker">LOOKING FOR A ROOM?</span><h2>Your Lagos stay<br /><em>starts here.</em></h2></div>
+        {routeLink('/booking', <>Explore a stay <ArrowRight size={16} /></>, 'contact-booking-link')}
+      </section>
+    </main>}
     {pathname === '/privacy' && <main className="public-page editorial-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> YOUR INFORMATION</span><h1>Privacy & <em>guest access.</em></h1><p>How access to guest services and booking details is handled in this application.</p></div><div className="editorial-content"><h2>Stay access</h2><p>Guest dashboard access requires an authenticated account linked to a reservation. The hotel platform is designed to enforce guest access against the reservation and scheduled checkout time.</p><h2>Booking information</h2><p>Booking requests may include contact details, residential and emergency-contact addresses, identification details, and optional arrival, language, accessibility, and dietary preferences. In the live system, sensitive reservation information is restricted to authorized hotel employees. Please share only details needed to arrange your stay and do not enter medical history.</p><p>This website preview is not a published legal privacy policy. The hotel must provide and review its full privacy, retention, and data-processing terms before launch.</p></div></main>}
     {!pageTitles[pathname] && !pathname.startsWith('/news/') && !selectedRoom && pathname !== '/rooms' && <main className="public-page not-found-page"><div className="public-page-heading"><span className="public-eyebrow"><i /> THE VELVET HOUSE</span><h1>We can’t find<br /><em>that page.</em></h1><p>The page may have moved, or the address may be incorrect.</p>{routeLink('/', 'Return home', 'public-book-link')}</div></main>}
     <footer className="public-footer">
@@ -7249,7 +7374,7 @@ function PublicSite({ onStaffLogin, onGuestLogin }: { onStaffLogin: () => void; 
         <div className="public-footer-brand">{routeLink('/', <img src="/brand/velvet-compass-dark.svg" alt="Velvet Compass" />, undefined)}<p>Thoughtful stays, warm welcomes, and a little more room to breathe.</p></div>
         <nav className="public-footer-column footer-explore" aria-label="Explore the hotel"><h2>Explore</h2>{routeLink('/rooms', 'Rooms & Suites')}{routeLink('/restaurant', 'Restaurant & Bar')}{routeLink('/spa', 'Spa & Wellness')}{routeLink('/about', 'About the hotel')}{routeLink('/contact', 'Contact')}</nav>
         <nav className="public-footer-column footer-stay" aria-label="Guest services"><h2>Your Stay</h2>{routeLink('/booking', 'Availability & reservations')}{routeLink('/testimonials', 'Guest stories')}{routeLink('/faqs', 'Frequently asked questions')}{routeLink('/careers', 'Careers')}<span>In-stay guest services are available from your guest dashboard.</span></nav>
-        <div className="public-footer-column footer-contact"><h2>Contact</h2><address className="footer-contact-text"><MapPin size={16} aria-hidden="true" /><span>12 Grey Infotech Way<br />Victoria Island</span></address><a className="footer-contact-phone" href="tel:+2348028095571"><PhoneCall size={17} aria-hidden="true" /><span>+234 802 809 5571</span></a><a className="footer-contact-email" href="mailto:info@velvetcompass.com"><Mail size={16} aria-hidden="true" /><span>info@velvetcompass.com</span></a><div className="footer-social-links" aria-label="Follow Velvet Compass"><a href="https://www.instagram.com/velvetcompass/" aria-label="Instagram" target="_blank" rel="noopener noreferrer"><Instagram size={18} /></a><a href="https://www.facebook.com/velvetcompass/" aria-label="Facebook" target="_blank" rel="noopener noreferrer"><Facebook size={18} /></a><a href="https://www.linkedin.com/company/velvet-compass/" aria-label="LinkedIn" target="_blank" rel="noopener noreferrer"><Linkedin size={18} /></a><a href="https://www.youtube.com/@velvetcompass" aria-label="YouTube" target="_blank" rel="noopener noreferrer"><Youtube size={18} /></a></div></div>
+        <div className="public-footer-column footer-contact"><h2>Contact</h2><address className="footer-contact-text"><MapPin size={16} aria-hidden="true" /><span>{hotelProfile.address || hotelLocationLabel || 'Hotel address not published'}</span></address>{hotelProfile.phone && <a className="footer-contact-phone" href={`tel:${hotelProfile.phone}`}><PhoneCall size={17} aria-hidden="true" /><span>{hotelProfile.phone}</span></a>}{hotelProfile.email && <a className="footer-contact-email" href={`mailto:${hotelProfile.email}`}><Mail size={16} aria-hidden="true" /><span>{hotelProfile.email}</span></a>}<div className="footer-social-links" aria-label="Follow Velvet Compass"><a href="https://www.instagram.com/velvetcompass/" aria-label="Instagram" target="_blank" rel="noopener noreferrer"><Instagram size={18} /></a><a href="https://www.facebook.com/velvetcompass/" aria-label="Facebook" target="_blank" rel="noopener noreferrer"><Facebook size={18} /></a><a href="https://www.linkedin.com/company/velvet-compass/" aria-label="LinkedIn" target="_blank" rel="noopener noreferrer"><Linkedin size={18} /></a><a href="https://www.youtube.com/@velvetcompass" aria-label="YouTube" target="_blank" rel="noopener noreferrer"><Youtube size={18} /></a></div></div>
       </div>
       <div className="public-footer-bottom"><span>© {new Date().getFullYear()} The Velvet House · A Velvet Compass experience</span><span>{routeLink('/privacy', 'Privacy & guest access')}<i /><button onClick={onStaffLogin}>Team Portal</button></span><span className="footer-powered-by">Powered by <a href="https://greyinfotech.com.ng">Grey InfoTech</a></span></div>
     </footer>

@@ -44,7 +44,20 @@ export type GuestRequest = {
   acknowledged_at?: string | null
   started_at?: string | null
   completed_at?: string | null
+  confirmed_at?: string | null
   closed_at?: string | null
+  assigned_at?: string | null
+  on_hold_at?: string | null
+  escalated_at?: string | null
+  rescheduled_at?: string | null
+  rejected_at?: string | null
+  cancelled_at?: string | null
+  hold_reason?: string | null
+  escalation_reason?: string | null
+  rejection_reason?: string | null
+  alternative_offer?: string | null
+  reschedule_reason?: string | null
+  cancellation_reason?: string | null
   guest_rating?: number | null
   guest_feedback?: string | null
   charge_amount?: number | string | null
@@ -117,7 +130,49 @@ function isUnassigned(request: GuestRequest) {
 }
 
 function isOpen(request: GuestRequest) {
-  return !['completed', 'cancelled', 'closed'].includes(request.status.toLowerCase())
+  return !['rejected', 'cancelled', 'closed'].includes(request.status.toLowerCase())
+}
+
+function canGuestCancel(request: GuestRequest) {
+  return !request.assigned_to && ['new', 'accepted'].includes(request.status.toLowerCase())
+}
+
+export function guestRequestStatusLabel(status: string) {
+  const labels: Record<string, string> = {
+    new: 'Submitted',
+    accepted: 'Acknowledged',
+    assigned: 'Assigned',
+    in_progress: 'In Progress',
+    completed: 'Completed',
+    on_hold: 'On Hold',
+    escalated: 'Escalated',
+    rescheduled: 'Rescheduled',
+    cancelled: 'Cancelled',
+    rejected: 'Rejected',
+    confirmed_by_guest: 'Confirmed by Guest',
+    closed: 'Closed',
+  }
+  return labels[status] || status.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+function guestRequestTimeline(request: GuestRequest) {
+  const events = [
+    { label: 'Submitted', at: request.created_at },
+    { label: 'Acknowledged', at: request.acknowledged_at },
+    { label: 'Assigned', at: request.assigned_at },
+    { label: 'In progress', at: request.started_at },
+    { label: 'On hold', at: request.on_hold_at },
+    { label: 'Escalated', at: request.escalated_at },
+    { label: 'Rescheduled', at: request.rescheduled_at },
+    { label: 'Completed', at: request.completed_at },
+    { label: 'Confirmed by you', at: request.confirmed_at },
+    { label: 'Closed by hotel', at: request.closed_at },
+    { label: 'Rejected', at: request.rejected_at },
+    { label: 'Cancelled', at: request.cancelled_at },
+  ]
+  return events
+    .filter((event): event is { label: string; at: string } => Boolean(event.at))
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
 }
 
 function signedInHeaders(session: Session) {
@@ -156,6 +211,7 @@ export function GuestModulePage({
   const [requestItems, setRequestItems] = useState<{ name: string; quantity: number }[]>([])
   const [feedbackRatings, setFeedbackRatings] = useState<Record<string, number>>({})
   const [feedbackSubmittingId, setFeedbackSubmittingId] = useState('')
+  const [completionConfirmingId, setCompletionConfirmingId] = useState('')
 
   useEffect(() => {
     if (page === 'profile' && demoMode) {
@@ -333,7 +389,7 @@ export function GuestModulePage({
 
   async function submitRequestFeedback(event: FormEvent<HTMLFormElement>, request: GuestRequest) {
     event.preventDefault()
-    if (request.status !== 'completed' || request.guest_rating || feedbackSubmittingId) return
+    if (!['completed', 'confirmed_by_guest', 'closed'].includes(request.status) || request.guest_rating || feedbackSubmittingId) return
     const formData = new FormData(event.currentTarget)
     const rating = feedbackRatings[request.id] ?? 5
     const feedback = String(formData.get('feedback') || '').trim()
@@ -363,8 +419,37 @@ export function GuestModulePage({
     }
   }
 
+  async function confirmRequestCompletion(request: GuestRequest) {
+    if (request.status !== 'completed' || completionConfirmingId) return
+    setCompletionConfirmingId(request.id)
+    setError('')
+    setNotice('')
+    try {
+      if (demoMode) {
+        onRequestsChange(requests.map((item) => item.id === request.id
+          ? { ...item, status: 'confirmed_by_guest', confirmed_at: new Date().toISOString() }
+          : item))
+      } else {
+        if (!session?.access_token) throw new Error('Sign in again before confirming this service.')
+        const response = await fetch(`/api/guest/requests/${encodeURIComponent(request.id)}`, {
+          method: 'PATCH',
+          headers: { ...signedInHeaders(session), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'confirm_completion' }),
+        })
+        const result = await response.json() as { request?: GuestRequest; error?: string }
+        if (!response.ok || !result.request) throw new Error(result.error || 'Your confirmation could not be saved.')
+        onRequestsChange(requests.map((item) => item.id === request.id ? result.request! : item))
+      }
+      setNotice('Thank you. The hotel has been notified that this service is complete.')
+    } catch (confirmError) {
+      setError(confirmError instanceof Error ? confirmError.message : 'Your confirmation could not be saved.')
+    } finally {
+      setCompletionConfirmingId('')
+    }
+  }
+
   async function updateRequest(request: GuestRequest, action: 'edit' | 'cancel') {
-    if (!isUnassigned(request)) return
+    if (action === 'edit' ? !isUnassigned(request) : !canGuestCancel(request)) return
     setError('')
     setNotice('')
     try {
@@ -553,7 +638,7 @@ export function GuestModulePage({
         {requestsLoading && !requests.length
           ? <p className="guest-overview-empty" role="status">Loading your requests…</p>
           : requests.length
-            ? requests.slice(0, 3).map((request) => <article className="guest-overview-request" key={request.id}><span className={`guest-module-status status-${request.status.toLowerCase().replaceAll('_', '-')}`}>{request.status.replaceAll('_', ' ')}</span><strong>{request.title}</strong><small>{request.created_at ? new Date(request.created_at).toLocaleDateString() : 'Just now'}</small></article>)
+            ? requests.slice(0, 3).map((request) => <article className="guest-overview-request" key={request.id}><span className={`guest-module-status status-${request.status.toLowerCase().replaceAll('_', '-')}`}>{guestRequestStatusLabel(request.status)}</span><strong>{request.title}</strong><small>{request.created_at ? new Date(request.created_at).toLocaleDateString() : 'Just now'}</small></article>)
             : <p className="guest-overview-empty">No requests yet. Choose a service above whenever you need a hand.</p>}
       </section>
     </>}
@@ -648,7 +733,7 @@ export function GuestModulePage({
       <div className="guest-module-card-heading"><h3>{page === 'requests' ? 'All requests' : `My ${title.toLowerCase()} requests`}</h3><span>{categoryRequests.length}</span></div>
       {requestsLoading && !categoryRequests.length ? <p role="status">Loading your requests…</p>
         : categoryRequests.length ? categoryRequests.map((request) => <article className="guest-module-request" key={request.id}>
-        <span className={`guest-module-status status-${request.status.toLowerCase().replaceAll('_', '-')}`}>{request.status.replaceAll('_', ' ')}</span>
+        <span className={`guest-module-status status-${request.status.toLowerCase().replaceAll('_', '-')}`}>{guestRequestStatusLabel(request.status)}</span>
         <div><strong>{request.title}</strong><small>{request.reference_number ? `Reference ${request.reference_number} · ` : ''}{reservations.find((stay) => stay.recordId === request.booking_id)?.hotelName ? `${reservations.find((stay) => stay.recordId === request.booking_id)?.hotelName} · ` : ''}{request.department.replaceAll('_', ' ')} · {request.board_name ? `${request.board_name} · ` : ''}{request.room_number ? `Room ${request.room_number} · ` : ''}{request.created_at ? new Date(request.created_at).toLocaleString() : 'Just now'}</small>
           {request.guest_routing_message && <p className="guest-request-routing-message">{request.guest_routing_message}</p>}
           {request.approval_required && !request.guest_routing_message && <p className="guest-request-routing-message">This request needs hotel approval before it can be confirmed.</p>}
@@ -662,19 +747,22 @@ export function GuestModulePage({
             <span><small>REQUESTED FOR</small><strong>{request.requested_for && request.requested_for !== 'ASAP' ? new Date(request.requested_for).toLocaleString() : 'ASAP'}</strong></span>
             {request.sla_due_at && <span><small>RESPONSE TARGET</small><strong>{new Date(request.sla_due_at).toLocaleString()}</strong></span>}
           </div>
-          {(request.acknowledged_at || request.started_at || request.completed_at) && <ol className="guest-request-timeline" aria-label="Request progress">
-            {request.acknowledged_at && <li><strong>Acknowledged</strong><time>{new Date(request.acknowledged_at).toLocaleString()}</time></li>}
-            {request.started_at && <li><strong>In progress</strong><time>{new Date(request.started_at).toLocaleString()}</time></li>}
-            {request.completed_at && <li><strong>Completed</strong><time>{new Date(request.completed_at).toLocaleString()}</time></li>}
-            {request.closed_at && !request.completed_at && <li><strong>Closed</strong><time>{new Date(request.closed_at).toLocaleString()}</time></li>}
+          {guestRequestTimeline(request).length > 0 && <ol className="guest-request-timeline" aria-label="Request progress">
+            {guestRequestTimeline(request).map((event) => <li key={`${event.label}-${event.at}`}><strong>{event.label}</strong><time>{new Date(event.at).toLocaleString()}</time></li>)}
           </ol>}
+          {request.hold_reason && request.status === 'on_hold' && <p className="guest-request-routing-message">On hold: {request.hold_reason}</p>}
+          {request.escalation_reason && request.status === 'escalated' && <p className="guest-request-routing-message">Escalated for priority attention: {request.escalation_reason}</p>}
+          {request.reschedule_reason && <p className="guest-request-routing-message">Rescheduled: {request.reschedule_reason}</p>}
+          {request.rejection_reason && <p className="guest-request-routing-message">The hotel cannot fulfil this request: {request.rejection_reason}{request.alternative_offer ? ` Alternative offered: ${request.alternative_offer}` : ''}</p>}
+          {request.cancellation_reason && <p className="guest-request-routing-message">{request.cancellation_reason}</p>}
           {request.attachments?.length ? <div className="guest-request-attachments">{request.attachments.map((url, index) => <a href={url} target="_blank" rel="noreferrer" key={url}>View attachment {index + 1}</a>)}</div> : null}
           {request.charge_amount !== undefined && request.charge_amount !== null && <p className="guest-request-charge">
             Charge: {new Intl.NumberFormat('en', { style: 'currency', currency: request.charge_currency || 'NGN' }).format(Number(request.charge_amount))}
             {request.charge_posted_to_folio ? ' · Posted to your folio' : ' · Not yet posted to your folio'}
           </p>}
           {request.guest_rating && <p className="guest-request-feedback-receipt">Your rating: {request.guest_rating}/5{request.guest_feedback ? ` · ${request.guest_feedback}` : ''}</p>}
-          {request.status === 'completed' && !request.guest_rating && <form className="guest-request-feedback" onSubmit={(event) => void submitRequestFeedback(event, request)}>
+          {request.status === 'completed' && <button type="button" className="guest-module-secondary" onClick={() => void confirmRequestCompletion(request)} disabled={completionConfirmingId === request.id}>{completionConfirmingId === request.id ? 'Confirming…' : 'Confirm service completed'}</button>}
+          {['completed', 'confirmed_by_guest', 'closed'].includes(request.status) && !request.guest_rating && <form className="guest-request-feedback" onSubmit={(event) => void submitRequestFeedback(event, request)}>
             <label>Rate this request<select value={feedbackRatings[request.id] ?? 5} onChange={(event) => setFeedbackRatings((current) => ({ ...current, [request.id]: Number(event.currentTarget.value) }))}><option value="5">5 — Excellent</option><option value="4">4 — Very good</option><option value="3">3 — Good</option><option value="2">2 — Needs improvement</option><option value="1">1 — Poor</option></select></label>
             <label>Optional feedback<textarea name="feedback" maxLength={1000} placeholder="Tell us how we did." /></label>
             <button type="submit" className="guest-module-secondary" disabled={feedbackSubmittingId === request.id}>{feedbackSubmittingId === request.id ? 'Saving…' : 'Send feedback'}</button>
@@ -682,7 +770,9 @@ export function GuestModulePage({
         </div>
         {isUnassigned(request) && <div className="guest-module-request-actions">
           <button type="button" onClick={() => { setEditingId(request.id); setEditDetails(request.details ?? '') }}>Edit</button>
-          <button type="button" onClick={() => void updateRequest(request, 'cancel')}>Cancel</button>
+        </div>}
+        {canGuestCancel(request) && <div className="guest-module-request-actions">
+          <button type="button" onClick={() => void updateRequest(request, 'cancel')}>Cancel request</button>
         </div>}
       </article>) : <p>No requests in this category yet.</p>}
     </section>}

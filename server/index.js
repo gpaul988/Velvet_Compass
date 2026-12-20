@@ -294,7 +294,7 @@ if (process.env.NODE_ENV !== 'test') {
 
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-const hotelId = process.env.PUBLIC_HOTEL_ID
+const configuredHotelId = process.env.PUBLIC_HOTEL_ID
 const resendApiKey = process.env.RESEND_API_KEY
 const emailFrom = process.env.HOTEL_EMAIL_FROM
 const publicSiteUrl = (process.env.PUBLIC_SITE_URL || 'http://localhost:5173').replace(/\/+$/, '')
@@ -494,6 +494,11 @@ export function validateEnquiry(payload) {
   if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 120) return 'Name must be between 2 and 120 characters.'
   if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'Enter a valid email address.'
   if (typeof phone !== 'string' || phone.length > 40) return 'Phone number must be 40 characters or fewer.'
+  if (payload.subject !== undefined && (typeof payload.subject !== 'string' || payload.subject.trim().length > 120)) return 'Subject must be 120 characters or fewer.'
+  if (payload.bookingReference !== undefined && (typeof payload.bookingReference !== 'string' || payload.bookingReference.trim().length > 80)) return 'Booking reference must be 80 characters or fewer.'
+  if (payload.preferredContactMethod !== undefined
+    && (type !== 'contact' || !['email', 'phone'].includes(payload.preferredContactMethod))) return 'Choose email or phone as your preferred contact method.'
+  if (payload.preferredContactMethod === 'phone' && !isValidPhoneNumber(phone)) return 'Enter a valid phone number to request a phone response.'
   if (typeof roomSlug !== 'string' || roomSlug.length > 100) return 'Choose a valid room.'
   if (typeof roomName !== 'string' || roomName.length > 120) return 'Room name must be 120 characters or fewer.'
   if (!Number.isInteger(adults) || adults < 1 || adults > 20) return 'Adult count must be between 1 and 20.'
@@ -719,13 +724,8 @@ export function validateGuestRequestRoutingRules(rules) {
   return null
 }
 
-export const guestServiceRequestFields = [
-  'id', 'reference_number', 'reservation_id', 'booking_id', 'guest_id', 'room_number', 'parent_request_id',
-  'hotel_id', 'property_id', 'title', 'department', 'assigned_department', 'status',
-  'category', 'sub_category', 'items', 'details', 'request_data', 'attachment_paths',
-  'priority', 'requested_for', 'requested_for_asap', 'assigned_to',
 export function validateStaffServiceRequestAction(payload) {
-  const actions = ['acknowledge', 'assign', 'start', 'hold', 'complete', 'escalate', 'cancel', 'note', 'handover', 'folio_charge']
+  const actions = ['acknowledge', 'assign', 'start', 'hold', 'complete', 'close', 'reject', 'reschedule', 'escalate', 'cancel', 'note', 'handover', 'notifications_read', 'folio_charge']
   if (!isObjectPayload(payload) || !actions.includes(payload.action)) return 'Choose a supported request action.'
   if (payload.action === 'assign'
     && payload.assignedTo !== null
@@ -736,6 +736,17 @@ export function validateStaffServiceRequestAction(payload) {
   if (['hold', 'cancel', 'escalate'].includes(payload.action)
     && (typeof payload.reason !== 'string' || payload.reason.trim().length < 3 || payload.reason.trim().length > reasonLimit)) {
     return `Enter a reason between 3 and ${reasonLimit.toLocaleString()} characters.`
+  }
+  if (payload.action === 'reject'
+    && (typeof payload.reason !== 'string' || payload.reason.trim().length < 3 || payload.reason.trim().length > 1000
+      || typeof payload.alternativeOffer !== 'string' || payload.alternativeOffer.trim().length < 3 || payload.alternativeOffer.trim().length > 1000)) {
+    return 'Provide a rejection reason and an alternative offer, each between 3 and 1,000 characters.'
+  }
+  if (payload.action === 'reschedule'
+    && (typeof payload.reason !== 'string' || payload.reason.trim().length < 3 || payload.reason.trim().length > 1000
+      || typeof payload.requestedFor !== 'string' || !Number.isFinite(Date.parse(payload.requestedFor))
+      || Date.parse(payload.requestedFor) <= Date.now())) {
+    return 'Choose a future date and time and provide a reason of 3 to 1,000 characters.'
   }
   if (payload.action === 'complete'
     && ((payload.notes !== undefined && (typeof payload.notes !== 'string' || payload.notes.trim().length > 2000))
@@ -764,10 +775,37 @@ export function validateStaffServiceRequestAction(payload) {
   return null
 }
 
-  'assigned_employee_id', 'sla_due_at', 'created_at', 'acknowledged_at',
-  'started_at', 'completed_at', 'closed_at', 'guest_rating', 'guest_feedback',
+const serviceRequestTransitions = {
+  new: ['accepted', 'cancelled', 'rejected', 'rescheduled', 'escalated'],
+  accepted: ['assigned', 'on_hold', 'cancelled', 'rejected', 'rescheduled', 'escalated'],
+  assigned: ['in_progress', 'on_hold', 'cancelled', 'rejected', 'rescheduled', 'escalated'],
+  in_progress: ['on_hold', 'completed', 'cancelled', 'rejected', 'rescheduled', 'escalated'],
+  on_hold: ['assigned', 'in_progress', 'cancelled', 'rejected', 'rescheduled', 'escalated'],
+  rescheduled: ['accepted', 'assigned', 'in_progress', 'on_hold', 'cancelled', 'rejected', 'escalated'],
+  escalated: ['accepted', 'assigned', 'in_progress', 'on_hold', 'cancelled', 'rejected', 'rescheduled'],
+  completed: ['confirmed_by_guest'],
+  confirmed_by_guest: ['closed'],
+  rejected: [],
+  cancelled: [],
+  closed: [],
+}
+
+export function canTransitionServiceRequestStatus(from, to) {
+  return from === to || (serviceRequestTransitions[from] || []).includes(to)
+}
+
+export const guestServiceRequestFields = [
+  'id', 'reference_number', 'reservation_id', 'booking_id', 'guest_id', 'room_number', 'parent_request_id',
+  'hotel_id', 'property_id', 'title', 'department', 'assigned_department', 'status',
+  'category', 'sub_category', 'items', 'details', 'request_data', 'attachment_paths',
+  'priority', 'requested_for', 'requested_for_asap', 'assigned_to',
+  'assigned_employee_id', 'sla_due_at', 'created_at', 'acknowledged_at', 'assigned_at',
+  'started_at', 'on_hold_at', 'escalated_at', 'rescheduled_at', 'rejected_at', 'cancelled_at',
+  'completed_at', 'confirmed_at', 'closed_at', 'guest_rating', 'guest_feedback',
   'charge_amount', 'charge_currency', 'charge_posted_to_folio', 'board_name',
-  'guest_routing_message', 'approval_required',
+  'guest_routing_message', 'approval_required', 'hold_reason', 'escalation_reason', 'completion_notes',
+  'cancellation_reason', 'rejection_reason', 'alternative_offer',
+  'reschedule_reason',
 ].join(', ')
 
 export function formatGuestServiceRequest(request, attachments = []) {
@@ -799,9 +837,23 @@ export function formatGuestServiceRequest(request, attachments = []) {
     sla_due_at: request.sla_due_at,
     created_at: request.created_at,
     acknowledged_at: request.acknowledged_at,
+    assigned_at: request.assigned_at,
     started_at: request.started_at,
+    on_hold_at: request.on_hold_at,
+    escalated_at: request.escalated_at,
+    escalation_reason: request.escalation_reason,
+    rescheduled_at: request.rescheduled_at,
+    rejected_at: request.rejected_at,
+    cancelled_at: request.cancelled_at,
     completed_at: request.completed_at,
+    confirmed_at: request.confirmed_at,
     closed_at: request.closed_at,
+    hold_reason: request.hold_reason,
+    completion_notes: request.completion_notes,
+    cancellation_reason: request.cancellation_reason,
+    rejection_reason: request.rejection_reason,
+    alternative_offer: request.alternative_offer,
+    reschedule_reason: request.reschedule_reason,
     guest_rating: request.guest_rating,
     guest_feedback: request.guest_feedback,
     charge_amount: request.charge_amount,
@@ -880,7 +932,6 @@ export function isGuestServiceWindowOpen(reservation, now = new Date()) {
   }
 }
 
-
 export function validateBookingPreferences(payload) {
   const textFields = [
     ['guestNationality', 'Nationality', 2],
@@ -953,6 +1004,16 @@ export function canViewGuestRecords(membership) {
       || (membership.permissions || []).includes('reservations.view')
       || (membership.permissions || []).includes('reservations.manage')
     ))
+}
+
+export function canViewDepartmentPublicEnquiries(membership) {
+  return ['general_manager', 'managing_director'].includes(membership.access_level)
+    || (Boolean(membership.department)
+      && (membership.access_level === 'department_manager'
+        || (membership.permissions || []).includes('enquiries.view')
+        || (membership.department === 'guest_services'
+          && ((membership.permissions || []).includes('reservations.view')
+            || (membership.permissions || []).includes('reservations.manage')))))
 }
 
 export function canViewHotelReviews(membership) {
@@ -1086,6 +1147,51 @@ async function sendCareerAcknowledgement({ email, displayName, hotelName, candid
   })
 }
 
+async function sendPublicEnquiryAcknowledgement({ email, displayName, hotelName, enquiryId, enquiryType, category }) {
+  const safeName = escapeHtml(displayName)
+  const safeHotelName = escapeHtml(hotelName)
+  const safeCategory = escapeHtml(category)
+  const isBookingRequest = enquiryType === 'booking'
+  const subject = isBookingRequest
+    ? `Booking request received · ${hotelName}`
+    : `Your enquiry to ${hotelName} has been received`
+  const receiptMessage = isBookingRequest
+    ? 'We have received your booking request. This is not a confirmed reservation; our team will review availability and follow up using the contact details you provided.'
+    : `We have received your ${category.toLowerCase()} and shared it with the appropriate hotel team. A team member will follow up using the contact details you provided.`
+  await sendEmail({
+    to: email,
+    subject,
+    idempotencyKey: `public-enquiry-acknowledgement-${enquiryId}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#26382f"><p style="letter-spacing:.14em;color:#927348;font-size:12px">THE VELVET HOUSE · GUEST SERVICES</p><h1>Thank you for getting in touch.</h1><p>Hello ${safeName},</p><p>${isBookingRequest ? 'We have received your booking request.' : `We have received your <strong>${safeCategory}</strong> and shared it with the appropriate hotel team.`}</p><p>${isBookingRequest ? 'This is not a confirmed reservation. Our team will review availability and follow up using the contact details you provided.' : 'A team member will follow up using the contact details you provided.'}</p><p>Reference: <strong>${escapeHtml(enquiryId)}</strong></p><p>This email confirms receipt only. If your enquiry is urgent, please contact the hotel directly.</p></div>`,
+    text: `Hello ${displayName},\n\n${receiptMessage}\n\nReference: ${enquiryId}\n\nThis email confirms receipt only. If your enquiry is urgent, please contact the hotel directly.`,
+  })
+}
+
+async function sendGuestReviewAcknowledgement({ email, displayName, hotelName, reviewId }) {
+  const safeName = escapeHtml(displayName)
+  const safeHotelName = escapeHtml(hotelName)
+  await sendEmail({
+    to: email,
+    subject: `Your guest review was received · ${hotelName}`,
+    idempotencyKey: `guest-review-acknowledgement-${reviewId}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#26382f"><p style="letter-spacing:.14em;color:#927348;font-size:12px">THE VELVET HOUSE · GUEST SERVICES</p><h1>Thank you for sharing your experience.</h1><p>Hello ${safeName},</p><p>Your review has been received by ${safeHotelName} and is awaiting review by the hotel team before it can appear on Guest Stories.</p><p>Reference: <strong>${escapeHtml(reviewId)}</strong></p><p>This message confirms receipt only; it does not confirm publication.</p></div>`,
+    text: `Hello ${displayName},\n\nYour review has been received by ${hotelName} and is awaiting review by the hotel team before it can appear on Guest Stories.\n\nReference: ${reviewId}\n\nThis message confirms receipt only; it does not confirm publication.`,
+  })
+}
+
+async function sendStaffAccountApplicantAcknowledgement({ email, displayName, department, hotelName, requestId }) {
+  const safeName = escapeHtml(displayName)
+  const safeDepartment = escapeHtml(department)
+  const safeHotelName = escapeHtml(hotelName)
+  await sendEmail({
+    to: email,
+    subject: `Your hotel team application was received · ${hotelName}`,
+    idempotencyKey: `staff-account-applicant-acknowledgement-${requestId}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#26382f"><p style="letter-spacing:.14em;color:#927348;font-size:12px">THE VELVET HOUSE · PEOPLE &amp; CULTURE</p><h1>Thank you for your interest.</h1><p>Hello ${safeName},</p><p>Your request to join the ${safeDepartment} team at ${safeHotelName} has been received and routed to authorized hotel approvers for review.</p><p>No employee account is created until an authorized General Manager or HR approver reviews and approves the request. The hotel will contact you using the details you provided.</p><p>Reference: <strong>${escapeHtml(requestId)}</strong></p><p>This email confirms receipt only and is not an offer of employment.</p></div>`,
+    text: `Hello ${displayName},\n\nYour request to join the ${department} team at ${hotelName} has been received and routed to authorized hotel approvers for review. No employee account is created until an authorized General Manager or HR approver reviews and approves the request. The hotel will contact you using the details you provided.\n\nReference: ${requestId}\n\nThis email confirms receipt only and is not an offer of employment.`,
+  })
+}
+
 async function sendStaffAccountRequestNotification({ email, displayName, department, hotelName, requestId }) {
   const safeName = escapeHtml(displayName)
   const safeDepartment = escapeHtml(department)
@@ -1098,6 +1204,41 @@ async function sendStaffAccountRequestNotification({ email, displayName, departm
     html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#26382f"><h1>A hotel team access request needs review.</h1><p>${safeName} has requested consideration for a position in ${safeDepartment} at ${safeHotelName}.</p><p>Review the application in the protected People &amp; Culture workspace. No employee login is created until an authorized General Manager or HR manager approves it.</p><p><a href="${escapeHtml(reviewUrl)}">Open the hotel team workspace</a></p></div>`,
     text: `${displayName} has requested consideration for a position in ${department} at ${hotelName}. Review it in the protected People & Culture workspace. No employee login is created until an authorized General Manager or HR manager approves it: ${reviewUrl}`,
   })
+}
+
+async function recordEnquiryDelivery(enquiryId, notification, acknowledgement) {
+  try {
+    const { error } = await supabase.from('public_hotel_enquiries')
+      .update({
+        notification_status: notification.status,
+        notification_error: notification.error,
+        acknowledgement_status: acknowledgement.status,
+        acknowledgement_error: acknowledgement.error,
+      })
+      .eq('id', enquiryId)
+    if (error) throw error
+  } catch (error) {
+    console.error('Could not persist public enquiry delivery statuses:', error)
+    if (notification.status === 'sent') notification.status = 'unknown'
+    if (acknowledgement.status === 'sent') acknowledgement.status = 'unknown'
+  }
+}
+
+async function acknowledgePublicEnquiry({ enquiryId, guestName, guestEmail, hotelName, enquiryType, category }) {
+  try {
+    await sendPublicEnquiryAcknowledgement({
+      email: guestEmail,
+      displayName: guestName,
+      hotelName,
+      enquiryId,
+      enquiryType,
+      category,
+    })
+    return { status: 'sent', error: null }
+  } catch (error) {
+    console.error('Guest enquiry acknowledgement failed:', error)
+    return { status: 'failed', error: 'The guest acknowledgement could not be delivered.' }
+  }
 }
 
 async function notifyRoomEnquiry({ enquiryId, targetHotelId, hotelName, guestName, guestEmail, guestPhone, roomName, message }) {
@@ -1439,100 +1580,6 @@ async function handleApiRequest(request, response) {
       return sendJson(response, 200, { rules: rules || [] })
     }
 
-    if ((method === 'GET' || method === 'POST') && url.pathname === '/api/guest/requests') {
-      if (!supabase) return sendJson(response, 503, { error: 'Guest service requests are not configured.' })
-      if (method === 'POST' && !allowRequest(request)) return sendJson(response, 429, { error: 'Too many requests. Please try again in a minute.' })
-      const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
-      if (!token) return sendJson(response, 401, { error: 'Sign in to your guest account to continue.' })
-      const { data: { user }, error: authError } = await supabase.auth.getUser(token)
-      if (authError || !user) return sendJson(response, 401, { error: 'Your guest session is invalid or has expired.' })
-
-      let payload
-      if (method === 'POST') {
-        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
-          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
-        }
-        try {
-          payload = await readJsonBody(request)
-        } catch (error) {
-          return sendJson(response, error.status || 400, { error: error.message || 'Could not read your guest service request.' })
-        }
-        const validationError = validateGuestServiceRequest(payload)
-        if (validationError) return sendJson(response, 400, { error: validationError })
-      }
-
-      const reservationId = method === 'POST' ? payload.reservationId : url.searchParams.get('reservationId')
-      if (method === 'GET' && reservationId === null) {
-        const { data, error } = await supabase.from('service_requests')
-          .select(guestServiceRequestFields)
-          .eq('guest_id', user.id)
-          .is('parent_request_id', null)
-          .order('created_at', { ascending: false })
-        if (error) return sendJson(response, 502, { error: 'Could not load your guest requests.' })
-        try {
-          return sendJson(response, 200, { requests: await Promise.all((data || []).map(presentGuestServiceRequest)) })
-        } catch {
-          return sendJson(response, 502, { error: 'Could not securely load a guest request attachment.' })
-        }
-      }
-      if (typeof reservationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(reservationId)) {
-        return sendJson(response, 400, { error: 'Choose a valid reservation.' })
-      }
-      const { data: reservation, error: reservationError } = await supabase.from('reservations')
-        .select('id, hotel_id, status, check_out, hotel_timezone, checkout_time')
-        .eq('id', reservationId)
-        .eq('guest_id', user.id)
-        .maybeSingle()
-      if (reservationError) return sendJson(response, 502, { error: 'Could not verify this reservation.' })
-      if (!reservation) return sendJson(response, 404, { error: 'The reservation was not found for this guest account.' })
-
-      if (method === 'GET') {
-        const { data, error } = await supabase.from('service_requests')
-          .select(guestServiceRequestFields)
-          .eq('reservation_id', reservation.id)
-          .eq('guest_id', user.id)
-          .is('parent_request_id', null)
-          .order('created_at', { ascending: false })
-        if (error) return sendJson(response, 502, { error: 'Could not load your stay requests.' })
-        try {
-          return sendJson(response, 200, { requests: await Promise.all((data || []).map(presentGuestServiceRequest)) })
-        } catch {
-          return sendJson(response, 502, { error: 'Could not securely load a guest request attachment.' })
-        }
-      }
-
-      if (!isGuestServiceWindowOpen(reservation)) {
-        return sendJson(response, 409, { error: 'Stay services are available only during an active checked-in stay.' })
-      }
-      const attachmentPaths = method === 'POST' ? payload.attachmentPaths || [] : []
-      if (attachmentPaths.some((path) => !path.startsWith(`${user.id}/${reservation.id}/`))) {
-        return sendJson(response, 400, { error: 'The attached photo does not belong to this guest reservation.' })
-      }
-      const { data, error } = await supabase.from('service_requests').insert({
-        hotel_id: reservation.hotel_id,
-        reservation_id: reservation.id,
-        guest_id: user.id,
-        department: payload.department,
-        title: payload.title.trim(),
-        category: payload.category || 'services',
-        details: payload.details?.trim() || '',
-        request_data: payload.requestData || {},
-        items: payload.items || [],
-        requested_for: payload.requestedFor || null,
-        requested_for_asap: !payload.requestedFor,
-        attachment_paths: attachmentPaths,
-        priority: payload.priority || 'normal',
-        last_actor_id: user.id,
-      }).select(guestServiceRequestFields).single()
-      if (error) return sendJson(response, 502, { error: 'Could not send your request to the hotel team.' })
-      if (payload.details?.trim() || attachmentPaths.length) {
-        const { error: messageError } = await supabase.from('service_request_messages')
-          .insert({
-            service_request_id: data.id,
-            sender_id: user.id,
-            body: payload.details?.trim() || data.title,
-            attachment_paths: attachmentPaths,
-          })
     const staffRequestPath = url.pathname.match(/^\/api\/staff\/service-requests(?:\/([0-9a-f-]{36}))?$/i)
     if (staffRequestPath && (method === 'GET' || method === 'PATCH')) {
       if (!supabase) return sendJson(response, 503, { error: 'Staff request boards are not configured.' })
@@ -1556,7 +1603,7 @@ async function handleApiRequest(request, response) {
         const leadership = ['general_manager', 'managing_director'].includes(membership.access_level)
         return leadership || membership.access_level === 'department_manager'
           || (membership.permissions || []).some((permission) => [
-            method === 'GET' ? 'requests.view' : 'requests.manage',
+            method === 'GET' || payload?.action === 'notifications_read' ? 'requests.view' : 'requests.manage',
             'requests.view_all',
             'requests.manage_all',
           ].includes(permission))
@@ -1603,7 +1650,7 @@ async function handleApiRequest(request, response) {
         const departments = canViewAll
           ? requestRoutingDepartments
           : [membership.department].filter(Boolean)
-        const [{ data: reservations, error: reservationsError }, { data: members, error: membersError }, { data: handovers, error: handoversError }, { data: internalNotes, error: notesError }, { data: hotel, error: hotelError }] = await Promise.all([
+        const [{ data: reservations, error: reservationsError }, { data: members, error: membersError }, { data: handovers, error: handoversError }, { data: internalNotes, error: notesError }, { data: staffNotifications, error: staffNotificationsError }, { data: hotel, error: hotelError }] = await Promise.all([
           reservationIds.length
             ? supabase.from('reservations').select('id, guest_name, guest_tier, room_id, check_in, check_out, status').eq('hotel_id', targetHotelId).in('id', reservationIds)
             : Promise.resolve({ data: [], error: null }),
@@ -1614,10 +1661,12 @@ async function handleApiRequest(request, response) {
           requestIds.length
             ? supabase.from('service_request_internal_notes').select('id, service_request_id, author_id, body, created_at').eq('hotel_id', targetHotelId).in('service_request_id', requestIds).order('created_at', { ascending: true })
             : Promise.resolve({ data: [], error: null }),
+          supabase.from('service_request_staff_notifications').select('id, service_request_id, title, body, read_at, created_at')
+            .eq('hotel_id', targetHotelId).eq('recipient_id', user.id).order('created_at', { ascending: false }).limit(25),
           supabase.from('hotels').select('currency').eq('id', targetHotelId).single(),
         ])
-        if (reservationsError || membersError || handoversError || notesError || hotelError) {
-          console.error('Staff request board details could not be loaded:', reservationsError?.message || membersError?.message || handoversError?.message || notesError?.message || hotelError?.message)
+        if (reservationsError || membersError || handoversError || notesError || staffNotificationsError || hotelError) {
+          console.error('Staff request board details could not be loaded:', reservationsError?.message || membersError?.message || handoversError?.message || notesError?.message || staffNotificationsError?.message || hotelError?.message)
           return sendJson(response, 502, { error: 'Could not load request details, notes, or team assignments.' })
         }
         const roomIds = [...new Set((reservations || []).map((reservation) => reservation.room_id).filter(Boolean))]
@@ -1685,12 +1734,22 @@ async function handleApiRequest(request, response) {
           })),
           staff,
           handovers: (handovers || []).map((note) => ({ ...note, author_name: namesById.get(note.author_id) || 'Hotel team member' })),
+          notifications: staffNotifications || [],
           currency: hotel.currency || 'USD',
           folioPostingConfigured: Boolean(process.env.PMS_FOLIO_POST_URL && process.env.PMS_FOLIO_API_TOKEN),
         })
       }
 
       const requestId = staffRequestPath[1]
+      if (payload.action === 'notifications_read') {
+        const { error: readError } = await supabase.from('service_request_staff_notifications')
+          .update({ read_at: new Date().toISOString() })
+          .eq('hotel_id', targetHotelId)
+          .eq('recipient_id', user.id)
+          .is('read_at', null)
+        if (readError) return sendJson(response, 502, { error: 'Could not mark request notifications as read.' })
+        return sendJson(response, 200, { read: true })
+      }
       if (!requestId && payload.action !== 'handover') return sendJson(response, 405, { error: 'Use PATCH with a request ID to perform a staff request action.' })
       if (payload.action === 'handover') {
         const department = payload.department || membership.department
@@ -1735,6 +1794,12 @@ async function handleApiRequest(request, response) {
           .single()
         if (noteError) return sendJson(response, 502, { error: 'Could not save this internal note.' })
         return sendJson(response, 201, { note: { ...note, author_name: 'You' } })
+      }
+
+      if (payload.action === 'close') {
+        if (serviceRequest.status !== 'confirmed_by_guest') {
+          return sendJson(response, 409, { error: 'A request can be closed only after the guest confirms completion.' })
+        }
       }
 
       if (payload.action === 'folio_charge') {
@@ -1836,14 +1901,32 @@ async function handleApiRequest(request, response) {
         return sendJson(response, 200, { posted: true, folioReference: providerReference })
       }
 
-      const activeStatuses = ['new', 'accepted', 'assigned', 'in_progress', 'on_hold']
+      const activeStatuses = ['new', 'accepted', 'assigned', 'in_progress', 'on_hold', 'rescheduled', 'escalated']
       const update = { last_actor_id: user.id }
       let uploadedPhotoPath = null
-      if (payload.action === 'acknowledge') {
+      if (payload.action === 'close') {
+        update.status = 'closed'
+      } else if (payload.action === 'reject') {
+        if (!activeStatuses.includes(serviceRequest.status)) {
+          return sendJson(response, 409, { error: 'Only an active request can be rejected.' })
+        }
+        update.status = 'rejected'
+        update.rejection_reason = payload.reason.trim()
+        update.alternative_offer = payload.alternativeOffer.trim()
+      } else if (payload.action === 'reschedule') {
+        if (!activeStatuses.includes(serviceRequest.status)) {
+          return sendJson(response, 409, { error: 'Only an active request can be rescheduled.' })
+        }
+        update.status = 'rescheduled'
+        update.requested_for = new Date(payload.requestedFor).toISOString()
+        update.requested_for_asap = false
+        update.reschedule_reason = payload.reason.trim()
+      } else if (payload.action === 'acknowledge') {
         if (serviceRequest.status !== 'new') return sendJson(response, 409, { error: 'Only new requests can be acknowledged.' })
         update.status = 'accepted'
+        update.acknowledged_at = new Date().toISOString()
       } else if (payload.action === 'assign') {
-        if (!['new', 'accepted', 'assigned'].includes(serviceRequest.status)) return sendJson(response, 409, { error: 'This request cannot be assigned in its current state.' })
+        if (!['accepted', 'assigned', 'on_hold', 'rescheduled', 'escalated'].includes(serviceRequest.status)) return sendJson(response, 409, { error: 'Acknowledge this request before assigning it.' })
         if (payload.assignedTo) {
           const { data: assignee, error: assigneeError } = await supabase.from('hotel_members')
             .select('user_id, department, active')
@@ -1856,19 +1939,23 @@ async function handleApiRequest(request, response) {
           update.status = 'assigned'
         } else {
           update.assigned_to = null
-          update.status = serviceRequest.acknowledged_at ? 'accepted' : 'new'
+          update.status = ['on_hold', 'escalated'].includes(serviceRequest.status)
+            ? serviceRequest.status
+            : serviceRequest.acknowledged_at ? 'accepted' : 'new'
         }
       } else if (payload.action === 'start') {
-        if (!['accepted', 'assigned', 'on_hold'].includes(serviceRequest.status)) return sendJson(response, 409, { error: 'Acknowledge or assign this request before starting work.' })
+        if (!['assigned', 'on_hold', 'rescheduled', 'escalated'].includes(serviceRequest.status) || !serviceRequest.assigned_to) return sendJson(response, 409, { error: 'Assign this request to a team member before starting work.' })
         update.status = 'in_progress'
+        update.started_at = serviceRequest.started_at || new Date().toISOString()
         update.hold_reason = null
       } else if (payload.action === 'hold') {
         if (!activeStatuses.includes(serviceRequest.status)) return sendJson(response, 409, { error: 'This request is no longer active.' })
         update.status = 'on_hold'
         update.hold_reason = payload.reason.trim()
       } else if (payload.action === 'complete') {
-        if (!activeStatuses.includes(serviceRequest.status)) return sendJson(response, 409, { error: 'Only active requests can be completed.' })
+        if (serviceRequest.status !== 'in_progress') return sendJson(response, 409, { error: 'Start work before completing a request.' })
         update.status = 'completed'
+        update.completed_at = new Date().toISOString()
         update.completion_notes = payload.notes?.trim() || null
         if (payload.photo) {
           const photo = Buffer.from(payload.photo.data, 'base64')
@@ -1882,16 +1969,20 @@ async function handleApiRequest(request, response) {
           update.completion_photo_path = path
         }
       } else if (payload.action === 'escalate') {
-        if (!activeStatuses.includes(serviceRequest.status)) return sendJson(response, 409, { error: 'Only active requests can be escalated.' })
+        if (!activeStatuses.includes(serviceRequest.status) || serviceRequest.status === 'escalated') return sendJson(response, 409, { error: 'Only un-escalated active requests can be escalated.' })
         update.priority = serviceRequest.priority === 'emergency' ? 'emergency' : 'urgent'
         update.escalated_at = new Date().toISOString()
         update.escalation_reason = payload.reason.trim()
+        update.status = 'escalated'
       } else if (payload.action === 'cancel') {
         if (!activeStatuses.includes(serviceRequest.status)) return sendJson(response, 409, { error: 'Only active requests can be cancelled.' })
         update.status = 'cancelled'
         update.cancellation_reason = payload.reason.trim()
       } else {
         return sendJson(response, 400, { error: 'This request action is not supported.' })
+      }
+      if (update.status && !canTransitionServiceRequestStatus(serviceRequest.status, update.status)) {
+        return sendJson(response, 409, { error: `This request cannot move from ${serviceRequest.status.replaceAll('_', ' ')} to ${update.status.replaceAll('_', ' ')}.` })
       }
       const { data: updatedRequest, error: updateError } = await supabase.from('service_requests')
         .update(update)
@@ -1918,6 +2009,100 @@ async function handleApiRequest(request, response) {
       return sendJson(response, 200, { request: updatedRequest })
     }
 
+    if ((method === 'GET' || method === 'POST') && url.pathname === '/api/guest/requests') {
+      if (!supabase) return sendJson(response, 503, { error: 'Guest service requests are not configured.' })
+      if (method === 'POST' && !allowRequest(request)) return sendJson(response, 429, { error: 'Too many requests. Please try again in a minute.' })
+      const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+      if (!token) return sendJson(response, 401, { error: 'Sign in to your guest account to continue.' })
+      const { data: { user }, error: authError } = await supabase.auth.getUser(token)
+      if (authError || !user) return sendJson(response, 401, { error: 'Your guest session is invalid or has expired.' })
+
+      let payload
+      if (method === 'POST') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        try {
+          payload = await readJsonBody(request)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read your guest service request.' })
+        }
+        const validationError = validateGuestServiceRequest(payload)
+        if (validationError) return sendJson(response, 400, { error: validationError })
+      }
+
+      const reservationId = method === 'POST' ? payload.reservationId : url.searchParams.get('reservationId')
+      if (method === 'GET' && reservationId === null) {
+        const { data, error } = await supabase.from('service_requests')
+          .select(guestServiceRequestFields)
+          .eq('guest_id', user.id)
+          .is('parent_request_id', null)
+          .order('created_at', { ascending: false })
+        if (error) return sendJson(response, 502, { error: 'Could not load your guest requests.' })
+        try {
+          return sendJson(response, 200, { requests: await Promise.all((data || []).map(presentGuestServiceRequest)) })
+        } catch {
+          return sendJson(response, 502, { error: 'Could not securely load a guest request attachment.' })
+        }
+      }
+      if (typeof reservationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(reservationId)) {
+        return sendJson(response, 400, { error: 'Choose a valid reservation.' })
+      }
+      const { data: reservation, error: reservationError } = await supabase.from('reservations')
+        .select('id, hotel_id, status, check_out, hotel_timezone, checkout_time')
+        .eq('id', reservationId)
+        .eq('guest_id', user.id)
+        .maybeSingle()
+      if (reservationError) return sendJson(response, 502, { error: 'Could not verify this reservation.' })
+      if (!reservation) return sendJson(response, 404, { error: 'The reservation was not found for this guest account.' })
+
+      if (method === 'GET') {
+        const { data, error } = await supabase.from('service_requests')
+          .select(guestServiceRequestFields)
+          .eq('reservation_id', reservation.id)
+          .eq('guest_id', user.id)
+          .is('parent_request_id', null)
+          .order('created_at', { ascending: false })
+        if (error) return sendJson(response, 502, { error: 'Could not load your stay requests.' })
+        try {
+          return sendJson(response, 200, { requests: await Promise.all((data || []).map(presentGuestServiceRequest)) })
+        } catch {
+          return sendJson(response, 502, { error: 'Could not securely load a guest request attachment.' })
+        }
+      }
+
+      if (!isGuestServiceWindowOpen(reservation)) {
+        return sendJson(response, 409, { error: 'Stay services are available only during an active checked-in stay.' })
+      }
+      const attachmentPaths = method === 'POST' ? payload.attachmentPaths || [] : []
+      if (attachmentPaths.some((path) => !path.startsWith(`${user.id}/${reservation.id}/`))) {
+        return sendJson(response, 400, { error: 'The attached photo does not belong to this guest reservation.' })
+      }
+      const { data, error } = await supabase.from('service_requests').insert({
+        hotel_id: reservation.hotel_id,
+        reservation_id: reservation.id,
+        guest_id: user.id,
+        department: payload.department,
+        title: payload.title.trim(),
+        category: payload.category || 'services',
+        details: payload.details?.trim() || '',
+        request_data: payload.requestData || {},
+        items: payload.items || [],
+        requested_for: payload.requestedFor || null,
+        requested_for_asap: !payload.requestedFor,
+        attachment_paths: attachmentPaths,
+        priority: payload.priority || 'normal',
+        last_actor_id: user.id,
+      }).select(guestServiceRequestFields).single()
+      if (error) return sendJson(response, 502, { error: 'Could not send your request to the hotel team.' })
+      if (payload.details?.trim() || attachmentPaths.length) {
+        const { error: messageError } = await supabase.from('service_request_messages')
+          .insert({
+            service_request_id: data.id,
+            sender_id: user.id,
+            body: payload.details?.trim() || data.title,
+            attachment_paths: attachmentPaths,
+          })
         if (messageError) {
           const { error: deleteError } = await supabase.from('service_requests').delete().eq('id', data.id).eq('guest_id', user.id)
           if (deleteError) console.error('Guest request cleanup failed after message insert error:', deleteError.message)
@@ -1964,7 +2149,7 @@ async function handleApiRequest(request, response) {
         }
         if (!isObjectPayload(payload)) return sendJson(response, 400, { error: 'Enter valid request update details.' })
         if (payload.action === 'feedback') {
-          if (guestRequest.status !== 'completed'
+          if (!['completed', 'confirmed_by_guest', 'closed'].includes(guestRequest.status)
             || !Number.isInteger(payload.rating) || payload.rating < 1 || payload.rating > 5
             || (payload.feedback !== undefined && (typeof payload.feedback !== 'string' || payload.feedback.trim().length > 1000))) {
             return sendJson(response, 400, { error: 'Rate a completed request from one to five stars and keep feedback within 1,000 characters.' })
@@ -1977,7 +2162,7 @@ async function handleApiRequest(request, response) {
             })
             .eq('id', guestRequest.id)
             .eq('guest_id', user.id)
-            .eq('status', 'completed')
+            .in('status', ['completed', 'confirmed_by_guest', 'closed'])
             .is('guest_rating', null)
             .select(guestServiceRequestFields)
             .maybeSingle()
@@ -1989,9 +2174,29 @@ async function handleApiRequest(request, response) {
             return sendJson(response, 502, { error: 'Your feedback was saved, but its attachment could not be securely opened.' })
           }
         }
+        if (payload.action === 'confirm_completion') {
+          if (guestRequest.status !== 'completed') {
+            return sendJson(response, 409, { error: 'Only a completed request can be confirmed.' })
+          }
+          const { data, error } = await supabase.from('service_requests')
+            .update({ status: 'confirmed_by_guest', last_actor_id: user.id })
+            .eq('id', guestRequest.id)
+            .eq('guest_id', user.id)
+            .eq('status', 'completed')
+            .select(guestServiceRequestFields)
+            .maybeSingle()
+          if (error) return sendJson(response, 502, { error: 'Could not confirm this completed service.' })
+          if (!data) return sendJson(response, 409, { error: 'This request changed before your confirmation could be saved.' })
+          try {
+            return sendJson(response, 200, { request: await presentGuestServiceRequest(data) })
+          } catch {
+            return sendJson(response, 502, { error: 'Your confirmation was saved, but its attachment could not be securely opened.' })
+          }
+        }
         if (payload.action !== undefined) return sendJson(response, 400, { error: 'Choose a supported request update.' })
       }
-      if (guestRequest.status !== 'new' || guestRequest.assigned_to) {
+      if ((method === 'PATCH' && (guestRequest.status !== 'new' || guestRequest.assigned_to))
+        || (method === 'DELETE' && (!['new', 'accepted'].includes(guestRequest.status) || guestRequest.assigned_to))) {
         return sendJson(response, 409, { error: 'This request can no longer be changed because the hotel team has started handling it.' })
       }
       const { data: reservation, error: reservationError } = await supabase.from('reservations')
@@ -2033,10 +2238,10 @@ async function handleApiRequest(request, response) {
         }
       }
       const { data, error } = await supabase.from('service_requests')
-        .update({ status: 'cancelled', last_actor_id: user.id })
+        .update({ status: 'cancelled', cancellation_reason: 'Cancelled by guest.', last_actor_id: user.id })
         .eq('id', guestRequest.id)
         .eq('guest_id', user.id)
-        .eq('status', 'new')
+        .in('status', ['new', 'accepted'])
         .is('assigned_to', null)
         .select(guestServiceRequestFields)
         .maybeSingle()
@@ -2188,7 +2393,7 @@ async function handleApiRequest(request, response) {
         })
       }
 
-      const message = payload.message.trim()
+      const message = payload.message?.trim() || 'Photo attachment'
       const { data: conversation, error: conversationError } = await supabase.from('service_requests')
         .insert({
           hotel_id: reservation.hotel_id,
@@ -2357,6 +2562,21 @@ async function handleApiRequest(request, response) {
       if (!conversation || !canAccessGuestChats(authorization.membership, conversation.department)) {
         return sendJson(response, 404, { error: 'This guest conversation is not available to your department.' })
       }
+      let conversationThreadId = conversation.id
+      let conversationReservationId = conversation.reservation_id
+      if (conversation.parent_request_id) {
+        const { data: parentRequest, error: parentRequestError } = await supabase.from('service_requests')
+          .select('id, reservation_id')
+          .eq('id', conversation.parent_request_id)
+          .eq('hotel_id', targetHotelId)
+          .maybeSingle()
+        if (parentRequestError) return sendJson(response, 502, { error: 'Could not verify the guest conversation thread.' })
+        if (!parentRequest || parentRequest.reservation_id !== conversation.reservation_id) {
+          return sendJson(response, 404, { error: 'This guest conversation is not available to your department.' })
+        }
+        conversationThreadId = parentRequest.id
+        conversationReservationId = parentRequest.reservation_id
+      }
       if (method === 'GET') {
         const { data, error } = await supabase.from('service_request_messages')
           .select('id, sender_id, body, created_at, attachment_paths')
@@ -2451,21 +2671,6 @@ async function handleApiRequest(request, response) {
           room: `${roomType.name} ${room.room_number}`,
           roomImage: Array.isArray(roomType.image_paths)
             ? roomType.image_paths.find((imagePath) => typeof imagePath === 'string'
-      let conversationThreadId = conversation.id
-      let conversationReservationId = conversation.reservation_id
-      if (conversation.parent_request_id) {
-        const { data: parentRequest, error: parentRequestError } = await supabase.from('service_requests')
-          .select('id, reservation_id')
-          .eq('id', conversation.parent_request_id)
-          .eq('hotel_id', targetHotelId)
-          .maybeSingle()
-        if (parentRequestError) return sendJson(response, 502, { error: 'Could not verify the guest conversation thread.' })
-        if (!parentRequest || parentRequest.reservation_id !== conversation.reservation_id) {
-          return sendJson(response, 404, { error: 'This guest conversation is not available to your department.' })
-        }
-        conversationThreadId = parentRequest.id
-        conversationReservationId = parentRequest.reservation_id
-      }
               && (/^https:\/\/[^\s\\]+$/i.test(imagePath) || /^\/(?!\/)[^\s\\]+$/.test(imagePath)))
             : null,
           arrival: stay.check_in,
@@ -2532,7 +2737,42 @@ async function handleApiRequest(request, response) {
         }).select('id, reservation_id, status, created_at').single()
         if (insertError?.code === '23505') return sendJson(response, 409, { error: 'A review has already been submitted for this stay.' })
         if (insertError) return sendJson(response, 502, { error: 'Could not submit your guest review.' })
-        return sendJson(response, 201, { review })
+        let acknowledgement = { status: 'failed', error: 'Could not load the hotel acknowledgement details.' }
+        const { data: hotel, error: hotelError } = await supabase.from('hotels')
+          .select('name')
+          .eq('id', reservation.hotel_id)
+          .maybeSingle()
+        if (hotelError) {
+          console.error('Could not load the hotel name for a guest review acknowledgement:', hotelError.message)
+        } else if (hotel?.name && user.email) {
+          try {
+            await sendGuestReviewAcknowledgement({
+              email: user.email,
+              displayName: (payload.displayName ?? '').trim() || user.user_metadata?.full_name || 'Guest',
+              hotelName: hotel.name,
+              reviewId: review.id,
+            })
+            acknowledgement = { status: 'sent', error: null }
+          } catch (error) {
+            console.error('Guest review acknowledgement failed:', error)
+            acknowledgement = { status: 'failed', error: 'The guest review acknowledgement could not be delivered.' }
+          }
+        } else {
+          acknowledgement = { status: 'failed', error: 'The guest account does not have a verified email address.' }
+        }
+        try {
+          const { error: acknowledgementUpdateError } = await supabase.from('hotel_reviews')
+            .update({
+              acknowledgement_status: acknowledgement.status,
+              acknowledgement_error: acknowledgement.error,
+            })
+            .eq('id', review.id)
+          if (acknowledgementUpdateError) throw acknowledgementUpdateError
+        } catch (error) {
+          console.error('Could not persist guest review acknowledgement status:', error)
+          if (acknowledgement.status === 'sent') acknowledgement.status = 'unknown'
+        }
+        return sendJson(response, 201, { review, acknowledgementStatus: acknowledgement.status })
       }
 
       return sendJson(response, 404, { error: 'Route not found.' })
@@ -2542,7 +2782,7 @@ async function handleApiRequest(request, response) {
       let openings = []
       let mode = 'preview'
       if (supabase && hotelId) {
-        const { hotel, error: hotelError } = await loadPublishedHotel()
+        const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
         if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
         if (hotel) {
           const { data, error } = await supabase.from('hotel_career_openings')
@@ -2606,7 +2846,7 @@ async function handleApiRequest(request, response) {
       } catch (error) {
         return sendJson(response, error.status || 400, { error: error.message || 'Could not read your career documents.' })
       }
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the hotel’s application status.' })
       if (!hotel) return sendJson(response, 404, { error: 'The hotel is not currently accepting applications online.' })
       if (openingId) {
@@ -2911,13 +3151,43 @@ async function handleApiRequest(request, response) {
             : 'Could not save your employee access request.',
         })
       }
+      const { data: hotel, error: hotelError } = await supabase.from('hotels').select('name').eq('id', hotelId).maybeSingle()
+      if (hotelError) console.error('Could not load the hotel name for an employee application acknowledgement:', hotelError.message)
+      let acknowledgement = { status: 'failed', error: 'Could not load the hotel acknowledgement details.' }
+      if (hotel?.name) {
+        try {
+          await sendStaffAccountApplicantAcknowledgement({
+            email,
+            displayName,
+            department: departmentRecord.name,
+            hotelName: hotel.name,
+            requestId: requestRow.id,
+          })
+          acknowledgement = { status: 'sent', error: null }
+        } catch (error) {
+          console.error('Employee application acknowledgement failed:', error)
+          acknowledgement = { status: 'failed', error: 'The applicant acknowledgement could not be delivered.' }
+        }
+      }
+      try {
+        const { error: acknowledgementUpdateError } = await supabase.from('staff_account_requests')
+          .update({
+            applicant_acknowledgement_status: acknowledgement.status,
+            applicant_acknowledgement_error: acknowledgement.error,
+          })
+          .eq('id', requestRow.id)
+        if (acknowledgementUpdateError) throw acknowledgementUpdateError
+      } catch (error) {
+        console.error('Could not persist employee application acknowledgement status:', error)
+        if (acknowledgement.status === 'sent') acknowledgement.status = 'unknown'
+      }
       const { data: members, error: membersError } = await supabase.from('hotel_members')
         .select('user_id, access_level, department, permissions')
         .eq('hotel_id', hotelId)
         .eq('active', true)
       if (membersError) {
         await supabase.from('staff_account_requests').update({ notification_status: 'failed', notification_error: 'Could not load hotel approvers.' }).eq('id', requestRow.id)
-        return sendJson(response, 202, { received: true, requestId: requestRow.id, notification: 'failed', message: 'Your request was saved, but the hotel approvers could not be notified. Contact the hotel directly.' })
+        return sendJson(response, 202, { received: true, requestId: requestRow.id, notification: 'failed', acknowledgement: acknowledgement.status, message: 'Your request was saved, but the hotel approvers could not be notified. Contact the hotel directly.' })
       }
       const approvers = (members || []).filter(canManageHotelAccounts)
       const recipients = await Promise.all(approvers.map(async (member) => {
@@ -2926,7 +3196,6 @@ async function handleApiRequest(request, response) {
         return data.user?.email || null
       }))
       const validRecipients = [...new Set(recipients.filter((recipient) => typeof recipient === 'string' && recipient.length > 0))]
-      const { data: hotel } = await supabase.from('hotels').select('name').eq('id', hotelId).maybeSingle()
       const notifications = await Promise.allSettled(validRecipients.map((recipient) => sendStaffAccountRequestNotification({
         email: recipient,
         displayName,
@@ -2946,6 +3215,7 @@ async function handleApiRequest(request, response) {
           received: true,
           requestId: requestRow.id,
           notification: 'failed',
+          acknowledgement: acknowledgement.status,
           message: 'Your request was saved, but an approver notification could not be delivered. Contact the hotel directly.',
         })
       }
@@ -2953,9 +3223,9 @@ async function handleApiRequest(request, response) {
         .update({ notification_status: 'sent', notification_error: null })
         .eq('id', requestRow.id)
       if (notificationUpdateError) {
-        return sendJson(response, 202, { received: true, requestId: requestRow.id, notification: 'unknown', message: 'Your request was saved; notification delivery status could not be confirmed.' })
+        return sendJson(response, 202, { received: true, requestId: requestRow.id, notification: 'unknown', acknowledgement: acknowledgement.status, message: 'Your request was saved; notification delivery status could not be confirmed.' })
       }
-      return sendJson(response, 201, { received: true, requestId: requestRow.id, notification: 'sent' })
+      return sendJson(response, 201, { received: true, requestId: requestRow.id, notification: 'sent', acknowledgement: acknowledgement.status })
     }
 
     if (method === 'GET' && url.pathname === '/api/staff/departments') {
@@ -3342,14 +3612,25 @@ async function handleApiRequest(request, response) {
       const targetHotelId = url.searchParams.get('hotelId') || ''
       const authorization = await authorizeHotelStaff(request, targetHotelId, canViewGuestRecords)
       if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
-      const { data: enquiries, error } = await supabase.from('public_hotel_enquiries')
+      const [{ data: enquiries, error }, { data: contactEnquiries, error: contactError }] = await Promise.all([
+        supabase.from('public_hotel_enquiries')
         .select('id, guest_name, guest_email, guest_phone, requested_room_type, check_in, check_out, adults, children, requested_rooms, message, status, created_at, identity_document_type, identity_document_number, identity_document_country, identity_document_expiry, next_of_kin_name, next_of_kin_relationship, next_of_kin_phone, next_of_kin_email, guest_address_line1, guest_address_line2, guest_address_city, guest_address_region, guest_address_postal_code, guest_address_country, next_of_kin_address_line1, next_of_kin_address_line2, next_of_kin_address_city, next_of_kin_address_region, next_of_kin_address_postal_code, next_of_kin_address_country, guest_nationality, preferred_language, arrival_time, accessibility_needs, dietary_requirements')
         .eq('hotel_id', targetHotelId)
         .eq('enquiry_type', 'booking')
         .in('status', ['new', 'reviewing', 'responded'])
         .order('created_at', { ascending: true })
-        .limit(100)
+        .limit(100),
+        supabase.from('public_hotel_enquiries')
+          .select('id, guest_name, guest_email, guest_phone, message, status, created_at')
+          .eq('hotel_id', targetHotelId)
+          .eq('enquiry_type', 'contact')
+          .ilike('message', 'General hotel enquiry%')
+          .in('status', ['new', 'reviewing'])
+          .order('created_at', { ascending: true })
+          .limit(100),
+      ])
       if (error) return sendJson(response, 502, { error: 'Could not load booking enquiries.' })
+      if (contactError) return sendJson(response, 502, { error: 'Could not load general contact enquiries.' })
       const safeEnquiries = (enquiries || []).map((enquiry) => {
         const { identity_document_number: documentNumber, ...details } = enquiry
         return {
@@ -3359,7 +3640,48 @@ async function handleApiRequest(request, response) {
             : '',
         }
       })
-      return sendJson(response, 200, { enquiries: safeEnquiries })
+      return sendJson(response, 200, { enquiries: safeEnquiries, contactEnquiries: contactEnquiries || [] })
+    }
+
+    if (method === 'GET' && url.pathname === '/api/staff/department-enquiries') {
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      const authorization = await authorizeHotelStaff(request, targetHotelId, canViewDepartmentPublicEnquiries)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const membership = authorization.membership
+      const isHotelLeader = ['general_manager', 'managing_director'].includes(membership.access_level)
+      const routedCategories = Object.entries(enquiryDepartments)
+        .filter(([, departments]) => isHotelLeader || departments.includes(membership.department))
+        .map(([category]) => enquiryCategoryLabels[category])
+      if (!routedCategories.length) return sendJson(response, 200, { enquiries: [] })
+      let enquiryQuery = supabase.from('public_hotel_enquiries')
+        .select('id, guest_name, guest_email, guest_phone, message, status, created_at')
+        .eq('hotel_id', targetHotelId)
+        .eq('enquiry_type', 'contact')
+        .in('status', ['new', 'reviewing'])
+        .order('created_at', { ascending: true })
+        .limit(300)
+      if (routedCategories.length === 1) {
+        enquiryQuery = enquiryQuery.ilike('message', `${routedCategories[0]}%`)
+      } else {
+        enquiryQuery = enquiryQuery.or(routedCategories.map((label) => `message.ilike.${label}%`).join(','))
+      }
+      const { data: enquiries, error } = await enquiryQuery
+      if (error) return sendJson(response, 502, { error: 'Could not load department enquiries.' })
+      const visibleEnquiries = (enquiries || []).flatMap((enquiry) => {
+        const [category, categoryLabel] = Object.entries(enquiryCategoryLabels)
+          .find(([, label]) => enquiry.message.startsWith(label)) || []
+        if (!categoryLabel) return []
+        const assignedDepartments = enquiryDepartments[category]
+        const canSee = isHotelLeader
+          || assignedDepartments.includes(membership.department)
+        if (!canSee) return []
+        return [{
+          ...enquiry,
+          category: categoryLabel,
+          message: enquiry.message.slice(categoryLabel.length).trim(),
+        }]
+      })
+      return sendJson(response, 200, { enquiries: visibleEnquiries })
     }
 
     if (url.pathname === '/api/staff/news') {
@@ -3767,6 +4089,35 @@ async function handleApiRequest(request, response) {
       })
     }
 
+    const reservationStayAction = url.pathname.match(/^\/api\/staff\/reservations\/([0-9a-f-]{36})\/(check-in|check-out)$/i)
+    if (method === 'POST' && reservationStayAction) {
+      if (!supabase) return sendJson(response, 503, { error: 'Front-desk reservation services are not configured.' })
+      const [, reservationId, requestedAction] = reservationStayAction
+      const action = requestedAction.toLowerCase()
+      const { data: reservation, error: reservationError } = await supabase
+        .from('reservations')
+        .select('id, hotel_id, status')
+        .eq('id', reservationId)
+        .maybeSingle()
+      if (reservationError || !reservation) return sendJson(response, 404, { error: 'Reservation not found.' })
+      const authorization = await authorizeHotelStaff(request, reservation.hotel_id, canAcceptReservations)
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const expectedStatus = action === 'check-in' ? 'confirmed' : 'checked_in'
+      const nextStatus = action === 'check-in' ? 'checked_in' : 'checked_out'
+      if (reservation.status !== expectedStatus) {
+        return sendJson(response, 409, { error: `Only ${expectedStatus.replaceAll('_', ' ')} reservations can be ${action === 'check-in' ? 'checked in' : 'checked out'}.` })
+      }
+      const { data: updatedReservation, error: updateError } = await supabase.from('reservations')
+        .update({ status: nextStatus })
+        .eq('id', reservation.id)
+        .eq('status', expectedStatus)
+        .select('id')
+        .maybeSingle()
+      if (updateError) return sendJson(response, 409, { error: 'The reservation status could not be updated.' })
+      if (!updatedReservation) return sendJson(response, 409, { error: 'The reservation status changed. Refresh the reservations page and try again.' })
+      return sendJson(response, 200, { reservationId: reservation.id, status: nextStatus })
+    }
+
     const reservationAction = url.pathname.match(/^\/api\/staff\/reservations\/([0-9a-f-]{36})\/(accept|confirmation-email)$/i)
     if (method === 'POST' && reservationAction) {
       if (emailConfigurationError()) return sendJson(response, 503, { error: emailConfigurationError() })
@@ -3844,7 +4195,7 @@ async function handleApiRequest(request, response) {
 
     if (method === 'GET' && url.pathname === '/api/public/restaurant') {
       if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', configured: false, profile: previewDiningProfile })
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
       const { data, error } = await supabase
@@ -3876,7 +4227,7 @@ async function handleApiRequest(request, response) {
 
     if (method === 'GET' && url.pathname === '/api/public/spa') {
       if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', configured: false, profile: previewSpaProfile })
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
       const { data, error } = await supabase
@@ -3910,7 +4261,7 @@ async function handleApiRequest(request, response) {
 
     if (method === 'GET' && url.pathname === '/api/public/gallery') {
       if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', configured: false, items: previewGalleryItems })
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.', hint: 'Check the Supabase connection and configured hotel ID.' })
       if (!hotel) return sendJson(response, 200, { mode: 'preview', configured: true, items: previewGalleryItems })
       const { data, error } = await supabase
@@ -3947,7 +4298,7 @@ async function handleApiRequest(request, response) {
           page: { slug: 'services', ...publicEditorialPages.services },
         })
       }
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) {
         return sendJson(response, 200, {
@@ -3979,35 +4330,6 @@ async function handleApiRequest(request, response) {
         return {
           ...defaultFeature,
           description: savedFeature.description,
-    const reservationStayAction = url.pathname.match(/^\/api\/staff\/reservations\/([0-9a-f-]{36})\/(check-in|check-out)$/i)
-    if (method === 'POST' && reservationStayAction) {
-      if (!supabase) return sendJson(response, 503, { error: 'Front-desk reservation services are not configured.' })
-      const [, reservationId, requestedAction] = reservationStayAction
-      const action = requestedAction.toLowerCase()
-      const { data: reservation, error: reservationError } = await supabase
-        .from('reservations')
-        .select('id, hotel_id, status')
-        .eq('id', reservationId)
-        .maybeSingle()
-      if (reservationError || !reservation) return sendJson(response, 404, { error: 'Reservation not found.' })
-      const authorization = await authorizeHotelStaff(request, reservation.hotel_id, canAcceptReservations)
-      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
-      const expectedStatus = action === 'check-in' ? 'confirmed' : 'checked_in'
-      const nextStatus = action === 'check-in' ? 'checked_in' : 'checked_out'
-      if (reservation.status !== expectedStatus) {
-        return sendJson(response, 409, { error: `Only ${expectedStatus.replaceAll('_', ' ')} reservations can be ${action === 'check-in' ? 'checked in' : 'checked out'}.` })
-      }
-      const { data: updatedReservation, error: updateError } = await supabase.from('reservations')
-        .update({ status: nextStatus })
-        .eq('id', reservation.id)
-        .eq('status', expectedStatus)
-        .select('id')
-        .maybeSingle()
-      if (updateError) return sendJson(response, 409, { error: 'The reservation status could not be updated.' })
-      if (!updatedReservation) return sendJson(response, 409, { error: 'The reservation status changed. Refresh the reservations page and try again.' })
-      return sendJson(response, 200, { reservationId: reservation.id, status: nextStatus })
-    }
-
           image: savedFeature.image === legacyServiceFeatureImages[index] ? defaultFeature.image : savedFeature.image,
         }
       })
@@ -4030,7 +4352,7 @@ async function handleApiRequest(request, response) {
 
     if (method === 'GET' && url.pathname === '/api/public/testimonials') {
       if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', testimonials: [] })
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) return sendJson(response, 200, { mode: 'preview', testimonials: [] })
       const { data, error } = await supabase.from('hotel_reviews')
@@ -4050,7 +4372,7 @@ async function handleApiRequest(request, response) {
         return sendJson(response, 400, { error: 'Choose a weekly, monthly, or annual journal edition.' })
       }
       if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', posts: [] })
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) return sendJson(response, 200, { mode: 'preview', posts: [] })
       let query = supabase.from('hotel_news_posts')
@@ -4070,7 +4392,7 @@ async function handleApiRequest(request, response) {
     const publicNewsMatch = url.pathname.match(/^\/api\/public\/news\/([a-z0-9-]+)$/i)
     if (method === 'GET' && publicNewsMatch) {
       if (!supabase || !hotelId) return sendJson(response, 404, { error: 'This journal article is not available.' })
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) return sendJson(response, 404, { error: 'This journal article is not available.' })
       const { data, error } = await supabase.from('hotel_news_posts')
@@ -4093,7 +4415,7 @@ async function handleApiRequest(request, response) {
           page: { slug: 'faqs', ...publicEditorialPages.faqs },
         })
       }
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) {
         return sendJson(response, 200, {
@@ -4149,7 +4471,7 @@ async function handleApiRequest(request, response) {
 
     if (method === 'GET' && url.pathname === '/api/public/rooms') {
       if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', rooms: previewRooms })
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
       const { data, error } = await supabase
@@ -4175,7 +4497,7 @@ async function handleApiRequest(request, response) {
       if (!Number.isInteger(children) || children < 0 || children > 20) return sendJson(response, 400, { error: 'Child count must be between 0 and 20.' })
       if (!Number.isInteger(requestedRooms) || requestedRooms < 1 || requestedRooms > 10) return sendJson(response, 400, { error: 'Room count must be between 1 and 10.' })
       if (!supabase || !hotelId) return sendJson(response, 200, { mode: 'preview', liveAvailability: false, rooms: [] })
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
       const guestsPerRoom = Math.ceil((adults + children) / requestedRooms)
@@ -4218,14 +4540,15 @@ async function handleApiRequest(request, response) {
       if (validationError) return sendJson(response, 400, { error: validationError })
       const preferencesError = validateBookingPreferences(payload)
       if (preferencesError) return sendJson(response, 400, { error: preferencesError })
+      const enquiryType = payload.type ?? 'booking'
       const enquiryCategory = payload.enquiryCategory ?? (payload.roomSlug ? 'room' : 'general')
       const categoryLabel = enquiryCategoryLabels[enquiryCategory]
-      const enquiryMessage = payload.type === 'contact' && !payload.roomSlug
+      const enquiryMessage = enquiryType === 'contact' && !payload.roomSlug
         ? `${categoryLabel}\n\n${payload.message.trim()}`
         : payload.message.trim() || 'No special requests'
       if (enquiryMessage.length > 2000) return sendJson(response, 400, { error: 'Enquiry details must be 2,000 characters or fewer.' })
       if (!supabase || !hotelId) return sendJson(response, 503, { error: 'Enquiry submission is not configured. Please contact the hotel directly.' })
-      const { hotel, error: hotelError } = await loadPublishedHotel()
+      const { hotel, error: hotelError } = await loadPublishedHotel(hotelId)
       if (hotelError) return sendJson(response, 502, { error: 'Could not verify the public hotel profile.' })
       if (!hotel) return sendJson(response, 503, { error: 'The hotel public profile is not published.' })
 
@@ -4241,20 +4564,20 @@ async function handleApiRequest(request, response) {
         if (roomTypeError) return sendJson(response, 502, { error: 'Could not verify the selected room.' })
         const selectedRoom = (roomTypes || []).find((room) => slugify(room.name) === payload.roomSlug)
         if (selectedRoom) {
-          if (payload.type !== 'contact') {
+          if (enquiryType !== 'contact') {
             const totalGuests = Number(payload.adults ?? payload.guests ?? 1) + Number(payload.children ?? 0)
             const roomsRequested = Number(payload.rooms ?? 1)
             if (Math.ceil(totalGuests / roomsRequested) > selectedRoom.max_guests) return sendJson(response, 400, { error: 'The selected room does not support that number of guests across the requested rooms.' })
           }
           requestedRoomType = selectedRoom.name
-        } else if (payload.type !== 'contact') {
+        } else if (enquiryType !== 'contact') {
           return sendJson(response, 400, { error: 'The selected room is not available for enquiries.' })
         }
       }
 
       const { data, error } = await supabase.rpc('submit_public_hotel_enquiry', {
         p_hotel_id: hotelId,
-        p_enquiry_type: payload.type || 'booking',
+        p_enquiry_type: enquiryType,
         p_guest_name: payload.name.trim(),
         p_guest_email: payload.email.trim().toLowerCase(),
         p_guest_phone: (payload.phone || '').trim() || null,
@@ -4295,7 +4618,47 @@ async function handleApiRequest(request, response) {
       if (error) return sendJson(response, 502, { error: 'Could not save your enquiry. Please try again later.' })
       const savedEnquiry = Array.isArray(data) ? data[0] : null
       if (!savedEnquiry?.enquiry_id) return sendJson(response, 502, { error: 'Enquiry submission did not return a confirmation reference.' })
-      if (payload.type === 'contact' && payload.roomSlug) {
+      if (enquiryType === 'booking') {
+        let notification
+        try {
+          notification = await notifyServiceEnquiry({
+            enquiryId: savedEnquiry.enquiry_id,
+            targetHotelId: hotelId,
+            hotelName: hotel.name,
+            guestName: payload.name.trim(),
+            guestEmail: payload.email.trim().toLowerCase(),
+            guestPhone: payload.phone.trim(),
+            category: payload.roomSlug ? 'room' : 'general',
+            message: [
+              `Requested stay: ${payload.checkIn} to ${payload.checkOut}`,
+              `Guests: ${Number(payload.adults ?? payload.guests ?? 1)} adults, ${Number(payload.children ?? 0)} children`,
+              `Rooms requested: ${Number(payload.rooms ?? 1)}`,
+              `Guest message: ${payload.message.trim() || 'No special requests'}`,
+            ].join('\n'),
+          })
+        } catch (error) {
+          console.error('Booking enquiry staff notification failed:', error)
+          notification = { status: 'failed', error: 'Hotel staff could not be notified.' }
+        }
+        const acknowledgement = await acknowledgePublicEnquiry({
+          enquiryId: savedEnquiry.enquiry_id,
+          guestName: payload.name.trim(),
+          guestEmail: payload.email.trim().toLowerCase(),
+          hotelName: hotel.name,
+          enquiryType: 'booking',
+          category: categoryLabel,
+        })
+        await recordEnquiryDelivery(savedEnquiry.enquiry_id, notification, acknowledgement)
+        return sendJson(response, 202, {
+          received: true,
+          enquiryId: savedEnquiry.enquiry_id,
+          leadId: savedEnquiry.lead_id,
+          createdAt: savedEnquiry.created_at,
+          notificationStatus: notification.status,
+          acknowledgementStatus: acknowledgement.status,
+        })
+      }
+      if (enquiryType === 'contact' && payload.roomSlug) {
         let notification
         try {
           notification = await notifyRoomEnquiry({
@@ -4312,28 +4675,25 @@ async function handleApiRequest(request, response) {
           console.error('Room enquiry staff notification failed:', error)
           notification = { status: 'failed', error: 'Hotel staff could not be notified.' }
         }
-        try {
-          const { error: notificationUpdateError } = await supabase.from('public_hotel_enquiries')
-            .update({
-              notification_status: notification.status,
-              notification_error: notification.error,
-            })
-            .eq('id', savedEnquiry.enquiry_id)
-          if (notificationUpdateError) throw notificationUpdateError
-        } catch (error) {
-          console.error('Could not persist room enquiry notification status:', error)
-          notification.status = 'failed'
-          notification.error = 'Could not confirm hotel staff notification status.'
-        }
+        const acknowledgement = await acknowledgePublicEnquiry({
+          enquiryId: savedEnquiry.enquiry_id,
+          guestName: payload.name.trim(),
+          guestEmail: payload.email.trim().toLowerCase(),
+          hotelName: hotel.name,
+          enquiryType: 'contact',
+          category: categoryLabel,
+        })
+        await recordEnquiryDelivery(savedEnquiry.enquiry_id, notification, acknowledgement)
         return sendJson(response, 202, {
           received: true,
           enquiryId: savedEnquiry.enquiry_id,
           leadId: savedEnquiry.lead_id,
           createdAt: savedEnquiry.created_at,
           notificationStatus: notification.status,
+          acknowledgementStatus: acknowledgement.status,
         })
       }
-      if (payload.type === 'contact') {
+      if (enquiryType === 'contact') {
         let notification
         try {
           notification = await notifyServiceEnquiry({
@@ -4350,25 +4710,22 @@ async function handleApiRequest(request, response) {
           console.error('Public service enquiry staff notification failed:', error)
           notification = { status: 'failed', error: 'Hotel staff could not be notified.' }
         }
-        try {
-          const { error: notificationUpdateError } = await supabase.from('public_hotel_enquiries')
-            .update({
-              notification_status: notification.status,
-              notification_error: notification.error,
-            })
-            .eq('id', savedEnquiry.enquiry_id)
-          if (notificationUpdateError) throw notificationUpdateError
-        } catch (error) {
-          console.error('Could not persist public enquiry notification status:', error)
-          notification.status = 'failed'
-          notification.error = 'Could not confirm hotel staff notification status.'
-        }
+        const acknowledgement = await acknowledgePublicEnquiry({
+          enquiryId: savedEnquiry.enquiry_id,
+          guestName: payload.name.trim(),
+          guestEmail: payload.email.trim().toLowerCase(),
+          hotelName: hotel.name,
+          enquiryType: 'contact',
+          category: categoryLabel,
+        })
+        await recordEnquiryDelivery(savedEnquiry.enquiry_id, notification, acknowledgement)
         return sendJson(response, 202, {
           received: true,
           enquiryId: savedEnquiry.enquiry_id,
           leadId: savedEnquiry.lead_id,
           createdAt: savedEnquiry.created_at,
           notificationStatus: notification.status,
+          acknowledgementStatus: acknowledgement.status,
         })
       }
       return sendJson(response, 201, { received: true, enquiryId: savedEnquiry.enquiry_id, leadId: savedEnquiry.lead_id, createdAt: savedEnquiry.created_at })
@@ -4389,11 +4746,11 @@ export function createApiServer() {
 }
 
 export async function publishDueNews(now = new Date()) {
-  if (!supabase || !hotelId) return 0
+  if (!supabase || !configuredHotelId) return 0
   const timestamp = now.toISOString()
   const { data, error } = await supabase.from('hotel_news_posts')
     .update({ status: 'published', published_at: timestamp, updated_at: timestamp })
-    .eq('hotel_id', hotelId)
+    .eq('hotel_id', configuredHotelId)
     .eq('status', 'scheduled')
     .lte('publish_at', timestamp)
     .select('id')

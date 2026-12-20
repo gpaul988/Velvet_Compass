@@ -3,7 +3,30 @@ import type { GuestPortalPage } from './GuestPortalModules'
 
 vi.mock('../lib/supabase', () => ({ supabase: null }))
 
-import { guestPortalModules } from './GuestPortalModules'
+import { guestPortalModules, guestRequestStatusLabel } from './GuestPortalModules'
+
+describe('guest request workflow labels', () => {
+  it('uses clear guest-facing labels for every workflow state', () => {
+    const labels = {
+      new: 'Submitted',
+      accepted: 'Acknowledged',
+      assigned: 'Assigned',
+      in_progress: 'In Progress',
+      completed: 'Completed',
+      confirmed_by_guest: 'Confirmed by Guest',
+      closed: 'Closed',
+      on_hold: 'On Hold',
+      escalated: 'Escalated',
+      rescheduled: 'Rescheduled',
+      cancelled: 'Cancelled',
+      rejected: 'Rejected',
+    }
+
+    for (const [status, label] of Object.entries(labels)) {
+      expect(guestRequestStatusLabel(status)).toBe(label)
+    }
+  })
+})
 
 describe('guest portal navigation modules', () => {
   it('provides a dedicated route and icon for every requested guest module', () => {

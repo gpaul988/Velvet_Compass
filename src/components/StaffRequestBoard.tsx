@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import type { Session } from '@supabase/supabase-js'
 import { BellRing, CalendarDays, ChevronDown, Clock3, List, MessageCircle, Plus, Search, ShieldAlert, Volume2, VolumeX } from 'lucide-react'
 
-type RequestStatus = 'new' | 'accepted' | 'assigned' | 'in_progress' | 'on_hold' | 'completed' | 'cancelled'
-type RequestAction = 'acknowledge' | 'assign' | 'start' | 'hold' | 'complete' | 'escalate' | 'cancel' | 'note' | 'handover' | 'folio_charge'
+type RequestStatus = 'new' | 'accepted' | 'assigned' | 'in_progress' | 'on_hold' | 'escalated' | 'rescheduled' | 'completed' | 'confirmed_by_guest' | 'rejected' | 'cancelled' | 'closed'
+type RequestAction = 'acknowledge' | 'assign' | 'start' | 'hold' | 'complete' | 'close' | 'reject' | 'reschedule' | 'escalate' | 'cancel' | 'note' | 'handover' | 'notifications_read' | 'folio_charge'
 type RequestNote = { id: string; author_name: string; body: string; created_at: string }
 type StaffRequest = {
   id: string
@@ -32,6 +32,11 @@ type StaffRequest = {
   approval_required: boolean
   hold_reason: string | null
   completion_notes: string | null
+  cancellation_reason: string | null
+  rejection_reason: string | null
+  alternative_offer: string | null
+  reschedule_reason: string | null
+  confirmed_at: string | null
   completion_photo_url: string | null
   charge_amount: number | null
   charge_currency: string | null
@@ -44,25 +49,37 @@ type StaffRequest = {
 }
 type StaffOption = { id: string; name: string; department: string }
 type HandoverNote = { id: string; department: string; author_name: string; shift_label: string; body: string; created_at: string }
-type BoardResponse = { requests?: StaffRequest[]; staff?: StaffOption[]; handovers?: HandoverNote[]; currency?: string; folioPostingConfigured?: boolean; error?: string }
+type StaffNotification = { id: string; service_request_id: string; title: string; body: string; read_at: string | null; created_at: string }
+type BoardResponse = { requests?: StaffRequest[]; staff?: StaffOption[]; handovers?: HandoverNote[]; notifications?: StaffNotification[]; currency?: string; folioPostingConfigured?: boolean; error?: string }
 type BoardView = 'board' | 'list' | 'calendar'
-type CardAction = 'hold' | 'complete' | 'escalate' | 'cancel' | 'note' | 'folio_charge' | 'reply'
+type CardAction = 'hold' | 'complete' | 'reject' | 'reschedule' | 'escalate' | 'cancel' | 'note' | 'folio_charge' | 'reply'
 
 const columns: { status: RequestStatus; label: string }[] = [
-  { status: 'new', label: 'New' },
+  { status: 'new', label: 'Submitted' },
   { status: 'accepted', label: 'Acknowledged' },
   { status: 'assigned', label: 'Assigned' },
   { status: 'in_progress', label: 'In Progress' },
   { status: 'on_hold', label: 'On Hold' },
+  { status: 'escalated', label: 'Escalated' },
+  { status: 'rescheduled', label: 'Rescheduled' },
   { status: 'completed', label: 'Completed' },
+  { status: 'confirmed_by_guest', label: 'Guest Confirmed' },
+  { status: 'rejected', label: 'Rejected' },
+  { status: 'cancelled', label: 'Cancelled' },
+  { status: 'closed', label: 'Closed' },
 ]
 
 function requestStatusLabel(status: RequestStatus) {
-  return columns.find((column) => column.status === status)?.label ?? 'Cancelled'
+  return columns.find((column) => column.status === status)?.label ?? status.replaceAll('_', ' ')
 }
 
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
+}
+
+function formatLocalDateTime(value: string | number) {
+  const date = new Date(value)
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 }
 
 function formatDue(value: string | null, now: number) {
@@ -103,6 +120,7 @@ export function StaffRequestBoard({
   const [requests, setRequests] = useState<StaffRequest[]>([])
   const [staff, setStaff] = useState<StaffOption[]>([])
   const [handovers, setHandovers] = useState<HandoverNote[]>([])
+  const [notifications, setNotifications] = useState<StaffNotification[]>([])
   const [currency, setCurrency] = useState('USD')
   const [folioPostingConfigured, setFolioPostingConfigured] = useState(false)
   const [view, setView] = useState<BoardView>('board')
@@ -122,6 +140,7 @@ export function StaffRequestBoard({
   const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('staff-request-sound') === 'on')
   const [handoverOpen, setHandoverOpen] = useState(false)
   const priorRequestIds = useRef<Set<string> | null>(null)
+  const priorNotificationIds = useRef<Set<string> | null>(null)
   const soundingRef = useRef(soundEnabled)
 
   const headers = useMemo(() => ({
@@ -138,11 +157,12 @@ export function StaffRequestBoard({
       const result = await response.json() as BoardResponse
       if (!response.ok) throw new Error(result.error || 'Could not load the department request board.')
       const next = result.requests ?? []
+      const nextNotifications = result.notifications ?? []
       const knownIds = priorRequestIds.current
-      if (knownIds && soundingRef.current) {
-        const urgentArrival = next.some((request) => !knownIds.has(request.id)
-          && (request.status === 'new' || request.priority === 'urgent' || request.priority === 'emergency'))
-        if (urgentArrival) {
+      const knownNotificationIds = priorNotificationIds.current
+      if (soundingRef.current && ((knownIds && next.some((request) => !knownIds.has(request.id)
+        && (request.status === 'new' || request.priority === 'urgent' || request.priority === 'emergency')))
+        || (knownNotificationIds && nextNotifications.some((notification) => !knownNotificationIds.has(notification.id))))) {
           try {
             const AudioContextClass = window.AudioContext
             const context = new AudioContextClass()
@@ -159,14 +179,15 @@ export function StaffRequestBoard({
             oscillator.stop(context.currentTime + 0.36)
             void context.close()
           } catch (soundError) {
-            console.warn('A new request arrived, but the browser could not play an alert sound.', soundError)
+            console.warn('A request update arrived, but the browser could not play an alert sound.', soundError)
           }
-        }
       }
       priorRequestIds.current = new Set(next.map((request) => request.id))
+      priorNotificationIds.current = new Set(nextNotifications.map((notification) => notification.id))
       setRequests(next)
       setStaff(result.staff ?? [])
       setHandovers(result.handovers ?? [])
+      setNotifications(nextNotifications)
       setCurrency(result.currency || 'USD')
       setFolioPostingConfigured(Boolean(result.folioPostingConfigured))
       setError('')
@@ -206,13 +227,13 @@ export function StaffRequestBoard({
     if (dateFilter && ![request.requested_for, request.created_at].some((value) => value?.slice(0, 10) === dateFilter)) return false
     return true
   })
-  const openRequests = requests.filter((request) => !['completed', 'cancelled'].includes(request.status))
+  const openRequests = requests.filter((request) => !['completed', 'rejected', 'cancelled', 'closed'].includes(request.status))
   const overdueRequests = openRequests.filter((request) => request.sla_due_at && Date.parse(request.sla_due_at) < clock)
   const satisfaction = requests.map((request) => request.guest_rating).filter((rating): rating is number => typeof rating === 'number')
   const departmentLoad = [...new Set(requests.map((request) => request.department))].map((code) => ({
     department: code,
-    open: requests.filter((request) => request.department === code && !['completed', 'cancelled'].includes(request.status)).length,
-    overdue: requests.filter((request) => request.department === code && !['completed', 'cancelled'].includes(request.status)
+    open: requests.filter((request) => request.department === code && !['completed', 'rejected', 'cancelled', 'closed'].includes(request.status)).length,
+    overdue: requests.filter((request) => request.department === code && !['completed', 'rejected', 'cancelled', 'closed'].includes(request.status)
       && request.sla_due_at && Date.parse(request.sla_due_at) < clock).length,
   })).sort((left, right) => right.open - left.open)
 
@@ -229,7 +250,8 @@ export function StaffRequestBoard({
       const result = await response.json() as { error?: string; handover?: HandoverNote }
       if (!response.ok) throw new Error(result.error || 'Could not complete the request action.')
       if (result.handover) setHandovers((current) => [result.handover!, ...current])
-      setNotice(action === 'folio_charge' ? 'PMS confirmed the guest folio charge.' : 'Request updated.')
+      setNotice(action === 'folio_charge' ? 'PMS confirmed the guest folio charge.' : action === 'notifications_read' ? 'Request notifications marked as read.' : 'Request updated.')
+      if (action === 'notifications_read') setNotifications((current) => current.map((notification) => ({ ...notification, read_at: notification.read_at || new Date().toISOString() })))
       setCardAction(null)
       await loadBoard()
     } catch (actionError) {
@@ -256,6 +278,14 @@ export function StaffRequestBoard({
         })
       } else if (action === 'note') {
         await sendAction(request.id, 'note', { body: String(formData.get('body') || '') })
+      } else if (action === 'reject') {
+        await sendAction(request.id, 'reject', {
+          reason: String(formData.get('reason') || ''),
+          alternativeOffer: String(formData.get('alternativeOffer') || ''),
+        })
+      } else if (action === 'reschedule') {
+        const requestedFor = new Date(String(formData.get('requestedFor') || '')).toISOString()
+        await sendAction(request.id, 'reschedule', { requestedFor, reason: String(formData.get('reason') || '') })
       } else if (action === 'reply') {
         setBusy(true)
         setError('')
@@ -299,6 +329,16 @@ export function StaffRequestBoard({
         <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Confirm'}</button>
       </form>
     }
+    if (cardAction === 'reject') return <form className="staff-request-action-form" onSubmit={(event) => void submitForm(event, request, cardAction)}>
+      <label>Why can’t the hotel fulfil this request?<textarea name="reason" required minLength={3} maxLength={1000} /></label>
+      <label>Alternative offered to the guest<textarea name="alternativeOffer" required minLength={3} maxLength={1000} /></label>
+      <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Reject and notify guest'}</button>
+    </form>
+    if (cardAction === 'reschedule') return <form className="staff-request-action-form" onSubmit={(event) => void submitForm(event, request, cardAction)}>
+      <label>New service time<input name="requestedFor" type="datetime-local" required min={formatLocalDateTime(Date.now() + 60_000)} defaultValue={request.requested_for && request.requested_for !== 'ASAP' ? formatLocalDateTime(request.requested_for) : ''} /></label>
+      <label>Reason for rescheduling<textarea name="reason" required minLength={3} maxLength={1000} /></label>
+      <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Reschedule and notify guest'}</button>
+    </form>
     if (cardAction === 'complete') return <form className="staff-request-action-form" onSubmit={(event) => void submitForm(event, request, cardAction)}>
       <label>Completion notes<textarea name="notes" maxLength={2000} placeholder="Summarize what was completed for the guest." /></label>
       <label>Photo proof<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" /></label>
@@ -318,7 +358,7 @@ export function StaffRequestBoard({
 
   function renderCard(request: StaffRequest) {
     const overdue = request.sla_due_at && Date.parse(request.sla_due_at) < clock && !['completed', 'cancelled'].includes(request.status)
-    const canAct = canManage && !['completed', 'cancelled'].includes(request.status)
+    const canAct = canManage && !['completed', 'confirmed_by_guest', 'rejected', 'cancelled', 'closed'].includes(request.status)
     const actionOpen = expandedId === request.id
     return <article className={`staff-request-card ${overdue ? 'is-overdue' : ''}`} key={request.id}>
       <div className="staff-request-card-heading">
@@ -334,21 +374,25 @@ export function StaffRequestBoard({
       <div className="staff-request-assignee"><span>Assigned to</span><strong>{request.assignee_name || 'Unassigned'}</strong></div>
       {request.approval_required && <p className="staff-request-warning"><ShieldAlert size={14} /> Hotel approval is required.</p>}
       {request.hold_reason && <p className="staff-request-warning">On hold: {request.hold_reason}</p>}
+      {request.reschedule_reason && <p className="staff-request-warning">Rescheduled: {request.reschedule_reason}</p>}
+      {request.rejection_reason && <p className="staff-request-warning">Rejected: {request.rejection_reason}{request.alternative_offer ? ` · Alternative: ${request.alternative_offer}` : ''}</p>}
+      {request.cancellation_reason && <p className="staff-request-warning">Cancellation: {request.cancellation_reason}</p>}
       {request.completion_notes && <p className="staff-request-details"><strong>Completion:</strong> {request.completion_notes}</p>}
       {request.completion_photo_url && <a className="staff-request-photo" href={request.completion_photo_url} target="_blank" rel="noreferrer">View completion photo</a>}
       {!!request.attachments?.length && <div className="staff-request-attachments">{request.attachments.map((src, index) => <a href={src} target="_blank" rel="noreferrer" key={src}>Guest attachment {index + 1}</a>)}</div>}
       {request.guest_rating && <p className="staff-request-rating">Guest rating: {'★'.repeat(request.guest_rating)}{'☆'.repeat(5 - request.guest_rating)}{request.guest_feedback ? ` · ${request.guest_feedback}` : ''}</p>}
       <div className="staff-request-actions">
         {canAct && request.status === 'new' && <button type="button" className="button button-outline" disabled={busy} onClick={() => void sendAction(request.id, 'acknowledge')}>Acknowledge</button>}
-        {canAct && ['new', 'accepted', 'assigned'].includes(request.status) && <label className="staff-request-assign"><span>Assign</span><select value={request.assigned_to || ''} disabled={busy} onChange={(event) => void sendAction(request.id, 'assign', { assignedTo: event.target.value || null })}><option value="">Unassigned</option>{staff.filter((member) => member.department === request.department).map((member) => <option value={member.id} key={member.id}>{member.name}</option>)}</select></label>}
-        {canAct && ['accepted', 'assigned', 'on_hold'].includes(request.status) && <button type="button" className="button button-outline" disabled={busy} onClick={() => void sendAction(request.id, 'start')}>{request.status === 'on_hold' ? 'Resume work' : 'Start work'}</button>}
+        {canAct && ['accepted', 'assigned', 'on_hold', 'rescheduled', 'escalated'].includes(request.status) && <label className="staff-request-assign"><span>Assign</span><select value={request.assigned_to || ''} disabled={busy} onChange={(event) => void sendAction(request.id, 'assign', { assignedTo: event.target.value || null })}><option value="">Unassigned</option>{staff.filter((member) => member.department === request.department).map((member) => <option value={member.id} key={member.id}>{member.name}</option>)}</select></label>}
+        {canAct && ['assigned', 'on_hold', 'rescheduled', 'escalated'].includes(request.status) && request.assigned_to && <button type="button" className="button button-outline" disabled={busy} onClick={() => void sendAction(request.id, 'start')}>{request.status === 'on_hold' ? 'Resume work' : 'Start work'}</button>}
+        {canManage && request.status === 'confirmed_by_guest' && <button type="button" className="button button-primary" disabled={busy} onClick={() => void sendAction(request.id, 'close')}>Close confirmed request</button>}
         {canAct && <button type="button" className="staff-request-more" aria-expanded={actionOpen} onClick={() => setExpandedId(actionOpen ? '' : request.id)}><ChevronDown size={15} /> Actions</button>}
         {request.status === 'completed' && canManage && !request.charge_posted_to_folio && <button type="button" className="button button-outline" onClick={() => { setExpandedId(request.id); setCardAction('folio_charge') }}>Post charge</button>}
         {request.charge_posted_to_folio && <span className="staff-request-posted">Folio charge posted{request.folio_posting_reference ? ` · ${request.folio_posting_reference}` : ''}</span>}
       </div>
       {actionOpen && <>
         <div className="staff-request-secondary-actions">
-          {canAct && <><button type="button" onClick={() => setCardAction('hold')}>Put on hold</button><button type="button" onClick={() => setCardAction('complete')}>Complete</button><button type="button" onClick={() => setCardAction('escalate')}>Escalate</button><button type="button" onClick={() => setCardAction('cancel')}>Cancel</button></>}
+          {canAct && <><button type="button" onClick={() => setCardAction('hold')}>Put on hold</button>{request.status === 'in_progress' && <button type="button" onClick={() => setCardAction('complete')}>Complete</button>}<button type="button" onClick={() => setCardAction('reschedule')}>Reschedule</button><button type="button" onClick={() => setCardAction('reject')}>Reject</button><button type="button" onClick={() => setCardAction('escalate')}>Escalate</button><button type="button" onClick={() => setCardAction('cancel')}>Cancel</button></>}
           <button type="button" onClick={() => setCardAction('note')}>Internal note</button><button type="button" onClick={() => setCardAction('reply')}><MessageCircle size={13} /> Quick reply</button>
         </div>
         {request.internal_notes?.length > 0 && <ol className="staff-request-notes">{request.internal_notes.map((note) => <li key={note.id}><strong>{note.author_name}</strong><span>{note.body}</span><time>{new Date(note.created_at).toLocaleString()}</time></li>)}</ol>}
@@ -367,9 +411,17 @@ export function StaffRequestBoard({
         <button type="button" className="button button-outline" onClick={() => void loadBoard(true)}><BellRing size={15} /> Refresh</button>
       </div>
     </header>
-    <p className="staff-request-live-note">New items refresh every 20 seconds. Enable sound to hear an alert for new or urgent requests.</p>
+    <p className="staff-request-live-note">Requests and status notifications refresh every 20 seconds. Enable sound to hear alerts for new or changed requests.</p>
     {error && <div className="inline-error" role="alert">{error}</div>}
     {notice && <p className="staff-request-notice" role="status">{notice}</p>}
+    {notifications.length > 0 && <section className="staff-request-notifications" aria-label="Recent request notifications">
+      <header><strong>Request updates</strong><span>{notifications.filter((notification) => !notification.read_at).length} unread</span>
+        {notifications.some((notification) => !notification.read_at) && <button type="button" onClick={() => void sendAction('', 'notifications_read')} disabled={busy}>Mark read</button>}
+      </header>
+      {notifications.slice(0, 5).map((notification) => <article key={notification.id} className={!notification.read_at ? 'is-unread' : ''}>
+        <BellRing size={14} /><span><strong>{notification.title}</strong><small>{notification.body}</small><time>{new Date(notification.created_at).toLocaleString()}</time></span>
+      </article>)}
+    </section>}
     {handoverOpen && <form className="staff-request-handover" onSubmit={(event) => void submitHandover(event)}>
       <label>Shift<select name="shiftLabel" required defaultValue=""><option value="" disabled>Choose shift</option><option>Morning</option><option>Evening</option><option>Night</option><option>Custom handover</option></select></label>
       {canOverseeAll && <label>Department<select name="department" required defaultValue={department || ''}><option value="" disabled>Choose department</option>{[...new Set(staff.map((member) => member.department))].map((code) => <option value={code} key={code}>{code.replaceAll('_', ' ')}</option>)}</select></label>}
@@ -386,7 +438,7 @@ export function StaffRequestBoard({
     {canOverseeAll && <section className="staff-request-department-load"><div><h3>Department overview</h3><span>{departmentLoad.length} active departments</span></div>{departmentLoad.map((item) => <article key={item.department}><strong>{item.department.replaceAll('_', ' ')}</strong><span>{item.open} open</span>{item.overdue > 0 && <em>{item.overdue} overdue</em>}</article>)}</section>}
     <div className="staff-request-filter-bar">
       <label className="staff-request-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search guest, room, reference…" /></label>
-      <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.currentTarget.value)}><option value="">All statuses</option>{columns.map((column) => <option value={column.status} key={column.status}>{column.label}</option>)}<option value="cancelled">Cancelled</option></select>
+      <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.currentTarget.value)}><option value="">All statuses</option>{columns.map((column) => <option value={column.status} key={column.status}>{column.label}</option>)}</select>
       <select aria-label="Filter by priority" value={priorityFilter} onChange={(event) => setPriorityFilter(event.currentTarget.value)}><option value="">All priorities</option>{['low', 'normal', 'high', 'urgent', 'emergency'].map((value) => <option key={value}>{value}</option>)}</select>
       <select aria-label="Filter by floor" value={floorFilter} onChange={(event) => setFloorFilter(event.currentTarget.value)}><option value="">All floors</option>{floorOptions.map((floor) => <option key={floor}>{floor}</option>)}</select>
       <select aria-label="Filter by assignee" value={assigneeFilter} onChange={(event) => setAssigneeFilter(event.currentTarget.value)}><option value="">All assignees</option><option value="unassigned">Unassigned</option>{staff.map((member) => <option value={member.id} key={member.id}>{member.name}</option>)}</select>

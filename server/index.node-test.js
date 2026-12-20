@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 
 process.env.NODE_ENV = 'test'
-const { canAccessGuestChats, canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewDepartmentPublicEnquiries, canViewGuestRecords, canViewHotelReviews, createApiServer, formatGuestServiceRequest, guestServiceRequestFields, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestChatMessage, validateGuestReview, validateGuestServiceRequest, validateGuestRequestRoutingRules, validateStaffServiceRequestAction, validateHotelNewsArticle } = await import('./index.js')
+const { canAccessGuestChats, canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canTransitionServiceRequestStatus, canViewDepartmentPublicEnquiries, canViewGuestRecords, canViewHotelReviews, createApiServer, formatGuestServiceRequest, guestServiceRequestFields, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestChatMessage, validateGuestReview, validateGuestServiceRequest, validateGuestRequestRoutingRules, validateStaffServiceRequestAction, validateHotelNewsArticle } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -52,6 +52,9 @@ test('guest stay and front-desk status APIs fail clearly when Supabase is not co
   assert.equal(staffChatResponse.status, 503)
   assert.match((await staffChatResponse.json()).error, /not configured/i)
 
+  const routingResponse = await fetch(`${baseUrl}/api/staff/request-routing?hotelId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`)
+  assert.equal(routingResponse.status, 503)
+  assert.match((await routingResponse.json()).error, /not configured/i)
 
   const staffRequestsResponse = await fetch(`${baseUrl}/api/staff/service-requests?hotelId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`)
   assert.equal(staffRequestsResponse.status, 503)
@@ -71,6 +74,16 @@ test('guest record access is limited to leadership and authorized reservations s
   assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'housekeeping', permissions: ['reservations.view'] }), false)
   assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'guest_services', permissions: [] }), false)
   assert.equal(canViewGuestRecords({ access_level: 'department_staff', department: 'guest_services' }), false)
+})
+
+test('department public enquiries are visible only to leaders and authorized department members', () => {
+  assert.equal(canViewDepartmentPublicEnquiries({ access_level: 'general_manager' }), true)
+  assert.equal(canViewDepartmentPublicEnquiries({ access_level: 'managing_director' }), true)
+  assert.equal(canViewDepartmentPublicEnquiries({ access_level: 'department_manager', department: 'food_beverage' }), true)
+  assert.equal(canViewDepartmentPublicEnquiries({ access_level: 'department_staff', department: 'human_resources', permissions: ['enquiries.view'] }), true)
+  assert.equal(canViewDepartmentPublicEnquiries({ access_level: 'department_staff', department: 'guest_services', permissions: ['reservations.view'] }), true)
+  assert.equal(canViewDepartmentPublicEnquiries({ access_level: 'department_staff', department: 'housekeeping', permissions: ['reservations.view'] }), false)
+  assert.equal(canViewDepartmentPublicEnquiries({ access_level: 'department_staff', department: null, permissions: ['enquiries.view'] }), false)
 })
 
 test('guest reviews accept only completed-stay submissions and Guest Services moderation roles', () => {
@@ -95,6 +108,7 @@ test('guest reviews accept only completed-stay submissions and Guest Services mo
   assert.equal(canModerateHotelReviews({ access_level: 'department_staff', department: 'housekeeping', permissions: ['reviews.manage'] }), false)
   assert.equal(canViewHotelReviews({ access_level: 'department_staff', department: 'guest_services', permissions: [] }), false)
 })
+
 test('guest service requests validate reservation-scoped guest-facing requests', () => {
   const validRequest = {
     reservationId: '4a9e3f67-a0d4-4f34-996f-7c74d70514ce',
@@ -145,7 +159,8 @@ test('guest request responses include guest-safe unified fields but no staff not
     'category', 'sub_category', 'items', 'attachment_paths', 'priority',
     'requested_for', 'status', 'assigned_department', 'assigned_employee_id',
     'sla_due_at', 'created_at', 'acknowledged_at', 'started_at', 'completed_at',
-    'closed_at', 'guest_rating', 'guest_feedback', 'charge_amount',
+    'assigned_at', 'on_hold_at', 'escalated_at', 'rescheduled_at', 'rejected_at',
+    'cancelled_at', 'closed_at', 'escalation_reason', 'guest_rating', 'guest_feedback', 'charge_amount',
     'charge_currency', 'charge_posted_to_folio', 'board_name',
     'guest_routing_message', 'approval_required', 'parent_request_id',
   ]) {
@@ -161,7 +176,7 @@ test('guest request responses include guest-safe unified fields but no staff not
     internal_notes: ['not for guests'],
     audit_log: [{ actor_id: 'staff-id' }],
   }, ['https://signed.example/attachment'])
-  for (const field of ['reference_number', 'booking_id', 'guest_id', 'room_number', 'property_id', 'category', 'sub_category', 'items', 'attachments', 'priority', 'requested_for', 'status', 'assigned_department', 'assigned_employee_id', 'sla_due_at', 'created_at', 'acknowledged_at', 'started_at', 'completed_at', 'closed_at', 'guest_rating', 'guest_feedback', 'charge_amount', 'charge_currency', 'charge_posted_to_folio', 'board_name', 'guest_routing_message', 'approval_required', 'parent_request_id']) {
+  for (const field of ['reference_number', 'booking_id', 'guest_id', 'room_number', 'property_id', 'category', 'sub_category', 'items', 'attachments', 'priority', 'requested_for', 'status', 'assigned_department', 'assigned_employee_id', 'sla_due_at', 'created_at', 'acknowledged_at', 'assigned_at', 'started_at', 'on_hold_at', 'escalated_at', 'escalation_reason', 'rescheduled_at', 'rejected_at', 'cancelled_at', 'completed_at', 'closed_at', 'guest_rating', 'guest_feedback', 'charge_amount', 'charge_currency', 'charge_posted_to_folio', 'board_name', 'guest_routing_message', 'approval_required', 'parent_request_id']) {
     assert.ok(Object.hasOwn(formatted, field), `guest request response should include ${field}`)
   }
   assert.equal(formatted.requested_for, 'ASAP')
@@ -218,6 +233,45 @@ test('guest routing rules validate match criteria, destinations, and a single fa
   assert.match(validateGuestRequestRoutingRules([{ ...baseRule, guest_tiers: ['celebrity'] }, fallbackRule]), /guest tiers/i)
 })
 
+test('staff request actions validate assignees, reasons, notes, proof photos, and folio charges', () => {
+  assert.equal(validateStaffServiceRequestAction({ action: 'acknowledge' }), null)
+  assert.equal(validateStaffServiceRequestAction({ action: 'assign', assignedTo: null }), null)
+  assert.match(validateStaffServiceRequestAction({ action: 'assign', assignedTo: 'not-a-uuid' }), /active team member/i)
+  assert.match(validateStaffServiceRequestAction({ action: 'hold', reason: ' ' }), /reason/i)
+  assert.equal(validateStaffServiceRequestAction({ action: 'hold', reason: 'Waiting for a replacement part.' }), null)
+  assert.match(validateStaffServiceRequestAction({ action: 'hold', reason: 'x'.repeat(501) }), /reason/i)
+  assert.match(validateStaffServiceRequestAction({ action: 'note', body: '' }), /internal notes/i)
+  assert.equal(validateStaffServiceRequestAction({ action: 'complete', notes: 'Repaired and tested.' }), null)
+  assert.match(validateStaffServiceRequestAction({ action: 'complete', photo: { contentType: 'text/plain', data: 'abc' } }), /supported photo/i)
+  assert.equal(validateStaffServiceRequestAction({ action: 'handover', shiftLabel: 'Night', body: 'Room 214 needs a follow-up.' }), null)
+  assert.match(validateStaffServiceRequestAction({ action: 'folio_charge', amount: 25, currency: 'usd', description: 'Laundry' }), /currency/i)
+  assert.equal(validateStaffServiceRequestAction({ action: 'folio_charge', amount: 25, currency: 'USD', description: 'Laundry' }), null)
+  assert.match(validateStaffServiceRequestAction({ action: 'reject', reason: 'Unavailable', alternativeOffer: '' }), /alternative offer/i)
+  assert.match(validateStaffServiceRequestAction({ action: 'reschedule', requestedFor: 'not-a-date', reason: 'Staffing issue' }), /future date/i)
+  assert.equal(validateStaffServiceRequestAction({ action: 'reject', reason: 'Unavailable', alternativeOffer: 'Tomorrow at 10 AM' }), null)
+  assert.equal(validateStaffServiceRequestAction({ action: 'reschedule', requestedFor: new Date(Date.now() + 60_000).toISOString(), reason: 'Room access is delayed.' }), null)
+})
+
+test('service request workflow permits only the defined state transitions', () => {
+  assert.equal(canTransitionServiceRequestStatus('new', 'accepted'), true)
+  assert.equal(canTransitionServiceRequestStatus('accepted', 'assigned'), true)
+  assert.equal(canTransitionServiceRequestStatus('new', 'assigned'), false)
+  assert.equal(canTransitionServiceRequestStatus('accepted', 'in_progress'), false)
+  assert.equal(canTransitionServiceRequestStatus('assigned', 'in_progress'), true)
+  assert.equal(canTransitionServiceRequestStatus('in_progress', 'completed'), true)
+  assert.equal(canTransitionServiceRequestStatus('completed', 'confirmed_by_guest'), true)
+  assert.equal(canTransitionServiceRequestStatus('confirmed_by_guest', 'closed'), true)
+  assert.equal(canTransitionServiceRequestStatus('new', 'escalated'), true)
+  assert.equal(canTransitionServiceRequestStatus('escalated', 'assigned'), true)
+  assert.equal(canTransitionServiceRequestStatus('escalated', 'completed'), false)
+  assert.equal(canTransitionServiceRequestStatus('in_progress', 'on_hold'), true)
+  assert.equal(canTransitionServiceRequestStatus('rescheduled', 'cancelled'), true)
+  assert.equal(canTransitionServiceRequestStatus('new', 'completed'), false)
+  assert.equal(canTransitionServiceRequestStatus('completed', 'closed'), false)
+  assert.equal(canTransitionServiceRequestStatus('rejected', 'closed'), false)
+  assert.equal(canTransitionServiceRequestStatus('closed', 'in_progress'), false)
+})
+
 test('guest chat messages validate size and department-scoped staff access', () => {
   assert.equal(validateGuestChatMessage({ message: 'Please arrange a late dinner.' }), null)
   assert.equal(validateGuestChatMessage({ message: '', attachmentPaths: ['4a9e3f67-a0d4-4f34-996f-7c74d70514ce/4a9e3f67-a0d4-4f34-996f-7c74d70514ce/4a9e3f67-a0d4-4f34-996f-7c74d70514ce'] }), null)
@@ -232,21 +286,6 @@ test('guest chat messages validate size and department-scoped staff access', () 
   assert.equal(canAccessGuestChats({ access_level: 'department_staff', department: 'housekeeping' }, 'accounts'), false)
   assert.equal(canAccessGuestChats({ access_level: 'department_staff', department: 'human_resources' }, 'human_resources'), false)
   assert.equal(canAccessGuestChats(null, 'guest_services'), false)
-test('staff request actions validate assignees, reasons, notes, proof photos, and folio charges', () => {
-  assert.equal(validateStaffServiceRequestAction({ action: 'acknowledge' }), null)
-  assert.equal(validateStaffServiceRequestAction({ action: 'assign', assignedTo: null }), null)
-  assert.match(validateStaffServiceRequestAction({ action: 'assign', assignedTo: 'not-a-uuid' }), /active team member/i)
-  assert.match(validateStaffServiceRequestAction({ action: 'hold', reason: ' ' }), /reason/i)
-  assert.equal(validateStaffServiceRequestAction({ action: 'hold', reason: 'Waiting for a replacement part.' }), null)
-  assert.match(validateStaffServiceRequestAction({ action: 'hold', reason: 'x'.repeat(501) }), /reason/i)
-  assert.match(validateStaffServiceRequestAction({ action: 'note', body: '' }), /internal notes/i)
-  assert.equal(validateStaffServiceRequestAction({ action: 'complete', notes: 'Repaired and tested.' }), null)
-  assert.match(validateStaffServiceRequestAction({ action: 'complete', photo: { contentType: 'text/plain', data: 'abc' } }), /supported photo/i)
-  assert.equal(validateStaffServiceRequestAction({ action: 'handover', shiftLabel: 'Night', body: 'Room 214 needs a follow-up.' }), null)
-  assert.match(validateStaffServiceRequestAction({ action: 'folio_charge', amount: 25, currency: 'usd', description: 'Laundry' }), /currency/i)
-  assert.equal(validateStaffServiceRequestAction({ action: 'folio_charge', amount: 25, currency: 'USD', description: 'Laundry' }), null)
-})
-
 })
 
 test('guest service requests close at local checkout and reject inactive or invalid stays', () => {
@@ -322,6 +361,32 @@ test('booking validation requires a primary guest phone and contact requests do 
   }), null)
   assert.equal(validateEnquiry({
     type: 'contact',
+    enquiryCategory: 'restaurant',
+    name: 'Guest Example',
+    email: 'guest@example.com',
+    phone: '+234 802 000 0000',
+    subject: 'Table for two',
+    bookingReference: 'VH-12345',
+    preferredContactMethod: 'phone',
+    message: 'Please contact me about dinner.',
+  }), null)
+  assert.match(validateEnquiry({
+    type: 'contact',
+    name: 'Guest Example',
+    email: 'guest@example.com',
+    phone: '',
+    preferredContactMethod: 'phone',
+    message: 'Please contact me.',
+  }), /valid phone number/i)
+  assert.match(validateEnquiry({
+    type: 'contact',
+    name: 'Guest Example',
+    email: 'guest@example.com',
+    preferredContactMethod: 'sms',
+    message: 'Please contact me.',
+  }), /choose email or phone/i)
+  assert.equal(validateEnquiry({
+    type: 'contact',
     name: 'Guest Example',
     email: 'guest@example.com',
     roomSlug: 'garden-room',
@@ -363,10 +428,11 @@ test('service enquiries accept supported teams and reject unknown routing catego
 })
 
 test('staff provisioning endpoints fail closed and direct account creation is retired', async () => {
-  const [departments, assignees, enquiries, identities, accounts] = await Promise.all([
+  const [departments, assignees, enquiries, departmentEnquiries, identities, accounts] = await Promise.all([
     fetch(`${baseUrl}/api/staff/departments?hotelId=00000000-0000-0000-0000-000000000001`),
     fetch(`${baseUrl}/api/staff/tasks/assignees?hotelId=00000000-0000-0000-0000-000000000001`),
     fetch(`${baseUrl}/api/staff/enquiries?hotelId=00000000-0000-0000-0000-000000000001`),
+    fetch(`${baseUrl}/api/staff/department-enquiries?hotelId=00000000-0000-0000-0000-000000000001`),
     fetch(`${baseUrl}/api/staff/guest-identities?hotelId=00000000-0000-0000-0000-000000000001`),
     fetch(`${baseUrl}/api/staff/accounts`, {
       method: 'POST',
@@ -374,7 +440,7 @@ test('staff provisioning endpoints fail closed and direct account creation is re
       body: JSON.stringify({ hotelId: '00000000-0000-0000-0000-000000000001' }),
     }),
   ])
-  for (const response of [departments, assignees, enquiries, identities]) {
+  for (const response of [departments, assignees, enquiries, departmentEnquiries, identities]) {
     assert.equal(response.status, 503)
   }
   assert.equal(accounts.status, 410)
