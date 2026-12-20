@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 
 process.env.NODE_ENV = 'test'
-const { canAccessGuestChats, canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewDepartmentPublicEnquiries, canViewGuestRecords, canViewHotelReviews, createApiServer, formatGuestServiceRequest, guestServiceRequestFields, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestChatMessage, validateGuestReview, validateGuestServiceRequest, validateGuestRequestRoutingRules, validateHotelNewsArticle } = await import('./index.js')
+const { canAccessGuestChats, canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewDepartmentPublicEnquiries, canViewGuestRecords, canViewHotelReviews, createApiServer, formatGuestServiceRequest, guestServiceRequestFields, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestChatMessage, validateGuestReview, validateGuestServiceRequest, validateGuestRequestRoutingRules, validateStaffServiceRequestAction, validateHotelNewsArticle } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -51,6 +51,11 @@ test('guest stay and front-desk status APIs fail clearly when Supabase is not co
   const staffChatResponse = await fetch(`${baseUrl}/api/staff/conversations?hotelId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`)
   assert.equal(staffChatResponse.status, 503)
   assert.match((await staffChatResponse.json()).error, /not configured/i)
+
+
+  const staffRequestsResponse = await fetch(`${baseUrl}/api/staff/service-requests?hotelId=4a9e3f67-a0d4-4f34-996f-7c74d70514ce`)
+  assert.equal(staffRequestsResponse.status, 503)
+  assert.match((await staffRequestsResponse.json()).error, /not configured/i)
 
   const checkInResponse = await fetch(`${baseUrl}/api/staff/reservations/4a9e3f67-a0d4-4f34-996f-7c74d70514ce/check-in`, { method: 'POST' })
   assert.equal(checkInResponse.status, 503)
@@ -227,6 +232,21 @@ test('guest chat messages validate size and department-scoped staff access', () 
   assert.equal(canAccessGuestChats({ access_level: 'department_staff', department: 'housekeeping' }, 'accounts'), false)
   assert.equal(canAccessGuestChats({ access_level: 'department_staff', department: 'human_resources' }, 'human_resources'), false)
   assert.equal(canAccessGuestChats(null, 'guest_services'), false)
+test('staff request actions validate assignees, reasons, notes, proof photos, and folio charges', () => {
+  assert.equal(validateStaffServiceRequestAction({ action: 'acknowledge' }), null)
+  assert.equal(validateStaffServiceRequestAction({ action: 'assign', assignedTo: null }), null)
+  assert.match(validateStaffServiceRequestAction({ action: 'assign', assignedTo: 'not-a-uuid' }), /active team member/i)
+  assert.match(validateStaffServiceRequestAction({ action: 'hold', reason: ' ' }), /reason/i)
+  assert.equal(validateStaffServiceRequestAction({ action: 'hold', reason: 'Waiting for a replacement part.' }), null)
+  assert.match(validateStaffServiceRequestAction({ action: 'hold', reason: 'x'.repeat(501) }), /reason/i)
+  assert.match(validateStaffServiceRequestAction({ action: 'note', body: '' }), /internal notes/i)
+  assert.equal(validateStaffServiceRequestAction({ action: 'complete', notes: 'Repaired and tested.' }), null)
+  assert.match(validateStaffServiceRequestAction({ action: 'complete', photo: { contentType: 'text/plain', data: 'abc' } }), /supported photo/i)
+  assert.equal(validateStaffServiceRequestAction({ action: 'handover', shiftLabel: 'Night', body: 'Room 214 needs a follow-up.' }), null)
+  assert.match(validateStaffServiceRequestAction({ action: 'folio_charge', amount: 25, currency: 'usd', description: 'Laundry' }), /currency/i)
+  assert.equal(validateStaffServiceRequestAction({ action: 'folio_charge', amount: 25, currency: 'USD', description: 'Laundry' }), null)
+})
+
 })
 
 test('guest service requests close at local checkout and reject inactive or invalid stays', () => {

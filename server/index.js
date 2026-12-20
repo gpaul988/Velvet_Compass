@@ -724,6 +724,46 @@ export const guestServiceRequestFields = [
   'hotel_id', 'property_id', 'title', 'department', 'assigned_department', 'status',
   'category', 'sub_category', 'items', 'details', 'request_data', 'attachment_paths',
   'priority', 'requested_for', 'requested_for_asap', 'assigned_to',
+export function validateStaffServiceRequestAction(payload) {
+  const actions = ['acknowledge', 'assign', 'start', 'hold', 'complete', 'escalate', 'cancel', 'note', 'handover', 'folio_charge']
+  if (!isObjectPayload(payload) || !actions.includes(payload.action)) return 'Choose a supported request action.'
+  if (payload.action === 'assign'
+    && payload.assignedTo !== null
+    && (typeof payload.assignedTo !== 'string' || !uuidPattern.test(payload.assignedTo))) {
+    return 'Choose an active team member or leave this request unassigned.'
+  }
+  const reasonLimit = payload.action === 'hold' ? 500 : 1000
+  if (['hold', 'cancel', 'escalate'].includes(payload.action)
+    && (typeof payload.reason !== 'string' || payload.reason.trim().length < 3 || payload.reason.trim().length > reasonLimit)) {
+    return `Enter a reason between 3 and ${reasonLimit.toLocaleString()} characters.`
+  }
+  if (payload.action === 'complete'
+    && ((payload.notes !== undefined && (typeof payload.notes !== 'string' || payload.notes.trim().length > 2000))
+      || (payload.photo !== undefined && payload.photo !== null
+        && (!isObjectPayload(payload.photo)
+          || !['image/jpeg', 'image/png', 'image/webp'].includes(payload.photo.contentType)
+          || typeof payload.photo.data !== 'string'
+          || payload.photo.data.length > 3_500_000
+          || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload.photo.data))))) {
+    return 'Add completion notes within 2,000 characters and use a supported photo under 2.5 MB.'
+  }
+  if (payload.action === 'note' && (typeof payload.body !== 'string' || payload.body.trim().length < 1 || payload.body.trim().length > 4000)) {
+    return 'Internal notes must be between 1 and 4,000 characters.'
+  }
+  if (payload.action === 'handover'
+    && (typeof payload.shiftLabel !== 'string' || payload.shiftLabel.trim().length < 1 || payload.shiftLabel.trim().length > 80
+      || typeof payload.body !== 'string' || payload.body.trim().length < 1 || payload.body.trim().length > 2000)) {
+    return 'Add a shift label and a handover note of up to 2,000 characters.'
+  }
+  if (payload.action === 'folio_charge'
+    && (!Number.isFinite(payload.amount) || payload.amount <= 0 || payload.amount > 100_000_000
+      || typeof payload.currency !== 'string' || !/^[A-Z]{3}$/.test(payload.currency)
+      || typeof payload.description !== 'string' || payload.description.trim().length < 1 || payload.description.trim().length > 500)) {
+    return 'Enter a positive charge, a three-letter currency, and a description of up to 500 characters.'
+  }
+  return null
+}
+
   'assigned_employee_id', 'sla_due_at', 'created_at', 'acknowledged_at',
   'started_at', 'completed_at', 'closed_at', 'guest_rating', 'guest_feedback',
   'charge_amount', 'charge_currency', 'charge_posted_to_folio', 'board_name',
@@ -1493,6 +1533,391 @@ async function handleApiRequest(request, response) {
             body: payload.details?.trim() || data.title,
             attachment_paths: attachmentPaths,
           })
+    const staffRequestPath = url.pathname.match(/^\/api\/staff\/service-requests(?:\/([0-9a-f-]{36}))?$/i)
+    if (staffRequestPath && (method === 'GET' || method === 'PATCH')) {
+      if (!supabase) return sendJson(response, 503, { error: 'Staff request boards are not configured.' })
+      const targetHotelId = url.searchParams.get('hotelId') || ''
+      if (!uuidPattern.test(targetHotelId)) return sendJson(response, 400, { error: 'Choose a valid hotel location.' })
+      let payload
+      if (method === 'PATCH') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        try {
+          payload = await readJsonBody(request, 5 * 1024 * 1024)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read the request action.' })
+        }
+        const validationError = validateStaffServiceRequestAction(payload)
+        if (validationError) return sendJson(response, 400, { error: validationError })
+      }
+
+      const authorization = await authorizeHotelStaff(request, targetHotelId, (membership) => {
+        const leadership = ['general_manager', 'managing_director'].includes(membership.access_level)
+        return leadership || membership.access_level === 'department_manager'
+          || (membership.permissions || []).some((permission) => [
+            method === 'GET' ? 'requests.view' : 'requests.manage',
+            'requests.view_all',
+            'requests.manage_all',
+          ].includes(permission))
+      })
+      if (authorization.error) return sendJson(response, authorization.status, { error: authorization.error })
+      const { membership, user } = authorization
+      const leadership = ['general_manager', 'managing_director'].includes(membership.access_level)
+      const canViewAll = leadership || (membership.permissions || []).includes('requests.view_all')
+        || (membership.permissions || []).includes('requests.manage_all')
+      const canManageAll = leadership || (membership.permissions || []).includes('requests.manage_all')
+      const canViewDepartment = (department) => canViewAll || (
+        membership.department === department
+        && (membership.access_level === 'department_manager'
+          || (membership.permissions || []).includes('requests.view')
+          || (membership.permissions || []).includes('requests.manage'))
+      )
+      const canManageDepartment = (department) => canManageAll || (
+        membership.department === department
+        && (membership.access_level === 'department_manager'
+          || (membership.permissions || []).includes('requests.manage'))
+      )
+
+      if (method === 'GET' && !staffRequestPath[1]) {
+        let requestQuery = supabase.from('service_requests')
+          .select('*')
+          .eq('hotel_id', targetHotelId)
+          .order('created_at', { ascending: false })
+          .limit(300)
+        if (!canViewAll) {
+          if (!membership.department || !canViewDepartment(membership.department)) {
+            return sendJson(response, 403, { error: 'You do not have permission to view a department request board.' })
+          }
+          requestQuery = requestQuery.eq('department', membership.department)
+        }
+        const { data: requests, error: requestsError } = await requestQuery
+        if (requestsError) {
+          console.error('Staff request board could not be loaded:', requestsError.message)
+          return sendJson(response, 502, { error: 'Could not load this hotel’s service requests.' })
+        }
+
+        const reservationIds = [...new Set((requests || []).map((item) => item.reservation_id).filter(Boolean))]
+        const staffIds = [...new Set((requests || []).map((item) => item.assigned_to).filter(Boolean))]
+        const requestIds = (requests || []).map((item) => item.id)
+        const departments = canViewAll
+          ? requestRoutingDepartments
+          : [membership.department].filter(Boolean)
+        const [{ data: reservations, error: reservationsError }, { data: members, error: membersError }, { data: handovers, error: handoversError }, { data: internalNotes, error: notesError }, { data: hotel, error: hotelError }] = await Promise.all([
+          reservationIds.length
+            ? supabase.from('reservations').select('id, guest_name, guest_tier, room_id, check_in, check_out, status').eq('hotel_id', targetHotelId).in('id', reservationIds)
+            : Promise.resolve({ data: [], error: null }),
+          supabase.from('hotel_members').select('user_id, department, active').eq('hotel_id', targetHotelId).eq('active', true),
+          departments.length
+            ? supabase.from('service_request_shift_handover_notes').select('id, department, author_id, shift_label, body, created_at').eq('hotel_id', targetHotelId).in('department', departments).order('created_at', { ascending: false }).limit(50)
+            : Promise.resolve({ data: [], error: null }),
+          requestIds.length
+            ? supabase.from('service_request_internal_notes').select('id, service_request_id, author_id, body, created_at').eq('hotel_id', targetHotelId).in('service_request_id', requestIds).order('created_at', { ascending: true })
+            : Promise.resolve({ data: [], error: null }),
+          supabase.from('hotels').select('currency').eq('id', targetHotelId).single(),
+        ])
+        if (reservationsError || membersError || handoversError || notesError || hotelError) {
+          console.error('Staff request board details could not be loaded:', reservationsError?.message || membersError?.message || handoversError?.message || notesError?.message || hotelError?.message)
+          return sendJson(response, 502, { error: 'Could not load request details, notes, or team assignments.' })
+        }
+        const roomIds = [...new Set((reservations || []).map((reservation) => reservation.room_id).filter(Boolean))]
+        const profileIds = [...new Set([
+          ...staffIds,
+          ...(members || []).map((member) => member.user_id),
+          ...(handovers || []).map((note) => note.author_id),
+          ...(internalNotes || []).map((note) => note.author_id),
+        ].filter(Boolean))]
+        const [{ data: rooms, error: roomsError }, { data: profiles, error: profilesError }] = await Promise.all([
+          roomIds.length
+            ? supabase.from('rooms').select('id, room_number, floor_label').eq('hotel_id', targetHotelId).in('id', roomIds)
+            : Promise.resolve({ data: [], error: null }),
+          profileIds.length
+            ? supabase.from('profiles').select('id, display_name').in('id', profileIds)
+            : Promise.resolve({ data: [], error: null }),
+        ])
+        if (roomsError || profilesError) {
+          console.error('Staff request room or employee details could not be loaded:', roomsError?.message || profilesError?.message)
+          return sendJson(response, 502, { error: 'Could not load room or employee details for these requests.' })
+        }
+        const reservationsById = new Map((reservations || []).map((row) => [row.id, row]))
+        const roomsById = new Map((rooms || []).map((row) => [row.id, row]))
+        const namesById = new Map((profiles || []).map((row) => [row.id, row.display_name]))
+        const membersById = new Map((members || []).map((row) => [row.user_id, row]))
+        const signedRequests = await Promise.all((requests || []).map(async (item) => {
+          let completionPhotoUrl = null
+          if (item.completion_photo_path) {
+            const { data: photo, error: photoError } = await supabase.storage
+              .from('guest-request-attachments').createSignedUrl(item.completion_photo_path, 300)
+            if (photoError || !photo?.signedUrl) throw new Error('Could not securely load a completion photo.')
+            completionPhotoUrl = photo.signedUrl
+          }
+          const attachments = await Promise.all((item.attachment_paths || []).map(async (path) => {
+            const { data: attachment, error: attachmentError } = await supabase.storage
+              .from('guest-request-attachments').createSignedUrl(path, 300)
+            if (attachmentError || !attachment?.signedUrl) throw new Error('Could not securely load a guest request attachment.')
+            return attachment.signedUrl
+          }))
+          const reservation = reservationsById.get(item.reservation_id)
+          const room = reservation ? roomsById.get(reservation.room_id) : null
+          return {
+            ...item,
+            guest_name: reservation?.guest_name || 'Hotel guest',
+            guest_tier: reservation?.guest_tier || 'standard',
+            room_number: item.room_number || room?.room_number || '',
+            floor_label: room?.floor_label || '',
+            check_in: reservation?.check_in || null,
+            check_out: reservation?.check_out || null,
+            assignee_name: namesById.get(item.assigned_to) || null,
+            completion_photo_url: completionPhotoUrl,
+            attachments,
+          }
+        })).catch(() => null)
+        if (!signedRequests) return sendJson(response, 502, { error: 'Could not securely load a completion photo.' })
+        const staff = (members || [])
+          .filter((member) => member.department && (canViewAll || member.department === membership.department))
+          .map((member) => ({ id: member.user_id, department: member.department, name: namesById.get(member.user_id) || 'Hotel team member' }))
+        return sendJson(response, 200, {
+          requests: signedRequests.map((item) => ({
+            ...item,
+            internal_notes: (internalNotes || [])
+              .filter((note) => note.service_request_id === item.id)
+              .map((note) => ({ ...note, author_name: namesById.get(note.author_id) || 'Hotel team member' })),
+          })),
+          staff,
+          handovers: (handovers || []).map((note) => ({ ...note, author_name: namesById.get(note.author_id) || 'Hotel team member' })),
+          currency: hotel.currency || 'USD',
+          folioPostingConfigured: Boolean(process.env.PMS_FOLIO_POST_URL && process.env.PMS_FOLIO_API_TOKEN),
+        })
+      }
+
+      const requestId = staffRequestPath[1]
+      if (!requestId && payload.action !== 'handover') return sendJson(response, 405, { error: 'Use PATCH with a request ID to perform a staff request action.' })
+      if (payload.action === 'handover') {
+        const department = payload.department || membership.department
+        if (typeof department !== 'string' || !requestRoutingDepartments.includes(department)
+          || (!leadership && department !== membership.department)) {
+          return sendJson(response, 403, { error: 'Choose your department to record a shift handover.' })
+        }
+        const { data: handover, error: handoverError } = await supabase.from('service_request_shift_handover_notes')
+          .insert({ hotel_id: targetHotelId, department, author_id: user.id, shift_label: payload.shiftLabel.trim(), body: payload.body.trim() })
+          .select('id, department, author_id, shift_label, body, created_at')
+          .single()
+        if (handoverError) return sendJson(response, 502, { error: 'Could not save this shift handover note.' })
+        return sendJson(response, 201, { handover: { ...handover, author_name: 'You' } })
+      }
+      const { data: serviceRequest, error: serviceRequestError } = await supabase.from('service_requests')
+        .select('*')
+        .eq('hotel_id', targetHotelId)
+        .eq('id', requestId)
+        .maybeSingle()
+      if (serviceRequestError) return sendJson(response, 502, { error: 'Could not load this hotel service request.' })
+      if (!serviceRequest || !canViewDepartment(serviceRequest.department)) {
+        return sendJson(response, 404, { error: 'This request is not available to your hotel team.' })
+      }
+      if (method === 'GET') {
+        const [{ data: notes, error: notesError }, { data: audit, error: auditError }] = await Promise.all([
+          supabase.from('service_request_internal_notes').select('id, author_id, body, created_at')
+            .eq('service_request_id', requestId).eq('hotel_id', targetHotelId).order('created_at'),
+          supabase.from('service_request_audit_log').select('id, actor_id, action, changes, created_at')
+            .eq('service_request_id', requestId).eq('hotel_id', targetHotelId).order('created_at'),
+        ])
+        if (notesError || auditError) return sendJson(response, 502, { error: 'Could not load this request’s staff notes and audit history.' })
+        return sendJson(response, 200, { notes: notes || [], audit: audit || [] })
+      }
+      if (!canManageDepartment(serviceRequest.department)) {
+        return sendJson(response, 403, { error: 'You have view-only access to this department request.' })
+      }
+
+      if (payload.action === 'note') {
+        const { data: note, error: noteError } = await supabase.from('service_request_internal_notes')
+          .insert({ service_request_id: requestId, hotel_id: targetHotelId, author_id: user.id, body: payload.body.trim() })
+          .select('id, service_request_id, author_id, body, created_at')
+          .single()
+        if (noteError) return sendJson(response, 502, { error: 'Could not save this internal note.' })
+        return sendJson(response, 201, { note: { ...note, author_name: 'You' } })
+      }
+
+      if (payload.action === 'folio_charge') {
+        const configuredUrl = process.env.PMS_FOLIO_POST_URL || ''
+        const apiToken = process.env.PMS_FOLIO_API_TOKEN || ''
+        let folioUrl
+        try { folioUrl = new URL(configuredUrl) } catch { folioUrl = null }
+        if (!folioUrl || folioUrl.protocol !== 'https:' || !apiToken) {
+          return sendJson(response, 503, { error: 'PMS folio posting is unavailable. Configure PMS_FOLIO_POST_URL (HTTPS) and PMS_FOLIO_API_TOKEN on the server.' })
+        }
+        if (!canManageAll && membership.access_level !== 'department_manager') {
+          return sendJson(response, 403, { error: 'Only hotel or department managers can post request charges to the guest folio.' })
+        }
+        if (serviceRequest.status !== 'completed') return sendJson(response, 409, { error: 'Complete the service request before posting a charge to the folio.' })
+        if (serviceRequest.charge_posted_to_folio) return sendJson(response, 409, { error: 'A charge has already been posted for this request.' })
+
+        const postingFields = {
+          hotel_id: targetHotelId,
+          service_request_id: requestId,
+          reservation_id: serviceRequest.reservation_id,
+          amount: payload.amount,
+          currency: payload.currency,
+          description: payload.description.trim(),
+          created_by: user.id,
+          updated_at: new Date().toISOString(),
+        }
+        const { data: existingPosting, error: existingPostingError } = await supabase.from('service_request_folio_postings')
+          .select('id, status, amount, currency, description')
+          .eq('service_request_id', requestId)
+          .maybeSingle()
+        if (existingPostingError) return sendJson(response, 502, { error: 'Could not check the folio posting history.' })
+        if (existingPosting?.status === 'posted') return sendJson(response, 409, { error: 'A folio charge has already been posted for this request.' })
+        if (existingPosting?.status === 'pending') return sendJson(response, 409, { error: 'A folio posting is already in progress. Check the PMS before retrying.' })
+        if (existingPosting && (Number(existingPosting.amount) !== payload.amount
+          || existingPosting.currency !== payload.currency || existingPosting.description !== payload.description.trim())) {
+          return sendJson(response, 409, { error: 'A failed posting exists with different charge details. Contact hotel finance before changing it.' })
+        }
+        const postingResult = existingPosting
+          ? await supabase.from('service_request_folio_postings').update({ ...postingFields, status: 'pending', last_error: null })
+            .eq('id', existingPosting.id).eq('status', 'failed').select('id').maybeSingle()
+          : await supabase.from('service_request_folio_postings').insert({ ...postingFields, status: 'pending' }).select('id').maybeSingle()
+        if (postingResult.error || !postingResult.data) {
+          return sendJson(response, 409, { error: 'Another team member is already processing this folio charge.' })
+        }
+        const controller = new AbortController()
+        const timeout = setTimeout(() => controller.abort(), 15000)
+        let providerReference = ''
+        try {
+          const providerResponse = await fetch(folioUrl, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiToken}`,
+              'Content-Type': 'application/json',
+              'Idempotency-Key': `velvet-compass-request-${requestId}`,
+            },
+            body: JSON.stringify({
+              hotelId: targetHotelId,
+              reservationId: serviceRequest.reservation_id,
+              requestId,
+              reference: serviceRequest.reference_number,
+              description: payload.description.trim(),
+              amount: payload.amount,
+              currency: payload.currency,
+            }),
+            signal: controller.signal,
+          })
+          const providerResult = await providerResponse.json().catch(() => null)
+          providerReference = typeof providerResult?.folioReference === 'string'
+            ? providerResult.folioReference
+            : typeof providerResult?.reference === 'string' ? providerResult.reference : ''
+          if (!providerResponse.ok || !providerReference) {
+            const failure = `PMS rejected or did not confirm the folio posting (HTTP ${providerResponse.status}).`
+            await supabase.from('service_request_folio_postings').update({ status: 'failed', last_error: failure })
+              .eq('id', postingResult.data.id).eq('status', 'pending')
+            return sendJson(response, 502, { error: 'The PMS did not confirm this folio charge. Check the PMS posting history before retrying.' })
+          }
+        } catch (folioError) {
+          const failure = folioError instanceof Error && folioError.name === 'AbortError'
+            ? 'PMS folio posting timed out.'
+            : 'PMS folio posting could not be confirmed.'
+          await supabase.from('service_request_folio_postings').update({ status: 'failed', last_error: failure })
+            .eq('id', postingResult.data.id).eq('status', 'pending')
+          return sendJson(response, 502, { error: 'PMS folio posting could not be confirmed. Check the PMS before retrying.' })
+        } finally {
+          clearTimeout(timeout)
+        }
+        const { error: finalizeError } = await supabase.rpc('finalize_service_request_folio_posting', {
+          target_request_id: requestId,
+          target_hotel_id: targetHotelId,
+          target_amount: payload.amount,
+          target_currency: payload.currency,
+          target_description: payload.description.trim(),
+          target_provider_reference: providerReference,
+        })
+        if (finalizeError) {
+          console.error('PMS accepted a folio charge but local reconciliation failed:', finalizeError.message)
+          return sendJson(response, 502, { error: 'The PMS accepted this charge, but the hotel record could not be reconciled. Do not retry; contact hotel finance.' })
+        }
+        return sendJson(response, 200, { posted: true, folioReference: providerReference })
+      }
+
+      const activeStatuses = ['new', 'accepted', 'assigned', 'in_progress', 'on_hold']
+      const update = { last_actor_id: user.id }
+      let uploadedPhotoPath = null
+      if (payload.action === 'acknowledge') {
+        if (serviceRequest.status !== 'new') return sendJson(response, 409, { error: 'Only new requests can be acknowledged.' })
+        update.status = 'accepted'
+      } else if (payload.action === 'assign') {
+        if (!['new', 'accepted', 'assigned'].includes(serviceRequest.status)) return sendJson(response, 409, { error: 'This request cannot be assigned in its current state.' })
+        if (payload.assignedTo) {
+          const { data: assignee, error: assigneeError } = await supabase.from('hotel_members')
+            .select('user_id, department, active')
+            .eq('hotel_id', targetHotelId).eq('user_id', payload.assignedTo).eq('active', true).maybeSingle()
+          if (assigneeError) return sendJson(response, 502, { error: 'Could not verify the selected team member.' })
+          if (!assignee || assignee.department !== serviceRequest.department) {
+            return sendJson(response, 400, { error: 'Assign this request only to an active member of its department.' })
+          }
+          update.assigned_to = assignee.user_id
+          update.status = 'assigned'
+        } else {
+          update.assigned_to = null
+          update.status = serviceRequest.acknowledged_at ? 'accepted' : 'new'
+        }
+      } else if (payload.action === 'start') {
+        if (!['accepted', 'assigned', 'on_hold'].includes(serviceRequest.status)) return sendJson(response, 409, { error: 'Acknowledge or assign this request before starting work.' })
+        update.status = 'in_progress'
+        update.hold_reason = null
+      } else if (payload.action === 'hold') {
+        if (!activeStatuses.includes(serviceRequest.status)) return sendJson(response, 409, { error: 'This request is no longer active.' })
+        update.status = 'on_hold'
+        update.hold_reason = payload.reason.trim()
+      } else if (payload.action === 'complete') {
+        if (!activeStatuses.includes(serviceRequest.status)) return sendJson(response, 409, { error: 'Only active requests can be completed.' })
+        update.status = 'completed'
+        update.completion_notes = payload.notes?.trim() || null
+        if (payload.photo) {
+          const photo = Buffer.from(payload.photo.data, 'base64')
+          if (photo.length > 2_500_000) return sendJson(response, 413, { error: 'Completion photos must be smaller than 2.5 MB.' })
+          const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[payload.photo.contentType]
+          const path = `staff-proof/${targetHotelId}/${requestId}/${randomUUID()}.${extension}`
+          const { error: uploadError } = await supabase.storage.from('guest-request-attachments')
+            .upload(path, photo, { contentType: payload.photo.contentType, upsert: false })
+          if (uploadError) return sendJson(response, 502, { error: 'Could not securely save the completion photo. The request was not completed.' })
+          uploadedPhotoPath = path
+          update.completion_photo_path = path
+        }
+      } else if (payload.action === 'escalate') {
+        if (!activeStatuses.includes(serviceRequest.status)) return sendJson(response, 409, { error: 'Only active requests can be escalated.' })
+        update.priority = serviceRequest.priority === 'emergency' ? 'emergency' : 'urgent'
+        update.escalated_at = new Date().toISOString()
+        update.escalation_reason = payload.reason.trim()
+      } else if (payload.action === 'cancel') {
+        if (!activeStatuses.includes(serviceRequest.status)) return sendJson(response, 409, { error: 'Only active requests can be cancelled.' })
+        update.status = 'cancelled'
+        update.cancellation_reason = payload.reason.trim()
+      } else {
+        return sendJson(response, 400, { error: 'This request action is not supported.' })
+      }
+      const { data: updatedRequest, error: updateError } = await supabase.from('service_requests')
+        .update(update)
+        .eq('hotel_id', targetHotelId)
+        .eq('id', requestId)
+        .eq('status', serviceRequest.status)
+        .select('id, status, assigned_to, priority, updated_at, acknowledged_at, started_at, completed_at, closed_at, hold_reason, completion_notes, completion_photo_path, escalated_at, cancellation_reason')
+        .maybeSingle()
+      if (updateError) {
+        if (uploadedPhotoPath) {
+          const { error: cleanupError } = await supabase.storage.from('guest-request-attachments').remove([uploadedPhotoPath])
+          if (cleanupError) console.error('Unattached staff completion photo could not be removed:', cleanupError.message)
+        }
+        console.error('Staff service request action failed:', updateError.message)
+        return sendJson(response, 502, { error: 'Could not update this hotel service request.' })
+      }
+      if (!updatedRequest) {
+        if (uploadedPhotoPath) {
+          const { error: cleanupError } = await supabase.storage.from('guest-request-attachments').remove([uploadedPhotoPath])
+          if (cleanupError) console.error('Unattached staff completion photo could not be removed:', cleanupError.message)
+        }
+        return sendJson(response, 409, { error: 'This request changed in another team member’s session. Refresh the board and try again.' })
+      }
+      return sendJson(response, 200, { request: updatedRequest })
+    }
+
         if (messageError) {
           const { error: deleteError } = await supabase.from('service_requests').delete().eq('id', data.id).eq('guest_id', user.id)
           if (deleteError) console.error('Guest request cleanup failed after message insert error:', deleteError.message)
@@ -1924,7 +2349,7 @@ async function handleApiRequest(request, response) {
         if (validationError) return sendJson(response, 400, { error: validationError })
       }
       const { data: conversation, error: conversationError } = await supabase.from('service_requests')
-        .select('id, reservation_id, department, status, assigned_to')
+        .select('id, reservation_id, department, status, assigned_to, parent_request_id')
         .eq('id', staffConversationMessagesMatch[1])
         .eq('hotel_id', targetHotelId)
         .maybeSingle()
@@ -1935,10 +2360,10 @@ async function handleApiRequest(request, response) {
       if (method === 'GET') {
         const { data, error } = await supabase.from('service_request_messages')
           .select('id, sender_id, body, created_at, attachment_paths')
-          .eq('service_request_id', conversation.id)
+          .eq('service_request_id', conversationThreadId)
           .order('created_at', { ascending: true })
         if (error) return sendJson(response, 502, { error: 'Could not load this guest conversation.' })
-        if ((data || []).some((message) => (message.attachment_paths || []).some((path) => path.split('/')[1] !== conversation.reservation_id))) {
+        if ((data || []).some((message) => (message.attachment_paths || []).some((path) => path.split('/')[1] !== conversationReservationId))) {
           return sendJson(response, 502, { error: 'A guest attachment is not linked to this reservation.' })
         }
         try {
@@ -1948,7 +2373,7 @@ async function handleApiRequest(request, response) {
         }
       }
       const attachmentPaths = payload.attachmentPaths || []
-      if (attachmentPaths.some((path) => !path.startsWith(`${authorization.user.id}/${conversation.reservation_id}/`))) {
+      if (attachmentPaths.some((path) => !path.startsWith(`${authorization.user.id}/${conversationReservationId}/`))) {
         return sendJson(response, 400, { error: 'The attached photo does not belong to this guest conversation.' })
       }
       if (conversation.status === 'new' && !conversation.assigned_to) {
@@ -1963,7 +2388,7 @@ async function handleApiRequest(request, response) {
         if (!claimedRequest) return sendJson(response, 409, { error: 'Another team member has already started this request. Refresh the inbox before replying.' })
       }
       const { data, error } = await supabase.from('service_request_messages')
-        .insert({ service_request_id: conversation.id, sender_id: authorization.user.id, body: payload.message?.trim() || 'Photo attachment', attachment_paths: attachmentPaths })
+        .insert({ service_request_id: conversationThreadId, sender_id: authorization.user.id, body: payload.message?.trim() || 'Photo attachment', attachment_paths: attachmentPaths })
         .select('id, sender_id, body, created_at, attachment_paths')
         .single()
       if (error) return sendJson(response, 502, { error: 'Your reply could not be sent to the guest.' })
@@ -2026,6 +2451,21 @@ async function handleApiRequest(request, response) {
           room: `${roomType.name} ${room.room_number}`,
           roomImage: Array.isArray(roomType.image_paths)
             ? roomType.image_paths.find((imagePath) => typeof imagePath === 'string'
+      let conversationThreadId = conversation.id
+      let conversationReservationId = conversation.reservation_id
+      if (conversation.parent_request_id) {
+        const { data: parentRequest, error: parentRequestError } = await supabase.from('service_requests')
+          .select('id, reservation_id')
+          .eq('id', conversation.parent_request_id)
+          .eq('hotel_id', targetHotelId)
+          .maybeSingle()
+        if (parentRequestError) return sendJson(response, 502, { error: 'Could not verify the guest conversation thread.' })
+        if (!parentRequest || parentRequest.reservation_id !== conversation.reservation_id) {
+          return sendJson(response, 404, { error: 'This guest conversation is not available to your department.' })
+        }
+        conversationThreadId = parentRequest.id
+        conversationReservationId = parentRequest.reservation_id
+      }
               && (/^https:\/\/[^\s\\]+$/i.test(imagePath) || /^\/(?!\/)[^\s\\]+$/.test(imagePath)))
             : null,
           arrival: stay.check_in,
