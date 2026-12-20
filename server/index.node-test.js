@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 
 process.env.NODE_ENV = 'test'
-const { canAccessGuestChats, canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewGuestRecords, canViewHotelReviews, createApiServer, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestChatMessage, validateGuestReview, validateGuestServiceRequest, validateHotelNewsArticle } = await import('./index.js')
+const { canAccessGuestChats, canApproveHotelNews, canManageHotelNews, canModerateHotelReviews, canViewDepartmentPublicEnquiries, canViewGuestRecords, canViewHotelReviews, createApiServer, formatGuestServiceRequest, guestServiceRequestFields, isGuestServiceWindowOpen, publishDueNews, readCareerFiles, scoreCareerMatch, validateBookingPreferences, validateEnquiry, validateGuestChatMessage, validateGuestReview, validateGuestServiceRequest, validateHotelNewsArticle } = await import('./index.js')
 const server = createApiServer()
 let baseUrl
 const futureDate = (days) => {
@@ -114,8 +114,56 @@ test('guest service requests validate reservation-scoped guest-facing requests',
   const urgentRequest = { ...moduleRequest, category: 'help', department: 'security', priority: 'urgent', requestData: { urgent: 'true' }, attachmentPaths: [] }
   assert.equal(validateGuestServiceRequest(urgentRequest), null)
   assert.match(validateGuestServiceRequest({ ...urgentRequest, requestData: { urgent: 'false' } }), /Help and Emergency/i)
+  assert.equal(validateGuestServiceRequest({
+    ...moduleRequest,
+    items: [{ name: 'Bath towels', quantity: 2 }],
+    requestedFor: '2030-06-15T10:00:00.000Z',
+    requestedForAsap: false,
+    priority: 'high',
+  }), null)
+  assert.match(validateGuestServiceRequest({ ...moduleRequest, items: [{ name: 'Towels', quantity: 0 }] }), /quantity/i)
+  assert.match(validateGuestServiceRequest({ ...moduleRequest, items: Array.from({ length: 21 }, () => ({ name: 'Towel', quantity: 1 })) }), /up to 20/i)
+  assert.match(validateGuestServiceRequest({ ...moduleRequest, requestedFor: 'tomorrow morning' }), /future time/i)
+  assert.match(validateGuestServiceRequest({ ...moduleRequest, requestedFor: '2030-06-15T10:00:00.000Z', requestedForAsap: true }), /not ASAP/i)
+  assert.equal(validateGuestServiceRequest({
+    ...urgentRequest,
+    priority: 'emergency',
+  }), null)
+  assert.match(validateGuestServiceRequest({ ...urgentRequest, priority: 'emergency', category: 'housekeeping', department: 'housekeeping' }), /Help and Emergency/i)
   assert.match(validateGuestServiceRequest({ ...moduleRequest, details: 'x'.repeat(2001) }), /2,000 characters/i)
   assert.match(validateGuestServiceRequest({ ...moduleRequest, attachmentPaths: ['https://example.com/photo.png'] }), /supported photo/i)
+})
+
+test('guest request responses include guest-safe unified fields but no staff notes or audit data', () => {
+  for (const field of [
+    'reference_number', 'booking_id', 'guest_id', 'room_number', 'property_id',
+    'category', 'sub_category', 'items', 'attachment_paths', 'priority',
+    'requested_for', 'status', 'assigned_department', 'assigned_employee_id',
+    'sla_due_at', 'created_at', 'acknowledged_at', 'started_at', 'completed_at',
+    'closed_at', 'guest_rating', 'guest_feedback', 'charge_amount',
+    'charge_currency', 'charge_posted_to_folio',
+  ]) {
+    assert.match(guestServiceRequestFields, new RegExp(`(?:^|, )${field}(?:,|$)`))
+  }
+  assert.doesNotMatch(guestServiceRequestFields, /internal_notes|audit_log/)
+  const formatted = formatGuestServiceRequest({
+    id: 'request-id',
+    reference_number: 'HK-20261220-0001',
+    requested_for_asap: true,
+    details: 'Please bring two towels.',
+    attachment_paths: ['private/storage/path'],
+    internal_notes: ['not for guests'],
+    audit_log: [{ actor_id: 'staff-id' }],
+  }, ['https://signed.example/attachment'])
+  for (const field of ['reference_number', 'booking_id', 'guest_id', 'room_number', 'property_id', 'category', 'sub_category', 'items', 'attachments', 'priority', 'requested_for', 'status', 'assigned_department', 'assigned_employee_id', 'sla_due_at', 'created_at', 'acknowledged_at', 'started_at', 'completed_at', 'closed_at', 'guest_rating', 'guest_feedback', 'charge_amount', 'charge_currency', 'charge_posted_to_folio']) {
+    assert.ok(Object.hasOwn(formatted, field), `guest request response should include ${field}`)
+  }
+  assert.equal(formatted.requested_for, 'ASAP')
+  assert.deepEqual(formatted.attachments, ['https://signed.example/attachment'])
+  assert.equal(formatted.description, 'Please bring two towels.')
+  assert.equal('attachment_paths' in formatted, false)
+  assert.equal('internal_notes' in formatted, false)
+  assert.equal('audit_log' in formatted, false)
 })
 
 test('guest chat messages validate size and department-scoped staff access', () => {
@@ -146,7 +194,6 @@ test('guest service requests close at local checkout and reject inactive or inva
   assert.equal(isGuestServiceWindowOpen({ ...reservation, status: 'checked_out' }, new Date('2026-03-19T09:00:00Z')), false)
   assert.equal(isGuestServiceWindowOpen({ ...reservation, hotel_timezone: 'Invalid/Timezone' }, new Date('2026-03-19T09:00:00Z')), false)
 })
-
 
 test('hotel journal access is limited to Sales & Marketing editors and GM approval', () => {
   assert.equal(canManageHotelNews({ access_level: 'general_manager' }), true)

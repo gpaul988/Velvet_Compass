@@ -595,11 +595,35 @@ export function validateGuestServiceRequest(payload) {
     && (!isObjectPayload(payload.requestData) || JSON.stringify(payload.requestData).length > 5000)) {
     return 'Enter valid request options under 5,000 characters.'
   }
-  if (payload.priority !== undefined && !['normal', 'urgent'].includes(payload.priority)) {
+  if (payload.priority !== undefined && !['low', 'normal', 'high', 'urgent', 'emergency'].includes(payload.priority)) {
     return 'Choose a valid request priority.'
   }
-  if (payload.priority === 'urgent' && (payload.category !== 'help' || payload.requestData?.urgent !== 'true')) {
-    return 'Urgent priority is available only for explicit Help and Emergency requests.'
+  if (['urgent', 'emergency'].includes(payload.priority)
+    && (payload.category !== 'help' || payload.requestData?.urgent !== 'true')) {
+    return 'Urgent and emergency priority are available only for explicit Help and Emergency requests.'
+  }
+  if (payload.items !== undefined
+    && (!Array.isArray(payload.items) || payload.items.length > 20
+      || payload.items.some((item) => !isObjectPayload(item)
+        || typeof item.name !== 'string' || item.name.trim().length < 1 || item.name.trim().length > 120
+        || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99))) {
+    return 'Add up to 20 valid request items, each with a quantity from 1 to 99.'
+  }
+  if (payload.requestedFor !== undefined && payload.requestedFor !== null
+    && (typeof payload.requestedFor !== 'string'
+      || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(payload.requestedFor)
+      || !Number.isFinite(Date.parse(payload.requestedFor))
+      || Date.parse(payload.requestedFor) <= Date.now())) {
+    return 'Choose a valid future time or leave the request set to ASAP.'
+  }
+  if (payload.requestedForAsap !== undefined && typeof payload.requestedForAsap !== 'boolean') {
+    return 'Choose whether this request is ASAP or scheduled.'
+  }
+  if (payload.requestedFor && payload.requestedForAsap === true) {
+    return 'Mark scheduled requests as not ASAP.'
+  }
+  if (!payload.requestedFor && payload.requestedForAsap === false) {
+    return 'Choose a scheduled time or mark this request as ASAP.'
   }
   if (payload.attachmentPaths !== undefined
     && (!Array.isArray(payload.attachmentPaths) || payload.attachmentPaths.length > 1
@@ -608,6 +632,65 @@ export function validateGuestServiceRequest(payload) {
     return 'Attach no more than one supported photo.'
   }
   return null
+}
+
+export const guestServiceRequestFields = [
+  'id', 'reference_number', 'reservation_id', 'booking_id', 'guest_id', 'room_number',
+  'hotel_id', 'property_id', 'title', 'department', 'assigned_department', 'status',
+  'category', 'sub_category', 'items', 'details', 'request_data', 'attachment_paths',
+  'priority', 'requested_for', 'requested_for_asap', 'assigned_to',
+  'assigned_employee_id', 'sla_due_at', 'created_at', 'acknowledged_at',
+  'started_at', 'completed_at', 'closed_at', 'guest_rating', 'guest_feedback',
+  'charge_amount', 'charge_currency', 'charge_posted_to_folio',
+].join(', ')
+
+export function formatGuestServiceRequest(request, attachments = []) {
+  return {
+    id: request.id,
+    reference_number: request.reference_number,
+    reservation_id: request.reservation_id,
+    booking_id: request.booking_id,
+    guest_id: request.guest_id,
+    room_number: request.room_number,
+    hotel_id: request.hotel_id,
+    property_id: request.property_id,
+    title: request.title,
+    department: request.department,
+    assigned_department: request.assigned_department,
+    assigned_to: request.assigned_to,
+    assigned_employee_id: request.assigned_employee_id,
+    status: request.status,
+    category: request.category,
+    sub_category: request.sub_category,
+    items: request.items,
+    details: request.details,
+    description: request.details,
+    attachments,
+    priority: request.priority,
+    requested_for: request.requested_for_asap ? 'ASAP' : request.requested_for,
+    requested_for_asap: request.requested_for_asap,
+    sla_due_at: request.sla_due_at,
+    created_at: request.created_at,
+    acknowledged_at: request.acknowledged_at,
+    started_at: request.started_at,
+    completed_at: request.completed_at,
+    closed_at: request.closed_at,
+    guest_rating: request.guest_rating,
+    guest_feedback: request.guest_feedback,
+    charge_amount: request.charge_amount,
+    charge_currency: request.charge_currency,
+    charge_posted_to_folio: request.charge_posted_to_folio,
+  }
+}
+
+async function presentGuestServiceRequest(request) {
+  const { attachment_paths: attachmentPaths = [] } = request
+  const attachments = await Promise.all(attachmentPaths.map(async (path) => {
+    const { data, error } = await supabase.storage.from('guest-request-attachments').createSignedUrl(path, 300)
+    if (error || !data?.signedUrl) throw new Error('Could not securely load a guest request attachment.')
+    return data.signedUrl
+  }))
+  return formatGuestServiceRequest(request, attachments)
 }
 
 const guestChatDepartments = [
@@ -1167,6 +1250,7 @@ async function handleApiRequest(request, response) {
       if (publishedHotelsError) return sendJson(response, 502, { error: 'Could not load published hotel locations.' })
       if (publishedHotels?.length === 1) hotelId = publishedHotels[0].id
     }
+
     if ((method === 'GET' || method === 'POST') && url.pathname === '/api/guest/requests') {
       if (!supabase) return sendJson(response, 503, { error: 'Guest service requests are not configured.' })
       if (method === 'POST' && !allowRequest(request)) return sendJson(response, 429, { error: 'Too many requests. Please try again in a minute.' })
@@ -1192,11 +1276,15 @@ async function handleApiRequest(request, response) {
       const reservationId = method === 'POST' ? payload.reservationId : url.searchParams.get('reservationId')
       if (method === 'GET' && reservationId === null) {
         const { data, error } = await supabase.from('service_requests')
-          .select('id, reservation_id, title, department, status, category, details, request_data, attachment_paths, priority, assigned_to, created_at')
+          .select(guestServiceRequestFields)
           .eq('guest_id', user.id)
           .order('created_at', { ascending: false })
         if (error) return sendJson(response, 502, { error: 'Could not load your guest requests.' })
-        return sendJson(response, 200, { requests: data || [] })
+        try {
+          return sendJson(response, 200, { requests: await Promise.all((data || []).map(presentGuestServiceRequest)) })
+        } catch {
+          return sendJson(response, 502, { error: 'Could not securely load a guest request attachment.' })
+        }
       }
       if (typeof reservationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(reservationId)) {
         return sendJson(response, 400, { error: 'Choose a valid reservation.' })
@@ -1211,12 +1299,16 @@ async function handleApiRequest(request, response) {
 
       if (method === 'GET') {
         const { data, error } = await supabase.from('service_requests')
-          .select('id, reservation_id, title, department, status, category, details, request_data, attachment_paths, priority, assigned_to, created_at')
+          .select(guestServiceRequestFields)
           .eq('reservation_id', reservation.id)
           .eq('guest_id', user.id)
           .order('created_at', { ascending: false })
         if (error) return sendJson(response, 502, { error: 'Could not load your stay requests.' })
-        return sendJson(response, 200, { requests: data || [] })
+        try {
+          return sendJson(response, 200, { requests: await Promise.all((data || []).map(presentGuestServiceRequest)) })
+        } catch {
+          return sendJson(response, 502, { error: 'Could not securely load a guest request attachment.' })
+        }
       }
 
       if (!isGuestServiceWindowOpen(reservation)) {
@@ -1235,9 +1327,13 @@ async function handleApiRequest(request, response) {
         category: payload.category || 'services',
         details: payload.details?.trim() || '',
         request_data: payload.requestData || {},
+        items: payload.items || [],
+        requested_for: payload.requestedFor || null,
+        requested_for_asap: !payload.requestedFor,
         attachment_paths: attachmentPaths,
         priority: payload.priority || 'normal',
-      }).select('id, reservation_id, title, department, status, category, details, request_data, attachment_paths, priority, assigned_to, created_at').single()
+        last_actor_id: user.id,
+      }).select(guestServiceRequestFields).single()
       if (error) return sendJson(response, 502, { error: 'Could not send your request to the hotel team.' })
       if (payload.details?.trim() || attachmentPaths.length) {
         const { error: messageError } = await supabase.from('service_request_messages')
@@ -1257,7 +1353,11 @@ async function handleApiRequest(request, response) {
           return sendJson(response, 502, { error: 'Could not attach the request details to the hotel conversation.' })
         }
       }
-      return sendJson(response, 201, { request: data })
+      try {
+        return sendJson(response, 201, { request: await presentGuestServiceRequest(data) })
+      } catch {
+        return sendJson(response, 502, { error: 'Your request was saved, but its attachment could not be securely opened.' })
+      }
     }
 
     const guestRequestMatch = url.pathname.match(/^\/api\/guest\/requests\/([0-9a-f-]{36})$/i)
@@ -1270,12 +1370,51 @@ async function handleApiRequest(request, response) {
       if (authError || !user) return sendJson(response, 401, { error: 'Your guest session is invalid or has expired.' })
 
       const { data: guestRequest, error: requestError } = await supabase.from('service_requests')
-        .select('id, reservation_id, title, department, status, category, details, request_data, attachment_paths, priority, assigned_to, created_at')
+        .select(guestServiceRequestFields)
         .eq('id', guestRequestMatch[1])
         .eq('guest_id', user.id)
         .maybeSingle()
       if (requestError) return sendJson(response, 502, { error: 'Could not load your guest request.' })
       if (!guestRequest) return sendJson(response, 404, { error: 'This guest request was not found.' })
+      let payload
+      if (method === 'PATCH') {
+        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
+          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
+        }
+        try {
+          payload = await readJsonBody(request)
+        } catch (error) {
+          return sendJson(response, error.status || 400, { error: error.message || 'Could not read your request update.' })
+        }
+        if (!isObjectPayload(payload)) return sendJson(response, 400, { error: 'Enter valid request update details.' })
+        if (payload.action === 'feedback') {
+          if (guestRequest.status !== 'completed'
+            || !Number.isInteger(payload.rating) || payload.rating < 1 || payload.rating > 5
+            || (payload.feedback !== undefined && (typeof payload.feedback !== 'string' || payload.feedback.trim().length > 1000))) {
+            return sendJson(response, 400, { error: 'Rate a completed request from one to five stars and keep feedback within 1,000 characters.' })
+          }
+          const { data, error } = await supabase.from('service_requests')
+            .update({
+              guest_rating: payload.rating,
+              guest_feedback: payload.feedback?.trim() || null,
+              last_actor_id: user.id,
+            })
+            .eq('id', guestRequest.id)
+            .eq('guest_id', user.id)
+            .eq('status', 'completed')
+            .is('guest_rating', null)
+            .select(guestServiceRequestFields)
+            .maybeSingle()
+          if (error) return sendJson(response, 502, { error: 'Could not save your request feedback.' })
+          if (!data) return sendJson(response, 409, { error: 'Feedback was already submitted for this request.' })
+          try {
+            return sendJson(response, 200, { request: await presentGuestServiceRequest(data) })
+          } catch {
+            return sendJson(response, 502, { error: 'Your feedback was saved, but its attachment could not be securely opened.' })
+          }
+        }
+        if (payload.action !== undefined) return sendJson(response, 400, { error: 'Choose a supported request update.' })
+      }
       if (guestRequest.status !== 'new' || guestRequest.assigned_to) {
         return sendJson(response, 409, { error: 'This request can no longer be changed because the hotel team has started handling it.' })
       }
@@ -1289,41 +1428,40 @@ async function handleApiRequest(request, response) {
         return sendJson(response, 409, { error: 'Guest requests can only be changed during an active checked-in stay.' })
       }
       if (method === 'PATCH') {
-        if (!(request.headers['content-type'] || '').toLowerCase().includes('application/json')) {
-          return sendJson(response, 415, { error: 'Content-Type must be application/json.' })
-        }
-        let payload
-        try {
-          payload = await readJsonBody(request)
-        } catch (error) {
-          return sendJson(response, error.status || 400, { error: error.message || 'Could not read your request update.' })
-        }
         if (!isObjectPayload(payload) || typeof payload.details !== 'string' || payload.details.trim().length > 2000) {
           return sendJson(response, 400, { error: 'Request details must be 2,000 characters or fewer.' })
         }
         const { data, error } = await supabase.from('service_requests')
-          .update({ details: payload.details.trim() })
+          .update({ details: payload.details.trim(), last_actor_id: user.id })
           .eq('id', guestRequest.id)
           .eq('guest_id', user.id)
           .eq('status', 'new')
           .is('assigned_to', null)
-          .select('id, reservation_id, title, department, status, category, details, request_data, attachment_paths, priority, assigned_to, created_at')
+          .select(guestServiceRequestFields)
           .maybeSingle()
         if (error) return sendJson(response, 502, { error: 'Could not update your guest request.' })
         if (!data) return sendJson(response, 409, { error: 'The hotel team has started handling this request. It can no longer be changed.' })
-        return sendJson(response, 200, { request: data })
+        try {
+          return sendJson(response, 200, { request: await presentGuestServiceRequest(data) })
+        } catch {
+          return sendJson(response, 502, { error: 'Your request was updated, but its attachment could not be securely opened.' })
+        }
       }
       const { data, error } = await supabase.from('service_requests')
-        .update({ status: 'cancelled' })
+        .update({ status: 'cancelled', last_actor_id: user.id })
         .eq('id', guestRequest.id)
         .eq('guest_id', user.id)
         .eq('status', 'new')
         .is('assigned_to', null)
-        .select('id, reservation_id, title, department, status, category, details, request_data, attachment_paths, priority, assigned_to, created_at')
+        .select(guestServiceRequestFields)
         .maybeSingle()
       if (error) return sendJson(response, 502, { error: 'Could not cancel your guest request.' })
       if (!data) return sendJson(response, 409, { error: 'The hotel team has started handling this request. It can no longer be cancelled.' })
-      return sendJson(response, 200, { request: data })
+      try {
+        return sendJson(response, 200, { request: await presentGuestServiceRequest(data) })
+      } catch {
+        return sendJson(response, 502, { error: 'Your request was cancelled, but its attachment could not be securely opened.' })
+      }
     }
 
     if ((method === 'GET' || method === 'PATCH') && url.pathname === '/api/guest/notifications') {
@@ -1655,7 +1793,7 @@ async function handleApiRequest(request, response) {
       }
       if (conversation.status === 'new' && !conversation.assigned_to) {
         const { data: claimedRequest, error: claimError } = await supabase.from('service_requests')
-          .update({ status: 'accepted', assigned_to: authorization.user.id })
+          .update({ status: 'accepted', assigned_to: authorization.user.id, last_actor_id: authorization.user.id })
           .eq('id', conversation.id)
           .eq('status', 'new')
           .is('assigned_to', null)

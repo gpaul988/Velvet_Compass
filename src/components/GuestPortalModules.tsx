@@ -17,15 +17,38 @@ export type GuestPortalPage =
 
 export type GuestRequest = {
   id: string
+  reference_number?: string
+  reservation_id?: string
+  booking_id?: string
+  guest_id?: string
+  room_number?: string | null
+  hotel_id?: string
+  property_id?: string
   title: string
   department: string
+  assigned_department?: string
+  assigned_employee_id?: string | null
   status: string
   category?: string
+  sub_category?: string | null
   details?: string
   priority?: string
   assigned_to?: string | null
   request_data?: Record<string, string>
+  items?: { name: string; quantity: number }[]
+  attachments?: string[]
+  requested_for?: string | null
+  sla_due_at?: string | null
   created_at?: string
+  acknowledged_at?: string | null
+  started_at?: string | null
+  completed_at?: string | null
+  closed_at?: string | null
+  guest_rating?: number | null
+  guest_feedback?: string | null
+  charge_amount?: number | string | null
+  charge_currency?: string
+  charge_posted_to_folio?: boolean
 }
 
 type GuestNotification = { id: string; title: string; body: string; created_at: string; read_at: string | null }
@@ -75,6 +98,15 @@ const requestFieldHints: Partial<Record<GuestPortalPage, { label: string; option
 }
 
 const editableStatuses = new Set(['new'])
+const requestReferencePrefixes: Partial<Record<GuestPortalPage, string>> = {
+  housekeeping: 'HK', maintenance: 'MT', dining: 'DN', spa: 'SP',
+  concierge: 'CN', 'front-desk': 'FD', laundry: 'LD', 'special-requests': 'SR',
+  events: 'EV', billing: 'BL', feedback: 'FB', notifications: 'NT',
+  profile: 'PF', help: 'EM', messages: 'MS',
+}
+const requestSlaMinutes: Record<string, number> = {
+  low: 480, normal: 240, high: 60, urgent: 15, emergency: 5,
+}
 
 function isUnassigned(request: GuestRequest) {
   return editableStatuses.has(request.status.toLowerCase()) && !request.assigned_to
@@ -117,6 +149,9 @@ export function GuestModulePage({
   const [announcements, setAnnouncements] = useState<GuestAnnouncement[]>([])
   const [preferences, setPreferences] = useState<Record<string, string>>({})
   const [preferencesLoading, setPreferencesLoading] = useState(false)
+  const [requestItems, setRequestItems] = useState<{ name: string; quantity: number }[]>([])
+  const [feedbackRatings, setFeedbackRatings] = useState<Record<string, number>>({})
+  const [feedbackSubmittingId, setFeedbackSubmittingId] = useState('')
 
   useEffect(() => {
     if (page === 'profile' && demoMode) {
@@ -170,11 +205,15 @@ export function GuestModulePage({
     const form = event.currentTarget
     const formData = new FormData(form)
     const submitter = (event.nativeEvent as SubmitEvent).submitter
-    const urgency = formData.get('urgent') === 'on'
+    const urgentAction = formData.get('urgent') === 'on'
       || (submitter instanceof HTMLButtonElement && submitter.name === 'urgent')
-    const requestType = urgency ? 'Urgent assistance' : String(formData.get('requestType') || '').trim()
+    const selectedPriority = String(formData.get('priority') || 'normal')
+    const urgency = urgentAction || selectedPriority === 'urgent' || selectedPriority === 'emergency'
+    const requestType = urgentAction ? 'Urgent assistance' : String(formData.get('requestType') || '').trim()
     const details = String(formData.get('details') || '').trim()
     const when = String(formData.get('when') || '').trim()
+    const requestedFor = when ? new Date(when).toISOString() : null
+    const items = requestItems.filter((item) => item.name.trim()).map((item) => ({ name: item.name.trim(), quantity: item.quantity }))
     const photo = formData.get('photo')
     if (!module.requestTypes.includes(requestType)) {
       setError('Choose an option from this service’s request list.')
@@ -184,6 +223,7 @@ export function GuestModulePage({
     const requestData = {
       requestType,
       when,
+      priority: selectedPriority === 'emergency' ? 'emergency' : urgency ? 'urgent' : selectedPriority,
       dietaryNeeds: String(formData.get('dietaryNeeds') || '').trim(),
       pickupLocation: String(formData.get('pickupLocation') || '').trim(),
       guestCount: String(formData.get('guestCount') || '').trim(),
@@ -197,14 +237,45 @@ export function GuestModulePage({
     try {
       if (demoMode) {
         const demoRequest: GuestRequest = {
-          id: `demo-${Date.now()}`, title, department: module.department, status: urgency ? 'urgent' : 'new',
-          category: page, details, request_data: requestData, priority: urgency ? 'urgent' : 'normal',
+          id: `demo-${Date.now()}`,
+          reference_number: `${requestReferencePrefixes[page] || 'GS'}-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${String(requests.length + 1).padStart(4, '0')}`,
+          reservation_id: activeStay.recordId,
+          booking_id: activeStay.recordId,
+          guest_id: session?.user.id,
+          room_number: activeStay.room,
+          property_id: activeStay.hotelId,
+          hotel_id: activeStay.hotelId,
+          title,
+          department: module.department,
+          assigned_department: module.department,
+          assigned_employee_id: null,
+          assigned_to: null,
+          status: 'new',
+          category: page,
+          sub_category: requestType,
+          details,
+          request_data: requestData,
+          items,
+          attachments: [],
+          priority: requestData.priority,
+          requested_for: requestedFor || 'ASAP',
+          sla_due_at: new Date(Date.now() + (requestSlaMinutes[requestData.priority] || requestSlaMinutes.normal) * 60_000).toISOString(),
           created_at: new Date().toISOString(),
+          acknowledged_at: null,
+          started_at: null,
+          completed_at: null,
+          closed_at: null,
+          guest_rating: null,
+          guest_feedback: null,
+          charge_amount: null,
+          charge_currency: activeStay.currency || 'NGN',
+          charge_posted_to_folio: false,
         }
         onRequestsChange([demoRequest, ...requests])
         setNotice('Added to this local preview. The hotel team will not receive demo requests.')
         form.reset()
         setDoNotDisturb(false)
+        setRequestItems([])
         return
       }
       if (!session?.access_token) throw new Error('Sign in again before sending a guest request.')
@@ -232,8 +303,11 @@ export function GuestModulePage({
           title,
           details,
           requestData,
+          items,
+          requestedFor,
+          requestedForAsap: !requestedFor,
           attachmentPaths,
-          priority: urgency ? 'urgent' : 'normal',
+          priority: requestData.priority,
         }),
       })
       const result = await response.json() as { request?: GuestRequest; error?: string }
@@ -245,10 +319,43 @@ export function GuestModulePage({
       setNotice('Your request has been sent to the correct hotel team.')
       form.reset()
       setDoNotDisturb(false)
+      setRequestItems([])
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Your request could not be sent.')
     } finally {
       setSending(false)
+    }
+  }
+
+  async function submitRequestFeedback(event: FormEvent<HTMLFormElement>, request: GuestRequest) {
+    event.preventDefault()
+    if (request.status !== 'completed' || request.guest_rating || feedbackSubmittingId) return
+    const formData = new FormData(event.currentTarget)
+    const rating = feedbackRatings[request.id] ?? 5
+    const feedback = String(formData.get('feedback') || '').trim()
+    setFeedbackSubmittingId(request.id)
+    setError('')
+    try {
+      if (demoMode) {
+        onRequestsChange(requests.map((item) => item.id === request.id
+          ? { ...item, guest_rating: rating, guest_feedback: feedback || null }
+          : item))
+      } else {
+        if (!session?.access_token) throw new Error('Sign in again before sending request feedback.')
+        const response = await fetch(`/api/guest/requests/${encodeURIComponent(request.id)}`, {
+          method: 'PATCH',
+          headers: { ...signedInHeaders(session), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'feedback', rating, feedback }),
+        })
+        const result = await response.json() as { request?: GuestRequest; error?: string }
+        if (!response.ok || !result.request) throw new Error(result.error || 'Your feedback could not be saved.')
+        onRequestsChange(requests.map((item) => item.id === request.id ? result.request! : item))
+      }
+      setNotice('Thank you. Your feedback has been saved for the hotel team.')
+    } catch (feedbackError) {
+      setError(feedbackError instanceof Error ? feedbackError.message : 'Your feedback could not be saved.')
+    } finally {
+      setFeedbackSubmittingId('')
     }
   }
 
@@ -509,8 +616,20 @@ export function GuestModulePage({
       }} /><span>Do Not Disturb / Make Up Room</span><small>Choose whether you would like the room left undisturbed or refreshed.</small></label>}
       {(page === 'concierge' || page === 'front-desk') && <label>Pickup or delivery location<input name="pickupLocation" maxLength={120} placeholder="e.g. hotel lobby" /></label>}
       {page === 'maintenance' && <label>Attach a photo (JPG, PNG or WebP, up to 10 MB)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" /></label>}
+      <fieldset className="guest-request-items">
+        <legend>Items and quantities <small>Optional</small></legend>
+        {requestItems.map((item, index) => <div className="guest-request-item-row" key={index}>
+          <label>Item<input value={item.name} maxLength={120} placeholder="e.g. extra towels" onChange={(event) => setRequestItems((current) => current.map((entry, itemIndex) => itemIndex === index ? { ...entry, name: event.currentTarget.value } : entry))} /></label>
+          <label>Quantity<input type="number" min="1" max="99" value={item.quantity} onChange={(event) => setRequestItems((current) => current.map((entry, itemIndex) => itemIndex === index ? { ...entry, quantity: Math.max(1, Math.min(99, Number(event.currentTarget.value) || 1)) } : entry))} /></label>
+          <button type="button" aria-label={`Remove item ${index + 1}`} onClick={() => setRequestItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Remove</button>
+        </div>)}
+        {requestItems.length < 20 && <button className="guest-module-secondary" type="button" onClick={() => setRequestItems((current) => [...current, { name: '', quantity: 1 }])}>Add an item</button>}
+      </fieldset>
       <label>Details<textarea name="details" maxLength={2000} placeholder="Add helpful details, preferred arrangements, or item quantities." /></label>
-      {page === 'help' && <label className="guest-urgent-checkbox"><input type="checkbox" name="urgent" /> Mark as urgent</label>}
+      <label>Priority<select name="priority" defaultValue="normal">
+        <option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option>
+        {page === 'help' && <><option value="urgent">Urgent</option><option value="emergency">Emergency</option></>}
+      </select></label>
       <p className="guest-module-note">{page === 'help' ? 'Urgent requests are flagged for the hotel team but do not replace emergency services.' : 'The hotel team will confirm availability, timing, and any additional charges before providing chargeable services.'}</p>
       {page === 'help' && <button className="guest-urgent-button" type="submit" name="urgent" value="true" disabled={sending || !activeStay?.recordId}><ShieldAlert size={16} /> {sending ? 'Sending urgent request…' : 'Get urgent assistance now'}</button>}
       <button className="button button-primary" type="submit" disabled={sending || !activeStay?.recordId}>{sending ? 'Sending…' : 'Send request'}</button>
@@ -526,11 +645,34 @@ export function GuestModulePage({
       {requestsLoading && !categoryRequests.length ? <p role="status">Loading your requests…</p>
         : categoryRequests.length ? categoryRequests.map((request) => <article className="guest-module-request" key={request.id}>
         <span className={`guest-module-status status-${request.status.toLowerCase().replaceAll('_', '-')}`}>{request.status.replaceAll('_', ' ')}</span>
-        <div><strong>{request.title}</strong><small>{request.department.replaceAll('_', ' ')} · {request.created_at ? new Date(request.created_at).toLocaleString() : 'Just now'}</small>
+        <div><strong>{request.title}</strong><small>{request.reference_number ? `Reference ${request.reference_number} · ` : ''}{reservations.find((stay) => stay.recordId === request.booking_id)?.hotelName ? `${reservations.find((stay) => stay.recordId === request.booking_id)?.hotelName} · ` : ''}{request.department.replaceAll('_', ' ')} · {request.room_number ? `Room ${request.room_number} · ` : ''}{request.created_at ? new Date(request.created_at).toLocaleString() : 'Just now'}</small>
           {editingId === request.id
             ? <div className="guest-module-edit"><textarea value={editDetails} onChange={(event) => setEditDetails(event.currentTarget.value)} maxLength={2000} /><button type="button" onClick={() => void updateRequest(request, 'edit')}>Save</button><button type="button" onClick={() => setEditingId('')}>Discard</button></div>
             : request.details && <p>{request.details}</p>}
-          {request.priority === 'urgent' && <small className="guest-module-urgent">Urgent</small>}
+          {request.items?.length ? <ul className="guest-request-item-list">{request.items.map((item, index) => <li key={`${item.name}-${index}`}>{item.name} <span>× {item.quantity}</span></li>)}</ul> : null}
+          <div className="guest-request-meta-grid">
+            {request.sub_category && <span><small>REQUEST TYPE</small><strong>{request.sub_category}</strong></span>}
+            <span><small>PRIORITY</small><strong>{request.priority || 'normal'}</strong></span>
+            <span><small>REQUESTED FOR</small><strong>{request.requested_for && request.requested_for !== 'ASAP' ? new Date(request.requested_for).toLocaleString() : 'ASAP'}</strong></span>
+            {request.sla_due_at && <span><small>RESPONSE TARGET</small><strong>{new Date(request.sla_due_at).toLocaleString()}</strong></span>}
+          </div>
+          {(request.acknowledged_at || request.started_at || request.completed_at) && <ol className="guest-request-timeline" aria-label="Request progress">
+            {request.acknowledged_at && <li><strong>Acknowledged</strong><time>{new Date(request.acknowledged_at).toLocaleString()}</time></li>}
+            {request.started_at && <li><strong>In progress</strong><time>{new Date(request.started_at).toLocaleString()}</time></li>}
+            {request.completed_at && <li><strong>Completed</strong><time>{new Date(request.completed_at).toLocaleString()}</time></li>}
+            {request.closed_at && !request.completed_at && <li><strong>Closed</strong><time>{new Date(request.closed_at).toLocaleString()}</time></li>}
+          </ol>}
+          {request.attachments?.length ? <div className="guest-request-attachments">{request.attachments.map((url, index) => <a href={url} target="_blank" rel="noreferrer" key={url}>View attachment {index + 1}</a>)}</div> : null}
+          {request.charge_amount !== undefined && request.charge_amount !== null && <p className="guest-request-charge">
+            Charge: {new Intl.NumberFormat('en', { style: 'currency', currency: request.charge_currency || 'NGN' }).format(Number(request.charge_amount))}
+            {request.charge_posted_to_folio ? ' · Posted to your folio' : ' · Not yet posted to your folio'}
+          </p>}
+          {request.guest_rating && <p className="guest-request-feedback-receipt">Your rating: {request.guest_rating}/5{request.guest_feedback ? ` · ${request.guest_feedback}` : ''}</p>}
+          {request.status === 'completed' && !request.guest_rating && <form className="guest-request-feedback" onSubmit={(event) => void submitRequestFeedback(event, request)}>
+            <label>Rate this request<select value={feedbackRatings[request.id] ?? 5} onChange={(event) => setFeedbackRatings((current) => ({ ...current, [request.id]: Number(event.currentTarget.value) }))}><option value="5">5 — Excellent</option><option value="4">4 — Very good</option><option value="3">3 — Good</option><option value="2">2 — Needs improvement</option><option value="1">1 — Poor</option></select></label>
+            <label>Optional feedback<textarea name="feedback" maxLength={1000} placeholder="Tell us how we did." /></label>
+            <button type="submit" className="guest-module-secondary" disabled={feedbackSubmittingId === request.id}>{feedbackSubmittingId === request.id ? 'Saving…' : 'Send feedback'}</button>
+          </form>}
         </div>
         {isUnassigned(request) && <div className="guest-module-request-actions">
           <button type="button" onClick={() => { setEditingId(request.id); setEditDetails(request.details ?? '') }}>Edit</button>
